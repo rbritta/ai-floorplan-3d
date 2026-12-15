@@ -17,16 +17,28 @@ const catalogFile = folder => path.join(photoDir(folder), 'photos.json');
 export function readCatalog(folder) {
   const f = catalogFile(folder);
   if (fs.existsSync(f)) return JSON.parse(fs.readFileSync(f, 'utf8'));
-  const d = photoDir(folder), photos = {};
-  if (fs.existsSync(d)) for (const n of fs.readdirSync(d).filter(n => /\.jpe?g$/i.test(n)).sort()) photos[n.replace(/\.jpe?g$/i, '')] = { file: n, source: '', description: '', tags: [] };
+  const d = photoDir(folder),
+    photos = {};
+  if (fs.existsSync(d))
+    for (const n of fs
+      .readdirSync(d)
+      .filter(n => /\.jpe?g$/i.test(n))
+      .sort())
+      photos[n.replace(/\.jpe?g$/i, '')] = { file: n, source: '', description: '', tags: [] };
   return { format: 1, photos };
 }
 export function writeCatalog(folder, cat) {
   fs.mkdirSync(photoDir(folder), { recursive: true });
-  const f = catalogFile(folder), tmp = f + '.' + process.pid + '.tmp';
-  fs.writeFileSync(tmp, JSON.stringify(cat, null, 1) + '\n'); fs.renameSync(tmp, f);
+  const f = catalogFile(folder),
+    tmp = f + '.' + process.pid + '.tmp';
+  fs.writeFileSync(tmp, JSON.stringify(cat, null, 1) + '\n');
+  fs.renameSync(tmp, f);
 }
-export const photoFile = (folder, cat, id) => { const f = cat.photos[id]; if (!f) throw fail(`no photo ${id}`, 404); return path.join(photoDir(folder), f.file); };
+export const photoFile = (folder, cat, id) => {
+  const f = cat.photos[id];
+  if (!f) throw fail(`no photo ${id}`, 404);
+  return path.join(photoDir(folder), f.file);
+};
 export const thumbnail = (folder, id) => path.join(photoDir(folder), 'thumbs', id + '.jpg');
 
 /** { photoId: [item ids] } from the items of a scenario. */
@@ -40,17 +52,37 @@ export function whereShown(items) {
 export function ffmpeg(args, { stderr = false } = {}) {
   const bin = process.env.FLOORPLAN3D_FFMPEG || readConfig().ffmpeg || 'ffmpeg';
   return new Promise((ok, ko) => {
-    const p = spawn(bin, ['-hide_banner', '-loglevel', stderr ? 'info' : 'error', '-y', ...args], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
-    let err = ''; p.stderr.on('data', d => { err += d; });
+    const p = spawn(bin, ['-hide_banner', '-loglevel', stderr ? 'info' : 'error', '-y', ...args], {
+      windowsHide: true,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    let err = '';
+    p.stderr.on('data', d => {
+      err += d;
+    });
     p.on('error', e => ko(fail(`ffmpeg did not run (${e.message}); install it or set FLOORPLAN3D_FFMPEG`, 500)));
-    p.on('close', c => c === 0 ? ok(err) : ko(fail(`ffmpeg exited with ${c}: ${err.slice(-400)}`, 500)));
+    p.on('close', c => (c === 0 ? ok(err) : ko(fail(`ffmpeg exited with ${c}: ${err.slice(-400)}`, 500))));
   });
 }
-const toJpeg = (from, to, side) => ffmpeg(['-i', from, '-frames:v', '1', '-q:v', '3', '-vf', `scale='if(gt(iw,ih),min(${side},iw),-2)':'if(gt(iw,ih),-2,min(${side},ih))'`, to]);
+const toJpeg = (from, to, side) =>
+  ffmpeg([
+    '-i',
+    from,
+    '-frames:v',
+    '1',
+    '-q:v',
+    '3',
+    '-vf',
+    `scale='if(gt(iw,ih),min(${side},iw),-2)':'if(gt(iw,ih),-2,min(${side},ih))'`,
+    to,
+  ]);
 
 function nextId(cat, prefix) {
   let n = 0;
-  for (const id of Object.keys(cat.photos)) { const m = id.match(new RegExp(`^${prefix}-(\\d+)$`)); if (m) n = Math.max(n, Number(m[1])); }
+  for (const id of Object.keys(cat.photos)) {
+    const m = id.match(new RegExp(`^${prefix}-(\\d+)$`));
+    if (m) n = Math.max(n, Number(m[1]));
+  }
   return () => `${prefix}-${String(++n).padStart(2, '0')}`;
 }
 
@@ -63,16 +95,27 @@ export async function importPhotos(folder, sources, { prefix = 'f', source = '',
   const files = [];
   for (const f of sources) {
     if (!fs.existsSync(f)) throw fail(`${f} does not exist`, 404);
-    if (fs.statSync(f).isDirectory()) for (const g of fs.readdirSync(f).sort()) { if (IMAGE.test(g)) files.push(path.join(f, g)); }
+    if (fs.statSync(f).isDirectory())
+      for (const g of fs.readdirSync(f).sort()) {
+        if (IMAGE.test(g)) files.push(path.join(f, g));
+      }
     else files.push(f);
   }
-  const cat = readCatalog(folder), next = nextId(cat, prefix), added = [];
+  const cat = readCatalog(folder),
+    next = nextId(cat, prefix),
+    added = [];
   fs.mkdirSync(path.join(photoDir(folder), 'thumbs'), { recursive: true });
   for (const [i, f] of files.entries()) {
-    const id = next(), dest = path.join(photoDir(folder), id + '.jpg');
+    const id = next(),
+      dest = path.join(photoDir(folder), id + '.jpg');
     await toJpeg(f, dest, 1920);
     await toJpeg(dest, thumbnail(folder, id), 240);
-    cat.photos[id] = { file: id + '.jpg', source: sourceOf ? sourceOf(f, i) : (source || path.basename(f)), description: '', tags: [] };
+    cat.photos[id] = {
+      file: id + '.jpg',
+      source: sourceOf ? sourceOf(f, i) : source || path.basename(f),
+      description: '',
+      tags: [],
+    };
     added.push(id);
   }
   writeCatalog(folder, cat);
@@ -88,10 +131,22 @@ export async function frames(folder, video, { every = 2, scenes = null, prefix =
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'floorplan3d-frames-'));
   try {
     const vf = scenes != null ? `select='gt(scene,${Number(scenes)})',showinfo` : `fps=1/${Number(every)},showinfo`;
-    const log = await ffmpeg(['-i', video, '-vf', vf, '-fps_mode', 'vfr', '-frames:v', String(max), '-q:v', '3', path.join(tmp, 'q%04d.jpg')], { stderr: true });
+    const log = await ffmpeg(
+      ['-i', video, '-vf', vf, '-fps_mode', 'vfr', '-frames:v', String(max), '-q:v', '3', path.join(tmp, 'q%04d.jpg')],
+      { stderr: true },
+    );
     const times = [...log.matchAll(/pts_time:([\d.]+)/g)].map(m => Number(m[1]));
-    const files = fs.readdirSync(tmp).filter(f => f.endsWith('.jpg')).sort().map(f => path.join(tmp, f));
+    const files = fs
+      .readdirSync(tmp)
+      .filter(f => f.endsWith('.jpg'))
+      .sort()
+      .map(f => path.join(tmp, f));
     const mmss = t => `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
-    return await importPhotos(folder, files, { prefix, sourceOf: (_f, i) => `video ${path.basename(video)} ${times[i] != null ? mmss(times[i]) : ''}`.trim() });
-  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+    return await importPhotos(folder, files, {
+      prefix,
+      sourceOf: (_f, i) => `video ${path.basename(video)} ${times[i] != null ? mmss(times[i]) : ''}`.trim(),
+    });
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
 }

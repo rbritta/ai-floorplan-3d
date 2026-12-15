@@ -8,9 +8,16 @@ import { main } from '../bin/cli.js';
 import { readConfig } from '../src/house.js';
 
 let dir;
-const run = async (...a) => { const lines = []; await main([...a, '--folder', dir], t => lines.push(t)); return lines.join('\n'); };
+const run = async (...a) => {
+  const lines = [];
+  await main([...a, '--folder', dir], t => lines.push(t));
+  return lines.join('\n');
+};
 const json = async (...a) => JSON.parse(await run(...a, '--json'));
-before(() => { dir = fs.mkdtempSync(path.join(os.tmpdir(), 'floorplan3d-test-')); fs.cpSync(new URL('../examples/example-house', import.meta.url), dir, { recursive: true }); });
+before(() => {
+  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'floorplan3d-test-'));
+  fs.cpSync(new URL('../examples/example-house', import.meta.url), dir, { recursive: true });
+});
 after(() => fs.rmSync(dir, { recursive: true, force: true }));
 
 test('summary and items', async () => {
@@ -23,7 +30,8 @@ test('set saves a new version and keeps the previous one', async () => {
   const r = await json('set', 'bedroom', 'w=5', 'notes=test');
   assert.equal(r.version, 2);
   const q = JSON.parse(await run('show', 'bedroom'));
-  assert.equal(q.w, 5); assert.equal(q.notes, 'test');
+  assert.equal(q.w, 5);
+  assert.equal(q.notes, 'test');
   const h = await json('history');
   assert.equal(h.length, 1);
   await run('restore', h[0]);
@@ -63,7 +71,10 @@ test('photos: describe and link without real images', async () => {
   assert.equal(l[0].description, 'living room with a sofa');
   assert.deepEqual(l[0].tags, ['living', 'sofa']);
   await run('move-photo', 'f-01', 'living', 'kitchen');
-  assert.deepEqual((await json('photos', '--room', 'kitchen')).map(f => f.id), ['f-01']);
+  assert.deepEqual(
+    (await json('photos', '--room', 'kitchen')).map(f => f.id),
+    ['f-01'],
+  );
 });
 
 test('a relative folder in the config is relative to the config file', () => {

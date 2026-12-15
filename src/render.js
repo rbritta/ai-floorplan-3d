@@ -9,21 +9,43 @@ import { pathToFileURL } from 'node:url';
 import { readConfig, ROOT } from './house.js';
 import { createServer } from './server.js';
 
-const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const esc = s =>
+  String(s ?? '').replace(
+    /[&<>"']/g,
+    c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c],
+  );
 
 export async function browser() {
   const pw = process.env.FLOORPLAN3D_PLAYWRIGHT || readConfig().playwright || 'playwright-core';
   const { chromium } = createRequire(import.meta.url)(pw);
-  return chromium.launch({ channel: 'chrome', args: ['--use-gl=angle', '--enable-unsafe-swiftshader', '--allow-file-access-from-files'] });
+  return chromium.launch({
+    channel: 'chrome',
+    args: ['--use-gl=angle', '--enable-unsafe-swiftshader', '--allow-file-access-from-files'],
+  });
 }
-const shot = (p, f) => /\.jpe?g$/i.test(f) ? p.screenshot({ path: f, type: 'jpeg', quality: 85, fullPage: true }) : p.screenshot({ path: f, fullPage: true });
+const shot = (p, f) =>
+  /\.jpe?g$/i.test(f)
+    ? p.screenshot({ path: f, type: 'jpeg', quality: 85, fullPage: true })
+    : p.screenshot({ path: f, fullPage: true });
 export const defaultOut = name => path.join(ROOT, 'out', name);
 
 /**
  * Picture of the 3D view (open, top, front, low) or of the 2D plan. `inside` walks into a room.
  * Starts a temporary server just for this. Returns the file path.
  */
-export async function render({ house, scenario, view = 'open', inside = null, highlight = null, sceneOnly = false, out, phone = false, page = '3d', config = readConfig(), size = null } = {}) {
+export async function render({
+  house,
+  scenario,
+  view = 'open',
+  inside = null,
+  highlight = null,
+  sceneOnly = false,
+  out,
+  phone = false,
+  page = '3d',
+  config = readConfig(),
+  size = null,
+} = {}) {
   const id = house || process.env.FLOORPLAN3D_HOUSE || (config.houses[0] && config.houses[0].id);
   if (!config.houses.some(c => c.id === id)) throw new Error(`house ${id} is not in the config`);
   const srv = createServer({ config });
@@ -31,24 +53,41 @@ export async function render({ house, scenario, view = 'open', inside = null, hi
   const b = await browser();
   try {
     const vp = size || (phone ? { width: 390, height: 844 } : { width: 1400, height: 900 });
-    const p = await b.newPage(phone ? { viewport: vp, deviceScaleFactor: 2, isMobile: true, hasTouch: true } : { viewport: vp });
-    const errors = []; p.on('pageerror', e => errors.push(e.message));
+    const p = await b.newPage(
+      phone ? { viewport: vp, deviceScaleFactor: 2, isMobile: true, hasTouch: true } : { viewport: vp },
+    );
+    const errors = [];
+    p.on('pageerror', e => errors.push(e.message));
     const q = new URLSearchParams({ ...(scenario ? { scenario } : {}), ...(page === '3d' ? { view } : {}) });
     await p.goto(`http://127.0.0.1:${srv.address().port}/h/${id}/${page === 'plan' ? 'plan' : '3d'}.html?${q}`);
-    if (page === 'plan') await p.waitForFunction(() => window.floorplan3d && window.floorplan3d.items.length > 0, null, { timeout: 20000 });
+    if (page === 'plan')
+      await p.waitForFunction(() => window.floorplan3d && window.floorplan3d.items.length > 0, null, {
+        timeout: 20000,
+      });
     else {
       await p.waitForFunction(() => window.floorplan3d && window.floorplan3d.ready > 0, null, { timeout: 20000 });
       if (highlight) await p.evaluate(d => window.floorplan3d.select(d), highlight);
-      if (inside) { await p.evaluate(d => window.floorplan3d.enter(d), inside); await p.waitForTimeout(400); }
+      if (inside) {
+        await p.evaluate(d => window.floorplan3d.enter(d), inside);
+        await p.waitForTimeout(400);
+      }
     }
     await p.waitForTimeout(700);
-    const f = path.resolve(out || defaultOut(`${id}-${scenario || 'default'}-${page === 'plan' ? 'plan' : inside ? 'inside-' + inside : view}${phone ? '-phone' : ''}.jpg`));
+    const f = path.resolve(
+      out ||
+        defaultOut(
+          `${id}-${scenario || 'default'}-${page === 'plan' ? 'plan' : inside ? 'inside-' + inside : view}${phone ? '-phone' : ''}.jpg`,
+        ),
+    );
     fs.mkdirSync(path.dirname(f), { recursive: true });
     const target = sceneOnly && page !== 'plan' ? p.locator('#stage') : p;
     await target.screenshot({ path: f, ...(/\.jpe?g$/i.test(f) ? { type: 'jpeg', quality: 85 } : {}) });
     if (errors.length) throw new Error('page errors: ' + errors.join(' | '));
     return f;
-  } finally { await b.close(); srv.close(); }
+  } finally {
+    await b.close();
+    srv.close();
+  }
 }
 
 /**
@@ -78,5 +117,8 @@ export async function sheet({ items, out, columns = 4, width = 360, title = '' }
     fs.mkdirSync(path.dirname(f), { recursive: true });
     await shot(p, f);
     return f;
-  } finally { await b.close(); fs.rmSync(tmp, { force: true }); }
+  } finally {
+    await b.close();
+    fs.rmSync(tmp, { force: true });
+  }
 }

@@ -6,12 +6,17 @@ import os from 'node:os';
 import path from 'node:path';
 import { ffmpeg, importPhotos, frames, readCatalog, thumbnail } from '../src/photos.js';
 
-let dir, hasFfmpeg = true;
+let dir,
+  hasFfmpeg = true;
 before(async () => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'floorplan3d-test-'));
   fs.cpSync(new URL('../examples/example-house', import.meta.url), dir, { recursive: true });
-  try { await ffmpeg(['-f', 'lavfi', '-i', 'testsrc=duration=4:size=320x240:rate=10', path.join(dir, 'v.mp4')]); await ffmpeg(['-f', 'lavfi', '-i', 'color=c=red:s=64x48', '-frames:v', '1', path.join(dir, 'a.png')]); }
-  catch { hasFfmpeg = false; }
+  try {
+    await ffmpeg(['-f', 'lavfi', '-i', 'testsrc=duration=4:size=320x240:rate=10', path.join(dir, 'v.mp4')]);
+    await ffmpeg(['-f', 'lavfi', '-i', 'color=c=red:s=64x48', '-frames:v', '1', path.join(dir, 'a.png')]);
+  } catch {
+    hasFfmpeg = false;
+  }
 });
 after(() => fs.rmSync(dir, { recursive: true, force: true }));
 
