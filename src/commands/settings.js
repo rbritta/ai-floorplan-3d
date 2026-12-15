@@ -2,11 +2,11 @@
 // --in-scenario keeps the change in the open scenario (scenario.house), on top of house.json, so a renovation can try
 // another floor or wall without touching the house as it is.
 import fs from 'node:fs';
+import crypto from 'node:crypto';
 import path from 'node:path';
 import { fail, looseValue, setHousePath, checkHouseChange } from '../house.js';
-import { houseFor, floorOf, COLOR, isArea, fmt } from '../core.js';
+import { houseFor, floorOf, COLOR, isArea, fmt, FENCE_TYPES } from '../core.js';
 
-const FENCE_TYPES = ['wall', 'railing', 'gate', 'feature'];
 const copy = v => JSON.parse(JSON.stringify(v));
 
 /**
@@ -71,11 +71,20 @@ const point = (text, name) => {
   return p;
 };
 
-/** Width and height in pixels of a JPEG or PNG, or null. */
+/** Width and height in pixels of a JPEG, PNG or WebP, or null. */
 export function imageSize(file) {
   const b = fs.readFileSync(file);
   if (b.length > 24 && b.readUInt32BE(0) === 0x89504e47)
     return { width: b.readUInt32BE(16), height: b.readUInt32BE(20) };
+  if (b.length > 30 && b.toString('latin1', 0, 4) === 'RIFF' && b.toString('latin1', 8, 12) === 'WEBP') {
+    const kind = b.toString('latin1', 12, 16);
+    if (kind === 'VP8X') return { width: 1 + b.readUIntLE(24, 3), height: 1 + b.readUIntLE(27, 3) };
+    if (kind === 'VP8L') {
+      const v = b.readUInt32LE(21);
+      return { width: 1 + (v & 0x3fff), height: 1 + ((v >> 14) & 0x3fff) };
+    }
+    if (kind === 'VP8 ') return { width: b.readUInt16LE(26) & 0x3fff, height: b.readUInt16LE(28) & 0x3fff };
+  }
   if (b[0] === 0xff && b[1] === 0xd8) {
     let i = 2;
     while (i + 9 < b.length) {
@@ -173,7 +182,7 @@ export default [
           const top = k.split('.')[0];
           if (t !== eff && t[top] === undefined && Array.isArray(eff[top]) && (append || k.includes('.')))
             t[top] = copy(eff[top]);
-          setHousePath(t, k, v, { append });
+          setHousePath(t, k, v, { append, overlay: t !== eff });
         }
       });
       ctx.done(`${sets.map(([k]) => k).join(', ')} set${where(ctx)}`, r);
@@ -306,9 +315,10 @@ export default [
       'base <image> [--points "px,py=x,y;px,py=x,y"] [--x -4] [--y -4] [--width m] [--height m] [--opacity 0.85] [--angle deg]',
     help: 'puts an aerial photo or a scanned plan under the editor, in metres',
     more:
-      'The image is copied into base/ with a plain name. --points places it from two pixels whose spot on the lot you\n' +
-      'know (two corners of the lot, say: "120,340=0,0;980,350=12,0"): scale, turn and position come out of them.\n' +
-      "Without --points and --width, it starts 4 m left of the lot and is the lot's width plus 8 m wide; its height\n" +
+      'The image (JPEG, PNG or WebP) is copied into base/ under a plain name and a short hash of its content.\n' +
+      '--points places it from two pixels whose spot on the lot you know (two corners of the lot, say:\n' +
+      '"120,340=0,0;980,350=12,0"): scale, turn and position come out of them. Without --points and --width, its\n' +
+      "corner is 4 m left of and 4 m above the lot's corner, it is the lot's width plus 8 m wide, and its height\n" +
       'follows the image. Change the numbers until the walls sit on the photo. base --remove takes it away\n' +
       '(the file stays in base/).',
     args: [0, 1],
@@ -340,32 +350,42 @@ export default [
       if (o.opacity != null && !(o.opacity >= 0 && o.opacity <= 1)) throw fail('--opacity goes from 0 to 1');
       for (const k of ['width', 'height']) if (o[k] != null && !(o[k] > 0)) throw fail(`--${k} in metres, above 0`);
       let file = cur && cur.file,
-        size = null;
+        size = null,
+        src = null;
       if (ctx.args.length) {
-        const src = path.resolve(ctx.args[0]);
+        src = path.resolve(ctx.args[0]);
         if (!fs.existsSync(src)) throw fail(`${src} does not exist`, 404);
         if (!/\.(jpe?g|png|webp)$/i.test(src)) throw fail('the image is a JPEG, PNG or WebP');
+        // named by its content: a new image never overwrites the one an earlier version of house.json points to,
+        // so restore house brings the old photo back with its placement
         const ext = path.extname(src).toLowerCase(),
-          name = asciiName(path.basename(src, path.extname(src))) + ext;
-        fs.mkdirSync(path.join(H.folder, 'base'), { recursive: true });
-        fs.copyFileSync(src, path.join(H.folder, 'base', name));
-        file = 'base/' + name;
+          sum = crypto.createHash('sha1').update(fs.readFileSync(src)).digest('hex').slice(0, 8);
+        file = `base/${asciiName(path.basename(src, path.extname(src)))}-${sum}${ext}`;
         size = imageSize(src);
       } else if (o.points != null) size = imageSize(path.join(H.folder, file));
-      if (o.points != null && !size) throw fail('--points: the size of the image could not be read (a JPEG or PNG)');
-      const next = { ...(cur || {}), file, ...(o.points != null ? fromPoints(o.points, size) : {}) };
+      if (o.points != null && !size)
+        throw fail('--points: the size of the image could not be read (a JPEG, PNG or WebP)');
+      const fresh = !!src,
+        pts = o.points != null ? fromPoints(o.points, size) : null,
+        next = { ...(cur || {}), file, ...(pts || {}) };
       next.x = o.x ?? next.x ?? -4;
       next.y = o.y ?? next.y ?? -4;
-      next.width = o.width ?? (ctx.args.length ? null : next.width) ?? lot.width + 8;
+      // a new image starts over (lot + 8 m wide, its own proportions) unless --points placed it
+      next.width = o.width ?? (fresh && !pts ? null : next.width) ?? lot.width + 8;
       next.height =
         o.height ??
-        (ctx.args.length ? null : next.height) ??
+        (fresh && !pts ? null : next.height) ??
         (size ? Math.round((next.width * size.height * 1000) / size.width) / 1000 : null);
-      if (next.height == null) throw fail('--height: the image size could not be read');
+      if (next.height == null) throw fail('--height: the image size could not be read (a JPEG, PNG or WebP)');
       if (o.opacity != null) next.opacity = o.opacity;
       if (o.angle != null) next.angle = o.angle;
       if (next.angle === 0) delete next.angle;
       const r = H.changeHouse(h => {
+        // copied only once the version check passed
+        if (src) {
+          fs.mkdirSync(path.join(H.folder, 'base'), { recursive: true });
+          fs.copyFileSync(src, path.join(H.folder, file));
+        }
         h.baseImage = next;
       }, ctx.guard());
       ctx.done(

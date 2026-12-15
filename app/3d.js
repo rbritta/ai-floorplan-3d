@@ -435,8 +435,13 @@ function enter(id, from = 'x-y-') {
   if (!r) return;
   const sx = String(from).includes('x+') ? 1 : -1,
     sz = String(from).includes('y+') ? 1 : -1;
-  const [a, b, c, e] = box(r),
-    z = levelOf(r, R);
+  const z = levelOf(r, R);
+  // the room's own floor: in an L, the biggest piece left after the room that cuts it, not the whole rectangle
+  // (whose corner may be inside the other room, or past a wall)
+  const lv = buildLevel(H, Object.values(R).filter(onPlan), z),
+    pieces = lv ? lv.floors.filter(q => lv.rooms[q.o] && lv.rooms[q.o].id === id) : [],
+    big = pieces.sort((p, q) => (q.x1 - q.x0) * (q.y1 - q.y0) - (p.x1 - p.x0) * (p.y1 - p.y0))[0];
+  const [a, b, c, e] = big ? [big.x0, big.y0, big.x1, big.y1] : box(r);
   view = 'inside';
   inside = id;
   for (const x of document.querySelectorAll('[data-v]')) x.setAttribute('aria-pressed', 'false');

@@ -46,13 +46,7 @@ export default [
     help: 'copies the open scenario, to try a renovation',
     args: [1, 2],
     run: ({ house, scenarioId, args, done, guard }) => {
-      const g = guard({ auto: false });
-      if (g.ifVersion != null && house().scenario(scenarioId()).version !== g.ifVersion)
-        throw fail(
-          `the scenario changed (version ${house().scenario(scenarioId()).version}, you had ${g.ifVersion})`,
-          409,
-        );
-      const c = house().copy(scenarioId(), args[0], args[1], g);
+      const c = house().copy(scenarioId(), args[0], args[1], guard({ auto: false }));
       done(
         `scenario ${c.id} created from ${scenarioId()}` +
           (c.reused ? `; the id was used before, so it goes on after version ${c.reused} (its history stays)` : ''),
@@ -161,9 +155,12 @@ export default [
       const r = house().restore(scenarioId(), file, { withPhotos: !!opts['with-photos'], ...g });
       done(
         `${scenarioId()} restored from ${file}` +
-          (r.relinked ? `; ${r.relinked} item(s) got their photo links from then back` : ''),
+          (r.relinked ? `; ${r.relinked} item(s) got their photo links from then back` : '') +
+          (r.keptLinks
+            ? `; ${r.keptLinks} item(s) kept the photo links they have now (--with-photos brings back those of then)`
+            : ''),
         r,
-        { relinked: r.relinked },
+        { relinked: r.relinked, keptLinks: r.keptLinks },
       );
     },
   },

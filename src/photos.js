@@ -58,7 +58,6 @@ export function changeCatalog(folder, change, { ifVersion = null, note = null, o
     return { version: cat.version, changed: true, r };
   });
 }
-export const catalogHistory = folder => history(folder).list();
 export const catalogHistoryEntries = (folder, limit) => history(folder).entries(limit);
 export function restoreCatalog(folder, file, { ifVersion = null, note = null } = {}) {
   if (!file) throw fail('restore photos <version>: a file name or v<number> (see history photos)');
@@ -90,6 +89,27 @@ export function whereShown(items) {
 }
 
 // ---------- ffmpeg ----------
+/**
+ * The option that keeps a variable frame rate: -fps_mode from FFmpeg 5.1, -vsync before it (Ubuntu 22.04 has 4.4).
+ * Asked once per process.
+ */
+let vfr = null;
+async function variableRate() {
+  if (vfr) return vfr;
+  const bin = process.env.FLOORPLAN3D_FFMPEG || readConfig().ffmpeg || 'ffmpeg';
+  const out = await new Promise(ok => {
+    const p = spawn(bin, ['-version'], { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
+    let t = '';
+    p.stdout.on('data', d => (t += d));
+    p.on('error', () => ok(''));
+    p.on('close', () => ok(t));
+  });
+  const m = out.match(/version n?(\d+)\.(\d+)/);
+  // a build without a number (a git snapshot) is recent
+  vfr = m && (Number(m[1]) < 5 || (Number(m[1]) === 5 && Number(m[2]) < 1)) ? ['-vsync', 'vfr'] : ['-fps_mode', 'vfr'];
+  return vfr;
+}
+
 export function ffmpeg(args, { stderr = false } = {}) {
   const bin = process.env.FLOORPLAN3D_FFMPEG || readConfig().ffmpeg || 'ffmpeg';
   return new Promise((ok, ko) => {
@@ -231,7 +251,18 @@ export async function frames(folder, video, { every = 2, scenes = null, prefix =
     const vf =
       scenes != null ? `select='eq(n\\,0)+gt(scene\\,${Number(scenes)})',showinfo` : `fps=1/${Number(every)},showinfo`;
     const log = await ffmpeg(
-      ['-i', video, '-vf', vf, '-fps_mode', 'vfr', '-frames:v', String(max), '-q:v', '3', path.join(tmp, 'q%04d.jpg')],
+      [
+        '-i',
+        video,
+        '-vf',
+        vf,
+        ...(await variableRate()),
+        '-frames:v',
+        String(max),
+        '-q:v',
+        '3',
+        path.join(tmp, 'q%04d.jpg'),
+      ],
       { stderr: true },
     );
     const times = [...log.matchAll(/pts_time:([\d.]+)/g)].map(m => Number(m[1])),

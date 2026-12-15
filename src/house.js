@@ -26,10 +26,11 @@ import {
   fieldHint,
   suggest,
   houseFor,
+  HOUSE_ID,
 } from './core.js';
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-export const ID = /^[a-z0-9][a-z0-9-]{0,63}$/;
+export const ID = HOUSE_ID;
 export { ITEM_ID, LOCALES };
 const isId = v => typeof v === 'string' && ID.test(v);
 
@@ -40,7 +41,12 @@ export function fail(msg, status = 400) {
 }
 
 /** Local config (kept out of git): { port, houses: [{ id, folder }], default, allowedHosts, playwright, ffmpeg }. */
-export function readConfig(file = process.env.FLOORPLAN3D_CONFIG || path.join(ROOT, 'config.local.json')) {
+export const configPath = () => process.env.FLOORPLAN3D_CONFIG || path.join(ROOT, 'config.local.json');
+/**
+ * With `lenient`, a default that is not one of the houses is left out instead of stopping: the commands that repair
+ * the config (houses --default, new-house) still run.
+ */
+export function readConfig(file = configPath(), { lenient = false } = {}) {
   if (!fs.existsSync(file)) return { port: 3127, houses: [], file };
   const raw = readJson(file),
     dir = path.dirname(path.resolve(file));
@@ -55,10 +61,18 @@ export function readConfig(file = process.env.FLOORPLAN3D_CONFIG || path.join(RO
     if (seen.has(x.id)) throw bad(`house ${x.id} is in it twice`);
     seen.add(x.id);
   }
-  if (raw.default != null && !seen.has(raw.default))
-    throw bad(`default is ${JSON.stringify(raw.default)}, which is not one of its houses (${[...seen].join(', ')})`);
+  let problem = null;
+  if (raw.default != null && !seen.has(raw.default)) {
+    problem = `default is ${JSON.stringify(raw.default)}, which is not one of its houses (${[...seen].join(', ')}): houses --default <id> sets it`;
+    if (!lenient) throw bad(problem);
+  }
   // a relative folder is relative to the config file itself
   const houses = (raw.houses || []).map(x => ({ ...x, folder: path.resolve(dir, x.folder) }));
+  if (problem) {
+    const rest = { ...raw };
+    delete rest.default;
+    return { port: 3127, ...rest, houses, file, problem: `${file}: ${problem}` };
+  }
   return { port: 3127, ...raw, houses, file };
 }
 
@@ -125,6 +139,8 @@ export function writeJson(file, data) {
 }
 
 const LOCK_WAIT = 20000,
+  lockWait = () =>
+    Number(process.env.FLOORPLAN3D_LOCK_WAIT) > 0 ? Number(process.env.FLOORPLAN3D_LOCK_WAIT) * 1000 : LOCK_WAIT,
   // a lock written on another machine (a shared folder), whose process cannot be asked, is left over after this
   LOCK_STALE_ELSEWHERE = 120000;
 const HOST = os.hostname();
@@ -143,10 +159,14 @@ const readLock = lock => {
     return null; // being written, or an old empty lock
   }
 };
-/** A lock left by a process that is gone: on this machine its pid no longer runs; elsewhere, it is 2 minutes old. */
+/**
+ * A lock left by a process that is gone: on this machine its pid no longer runs, or it is 2 minutes old (a write
+ * takes milliseconds, and Windows gives a dead process's pid to new ones); elsewhere, 2 minutes old.
+ */
 function stale(lock, held) {
-  if (held && held.host === HOST && Number.isInteger(held.pid)) return held.pid !== process.pid && !alive(held.pid);
   const age = Date.now() - fs.statSync(lock).mtimeMs;
+  if (held && held.host === HOST && Number.isInteger(held.pid))
+    return held.pid !== process.pid && (!alive(held.pid) || age > LOCK_STALE_ELSEWHERE);
   return held ? age > LOCK_STALE_ELSEWHERE : age > 10000; // no owner written: give the writer 10 s
 }
 /**
@@ -192,11 +212,12 @@ function dropLock(lock, token) {
   if (held && held.token !== token) return;
   retry(() => fs.rmSync(lock, { force: true }));
 }
-const locked = (file, lock) => fail(`${file} is locked by another process (${lock})`, 409);
+// not a conflict (nothing changed under you): busy, try again later
+const locked = (file, lock) => fail(`${file} is busy: another process holds ${lock}; try again in a moment`, 423);
 
 /**
  * Runs fn holding `<file>.lock`, so two processes (two CLI calls, the CLI and the server) never write the same file
- * at once. A lock older than 10 s is left over from a process that died, and is taken over. The CLI waits blocking;
+ * at once. A lock left by a process that died is taken over (see stale). The CLI waits blocking;
  * the server uses withLockAsync, which waits without stopping its other requests.
  */
 export function withLock(file, fn) {
@@ -205,7 +226,7 @@ export function withLock(file, fn) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   let token;
   while (!(token = takeLock(lock))) {
-    if (Date.now() - started > LOCK_WAIT) throw locked(file, lock);
+    if (Date.now() - started > lockWait()) throw locked(file, lock);
     pause(5 + Math.random() * 20);
   }
   try {
@@ -224,7 +245,7 @@ export async function withLockAsync(file, fn, { signal = null } = {}) {
   for (;;) {
     if (gaveUp()) throw gaveUp();
     if ((token = takeLock(lock))) break;
-    if (Date.now() - started > LOCK_WAIT) throw locked(file, lock);
+    if (Date.now() - started > lockWait()) throw locked(file, lock);
     await new Promise(ok => setTimeout(ok, 10 + Math.random() * 30));
   }
   try {
@@ -262,7 +283,12 @@ export function historyOf(dir) {
     find(which) {
       const w = String(which || ''),
         m = w.match(/^v?(\d+)$/);
-      if (!m) return path.basename(w);
+      // a file name as history lists it, nothing else (no "..", no folder)
+      if (!m) {
+        if (!/^\d{8}-\d{6}\d{0,3}(-v\d+)?(-[a-z]+)?\.json$/.test(w))
+          throw fail(`${w}: say v<number> or a file name as history lists it`, 404);
+        return w;
+      }
       const f = list().find(x => x.includes(`-v${Number(m[1])}-`) || x.endsWith(`-v${Number(m[1])}.json`));
       if (!f) throw fail(`no version ${Number(m[1])} in the history (see history)`, 404);
       return f;
@@ -427,17 +453,19 @@ export function open(folder) {
           const last = H.maxVersion();
           if (ifVersion != null && ifVersion !== last)
             throw fail(`scenario ${id} was removed at version ${last}, not ${ifVersion}`, 409);
-          const version = last + 1;
+          const version = last + 1,
+            { removedBecause: _why, ...kept } = old;
           writeJson(fileS(id), {
-            ...old,
+            ...kept,
             version,
             updated: new Date().toISOString(),
             origin,
             note: why.slice(0, 200),
           });
-          return { version, changed: true, relinked: 0 };
+          return { version, changed: true, relinked: 0, keptLinks: 0 };
         });
-      let relinked = 0;
+      let relinked = 0,
+        keptLinks = 0;
       const r = api.change(
         id,
         c => {
@@ -446,7 +474,10 @@ export function open(folder) {
             const cur = now[item.id];
             const same = JSON.stringify((cur && cur.photos) || []) === JSON.stringify(item.photos || []);
             if (cur && !same) {
-              if (!withPhotos) return { ...item, photos: cur.photos };
+              if (!withPhotos) {
+                keptLinks++;
+                return { ...item, photos: cur.photos };
+              }
               relinked++;
             }
             return item;
@@ -460,7 +491,7 @@ export function open(folder) {
         },
         { origin, always: true, note: why, ifVersion },
       );
-      return { ...r, relinked };
+      return { ...r, relinked, keptLinks };
     },
     /** Copy of a scenario, to try a renovation without touching the original. */
     copy: (from, to, name, opts = {}) => withLock(fileS(checkNew(to)), () => copyNow(from, to, name, opts)),
@@ -556,10 +587,13 @@ export function open(folder) {
   }
   // a scenario id used before (and removed) keeps its history: the copy goes on from its last version number,
   // so a version number never means two different things
-  function copyNow(from, to, name, { note = null } = {}) {
-    if (fs.existsSync(fileS(to))) throw fail(`scenario ${to} already exists`);
+  function copyNow(from, to, name, { note = null, ifVersion = null } = {}) {
+    if (fs.existsSync(fileS(to))) throw fail(`scenario ${to} already exists`, 409);
     const c = api.scenario(from),
       before = scenarioHistory(to).maxVersion();
+    // checked on the very copy it makes: what is copied is the version asked for
+    if (ifVersion != null && c.version !== ifVersion)
+      throw fail(`the scenario changed (version ${c.version}, you had ${ifVersion})`, 409);
     writeJson(fileS(to), {
       name: name || to,
       base: from,
@@ -783,7 +817,7 @@ export function looseValue(text, dotted = '') {
  * (surroundings.2.color); `append` adds the value to the end of the list at the path (house-set fences+={...}).
  * An undefined value removes the key, or the list entry. checkHouseChange then says whether the result is valid.
  */
-export function setHousePath(h, dotted, value, { append = false } = {}) {
+export function setHousePath(h, dotted, value, { append = false, overlay = false } = {}) {
   const keys = String(dotted).split('.');
   if (!keys.every(k => /^[A-Za-z0-9_-]+$/.test(k) && !['__proto__', 'constructor', 'prototype'].includes(k)))
     throw fail(`invalid path: ${dotted}`);
@@ -829,8 +863,11 @@ export function setHousePath(h, dotted, value, { append = false } = {}) {
     else o[i] = value;
     return;
   }
-  if (value === undefined) delete o[last];
-  else o[last] = value;
+  // in a scenario's settings, removing means "not in this scenario": null hides the house's value
+  if (value === undefined) {
+    if (overlay) o[last] = null;
+    else delete o[last];
+  } else o[last] = value;
 }
 
 /** Refuses a change to the house settings that adds an error (checkHouse); errors that were there before stay allowed. */

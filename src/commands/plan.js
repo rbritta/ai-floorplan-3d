@@ -29,18 +29,55 @@ import {
   r3,
   fmt,
   toNumber,
+  beside,
+  fieldHint,
+  ITEM_ID,
 } from '../core.js';
 
-/** field=value words as an object. */
+const EDGE_KEYS = ['x0', 'y0', 'x1', 'y1'];
+/** A floor= must be one of the materials the scenario sees (the house's and its own). */
+function knownFloor(fields, h) {
+  if (!('floor' in fields) || fields.floor === undefined) return;
+  const mats = h.materials || {};
+  if (!Object.hasOwn(mats, fields.floor))
+    throw fail(
+      `no material "${fields.floor}"${fieldHint(String(fields.floor), Object.keys(mats))}: material <key> creates one; keys: ${Object.keys(mats).join(', ')}`,
+    );
+}
+/** field=value words as an object. x0 y0 x1 y1 (the edges, as summary shows them) are numbers. */
 export const pairs = list =>
   Object.fromEntries(
     list.map(p => {
       const i = p.indexOf('=');
       if (i < 1) throw fail(`expected field=value, got "${p}"`);
-      const k = p.slice(0, i);
-      return [k, parseValue(k, p.slice(i + 1))];
+      const k = p.slice(0, i),
+        v = p.slice(i + 1);
+      if (EDGE_KEYS.includes(k)) {
+        const n = toNumber(v);
+        if (!Number.isFinite(n)) throw fail(`${k} is a coordinate in metres (got "${v}")`);
+        return [k, n];
+      }
+      return [k, parseValue(k, v)];
     }),
   );
+/**
+ * The edges x0 y0 x1 y1, as summary prints them, turned into the centre and size the file keeps (w and h swap at
+ * 90°). Edges not given keep the item's own; a new item needs all four.
+ */
+export function fromEdges(fields, item = null) {
+  if (!EDGE_KEYS.some(k => k in fields)) return fields;
+  if (['x', 'y', 'w', 'h'].some(k => k in fields))
+    throw fail('give the edges (x0 y0 x1 y1) or the centre and size (x y w h), not both');
+  const shape = item || { rot: fields.rot || 0 },
+    cur = item && Number.isFinite(item.x) ? box(item) : [],
+    b = EDGE_KEYS.map((k, j) => fields[k] ?? cur[j]);
+  if (!b.every(Number.isFinite)) throw fail('x0 y0 x1 y1: a new item needs all four');
+  if (!(b[2] > b[0] && b[3] > b[1])) throw fail('x1 goes above x0 and y1 above y0');
+  if (![0, 90].includes(rot180(shape))) throw fail('edges work at 0° and 90°');
+  const rest = { ...fields };
+  for (const k of EDGE_KEYS) delete rest[k];
+  return { ...rest, ...fromBox(shape, b) };
+}
 const itemLine = r => {
   if (!isArea(r) || !Number.isFinite(r.x)) return `${r.id.padEnd(18)} ${String(r.type).padEnd(11)} ${r.name}`;
   const [a, b, c, e] = box(r);
@@ -191,7 +228,10 @@ export default [
     writes: true,
     usage: 'set <id> field=value ...',
     help: 'e.g. set suite floor=wood notes="..." (an empty value removes the field)',
-    more: 'Changing x, y, w, h of a room moves its doors and windows along. To move one side of a room, use edge.\nFields per type: FORMAT.md.',
+    more:
+      'Changing x, y, w, h of a room moves its doors and windows along. To move one side of a room, use edge.\n' +
+      'x0 y0 x1 y1 give edges instead of the centre and size, as summary shows them: set suite x1=6.2.\n' +
+      'Fields per type: FORMAT.md.',
     args: [2, Infinity],
     run: ({ args, change, done, house }) => {
       const fields = pairs(args.slice(1));
@@ -200,7 +240,8 @@ export default [
       const r = change(c => {
         const before = { ...need(c, args[0]) },
           all = c.items.map(x => ({ ...x }));
-        setFields(c, args[0], fields);
+        knownFloor(fields, houseFor(house().house, c));
+        setFields(c, args[0], fromEdges(fields, before));
         moved = carry(c, before, house().house);
         ls = lShapes(all, c.items);
       });
@@ -215,8 +256,8 @@ export default [
     help: 'shifts by metres (a window slides along its wall)',
     args: [3, 3],
     run: ({ args, change, done, house }) => {
-      const dx = Number(String(args[1]).replace(',', '.')),
-        dy = Number(String(args[2]).replace(',', '.'));
+      const dx = toNumber(args[1]),
+        dy = toNumber(args[2]);
       if (!Number.isFinite(dx) || !Number.isFinite(dy)) throw fail('move <id> <dx> <dy>: two numbers in metres');
       let moved = [],
         ls = '';
@@ -264,7 +305,8 @@ export default [
       let moved = [],
         ls = '',
         at = v,
-        inner = null;
+        inner = null,
+        along = [];
       const r = change(c => {
         const item = need(c, id),
           all = c.items.map(x => ({ ...x }));
@@ -274,30 +316,64 @@ export default [
         const before = { ...item },
           h = houseFor(house().house, c),
           axis = i % 2,
-          sign = i >= 2 ? 1 : -1;
-        const insideNow = () => build(h, c.items, levelOf(item, index(c.items))).inside[id][axis];
-        const b = box(item);
-        if (!opts.inside) b[i] = v;
-        else b[i] = r3(b[i] + sign * (v - insideNow()));
-        if (b[2] - b[0] < 0.3 || b[3] - b[1] < 0.3) throw fail('it would be smaller than 30 cm');
-        Object.assign(item, fromBox(item, b));
+          sign = i >= 2 ? 1 : -1,
+          idx = index(c.items),
+          lvl = levelOf(item, idx);
+        const insideNow = () => {
+          const m = build(h, c.items, lvl).inside[id];
+          if (!m) throw fail(`${id} is not one rectangle inside (another room cuts it): measure without --inside`);
+          return m[axis];
+        };
+        // a tape measure on a side shared with another room: that wall moves, and the room beyond it with it,
+        // so the side stays shared and the measure stays what the tape said
+        const mine = box(item),
+          opp = { 0: 2, 2: 0, 1: 3, 3: 1 }[i],
+          span = i % 2 ? [0, 2] : [1, 3];
+        const others =
+          opts.inside && build(h, c.items, lvl).sides[id][side] === 'shared'
+            ? c.items.filter(o => {
+                if (o.id === id || !isRoom(o) || ![0, 90].includes(rot180(o)) || levelOf(o, idx) !== lvl) return false;
+                const q = box(o);
+                return (
+                  Math.abs(q[opp] - mine[i]) < 0.005 &&
+                  Math.min(q[span[1]], mine[span[1]]) - Math.max(q[span[0]], mine[span[0]]) > 0.05
+                );
+              })
+            : [];
+        const othersBefore = others.map(o => ({ ...o }));
+        const put = to => {
+          const n = box(item);
+          n[i] = r3(to);
+          if (n[2] - n[0] < 0.3 || n[3] - n[1] < 0.3) throw fail('it would be smaller than 30 cm');
+          Object.assign(item, fromBox(item, n));
+          for (const o of others) {
+            const q = box(o);
+            q[opp] = r3(to);
+            if (q[2] - q[0] < 0.3 || q[3] - q[1] < 0.3) throw fail(`${o.id} would be smaller than 30 cm`);
+            Object.assign(o, fromBox(o, q));
+          }
+        };
+        if (!opts.inside) put(v);
+        else put(box(item)[i] + sign * (v - insideNow()));
         // moving the side can change which walls it shares: measure again, at most twice more
         for (let k = 0; opts.inside && k < 2; k++) {
           const gap = v - insideNow();
           if (Math.abs(gap) < 0.0005) break;
-          const n = box(item);
-          n[i] = r3(n[i] + sign * gap);
-          Object.assign(item, fromBox(item, n));
+          put(box(item)[i] + sign * gap);
         }
         at = r3(box(item)[i]);
         if (opts.inside) inner = insideNow();
         moved = carry(c, before, house().house);
+        others.forEach((o, k) => moved.push(...carry(c, othersBefore[k], house().house)));
+        along = others.map(o => o.id);
         ls = lShapes(all, c.items);
       });
       done(
-        `edge ${side} of ${id} at ${at}${inner != null ? ` (inside ${fmt(inner)} m along ${'xy'[i % 2]})` : ''}${carried(moved)}${ls}`,
+        `edge ${side} of ${id} at ${at}${inner != null ? ` (inside ${fmt(inner)} m along ${'xy'[i % 2]})` : ''}` +
+          (along.length ? `; ${along.join(', ')} moved along (the wall between them moved)` : '') +
+          `${carried(moved)}${ls}`,
         r,
-        { carried: moved, at, ...(inner != null ? { inside: inner } : {}) },
+        { carried: moved, at, ...(inner != null ? { inside: inner } : {}), movedAlong: along },
       );
     },
   },
@@ -308,18 +384,22 @@ export default [
     usage: 'add <type> <id> field=value ...',
     help: `creates an item (${Object.keys(TYPES).join(', ')})`,
     more:
-      'Rooms, areas and objects need x y w h; a door needs x y (w 0.8 by default, and rot from the nearest wall:\n' +
-      '90 on a wall along y); a window needs room= (wall x+ by default).',
+      'Rooms, areas and objects need x y w h (the centre and the size), or the edges x0 y0 x1 y1 as summary shows\n' +
+      'them; a door needs x y (w 0.8 by default, and rot from the nearest wall: 90 on a wall along y); a window\n' +
+      'needs room= (wall x+ by default). An id is ASCII letters, digits, "-" and "_" (suite-2, not su\u00edte-2).',
     args: [2, Infinity],
-    run: ({ args, change, done }) => {
+    run: ({ args, change, done, house }) => {
       const [type, id, ...rest] = args;
       if (!TYPES[type]) throw fail(`unknown type: ${type}; types: ${Object.keys(TYPES).join(', ')}`);
-      const fields = pairs(rest);
+      const fields = fromEdges(pairs(rest));
       if ('id' in fields) throw fail(`the id is the second word (add ${type} ${id} ...), not id=`);
+      if (!ITEM_ID.test(id))
+        throw fail(`id "${id}": ASCII letters, digits, "-" and "_", starting with a letter or digit (e.g. suite-2)`);
       let rot = null,
         far = false;
       const r = change(c => {
-        if (byId(c, id)) throw fail(`${id} already exists (set changes it, remove takes it out)`);
+        if (byId(c, id)) throw fail(`${id} already exists (set changes it, remove takes it out)`, 409);
+        knownFloor(fields, houseFor(house().house, c));
         const base =
           type === 'door'
             ? { opens: 'swing', w: 0.8, rot: 0, side: 1, flip: false }
@@ -375,7 +455,11 @@ export default [
       const r = change(c => {
         // doors on the wall that goes away would stand in the air: say so
         const a = need(c, args[0]),
-          b = build(houseFor(house().house, c), c.items, levelOf(a, index(c.items)));
+          o = need(c, args[1]),
+          h = houseFor(house().house, c);
+        if (isRoom(a) && isRoom(o) && !beside(a, o, wallThickness(h)))
+          throw fail(`${args[0]} and ${args[1]} do not touch: there is no wall between them to open`);
+        const b = build(h, c.items, levelOf(a, index(c.items)));
         left = Object.entries(b.doors)
           .filter(([, d]) => d.ok && d.rooms.includes(args[0]) && d.rooms.includes(args[1]))
           .map(([id]) => id);
@@ -432,6 +516,8 @@ export default [
         [...p.groups.map(show), ...p.skipped.map(g => `${show(g)} (left alone: ${g.why})`)].join('\n') ||
         'nothing to align';
       if (!opts.apply) {
+        if (opts['if-version'] != null || opts.note != null)
+          throw fail('without --apply align only shows: --if-version and --note go with --apply');
         const p = propose(house().scenario(ctx.scenarioId()));
         return out(text(p) + (Object.keys(p.changes).length ? '\n(use --apply to save)' : ''), p);
       }
@@ -441,7 +527,7 @@ export default [
         p = propose(cc);
         for (const [id, fields] of Object.entries(p.changes)) Object.assign(need(cc, id), fields);
       });
-      out(text(p) + (r.changed ? `\naligned · version ${r.version}` : ''), { ...p, version: r.version });
+      ctx.done(text(p) + (r.changed ? '\naligned' : ''), r, p);
     },
   },
 ];

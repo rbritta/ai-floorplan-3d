@@ -162,7 +162,12 @@ export default [
         args.map(x => path.resolve(x)),
         { prefix: opts.prefix || 'f', source: opts.source || '', guard: guard() },
       );
-      out(report(r) + (r.version ? `\ncatalog version ${r.version}` : ''), r);
+      // every command that writes answers { ok, changed, version, ... } with --json
+      out(report(r) + (r.version ? `\ncatalog version ${r.version}` : ''), {
+        ok: true,
+        changed: r.imported.length > 0,
+        ...r,
+      });
     },
   },
   {
@@ -191,7 +196,7 @@ export default [
           (st
             ? `\nstopped at --max ${st.max}, at ${st.at} of ${st.of}: the rest of the video is not in (--max higher, or --every longer)`
             : ''),
-        list,
+        { ok: true, changed: list.imported.length > 0, ...list },
       );
     },
   },

@@ -1,6 +1,6 @@
 # ai-floorplan-3d
 
-A house as plain JSON, a plan editor and a 3D view in the browser, and a CLI made for AI agents. An agent can model a real house from its photos and aerial view, check the model against those photos, try a renovation on a copy and go back to any earlier version, all in short commands that cost few tokens.
+Model a real house from its photos and aerial view, check the model against the photos in 3D, and try a renovation on a copy. The house is plain JSON; a plan editor and a 3D view run in the browser; and a CLI made for AI agents answers with what the JSON does not say: the measure between wall faces, which door joins which rooms, and what a person would see wrong on site. Every change is a version that can be brought back.
 
 There is no AI model inside: the CLI is for the agent you already use (Claude Code, Codex, Cursor or a script), and everything works without one.
 
@@ -17,7 +17,7 @@ There is no AI model inside: the CLI is for the agent you already use (Claude Co
 - **A 3D view** (`3d.html`): walls with their door and window openings, floors, ceilings, fences and the street around. Tap a room to walk in and see its photos beside it.
 - **A CLI** with everything the pages do, plus what an agent needs: validation, wall alignment, scenarios with history, a photo catalog, frames from a video and rendered images to look at.
 - **Exports:** the plan as SVG or DXF, the 3D model as glTF, and the pages as a static site for any web host, read-only.
-- **A local server** for several houses, with live updates: a change from the CLI shows up in every open tab, and two people changing the same thing get told instead of one losing their work.
+- **A local server** for several houses, with live updates: a change from the CLI shows up in every open tab, and two people changing the same thing get told instead of one losing their work (only with the server: the static site and the artifact mode keep one copy and write over it).
 
 Node 22 or newer, no runtime dependencies. Three.js r147 is bundled in `app/vendor`. The pages are in English and Brazilian Portuguese.
 
@@ -58,7 +58,7 @@ windows:
   w-living "Living room window" in living wall y- 1.5 m center x=1.2 sill 0.9 top 2.2
 ```
 
-*rooms* is the room rectangles; *usable*, their floor without the walls; *built*, floor and walls; *rooms + garage* adds the garages. *inside* is what a tape measures from wall face to wall face: where two rooms meet, the wall stands on the line between them, half in each, so a rectangle is its inside plus half a wall on each side it shares with another room (`edge <room> <side> <metres> --inside` takes a tape measure as it is). `validate` finds what a person would see on site: walls drawn twice a few centimetres apart, a door off its wall or wider than it, a room with no way in from outside, an outer wall past the lot line. The example house has a mistake on purpose:
+*rooms* is the room rectangles; *usable*, their floor without the walls; *built*, floor and walls; *rooms + garage* adds the garages. *inside* is what a tape measures from wall face to wall face ([how walls are placed](FORMAT.md#rooms-outdoor-areas-and-objects); `edge <room> <side> <metres> --inside` takes a tape measure as it is). `validate` finds what a person would see on site: walls drawn twice a few centimetres apart, a door off its wall or wider than it, a room with no way in from outside, an outer wall past the lot line. The example house has a mistake on purpose:
 
 ```
 $ node bin/cli.js validate
@@ -71,7 +71,7 @@ $ node bin/cli.js validate
 no problems
 ```
 
-Every change is saved as a new version; `history` lists them with the note of each change (`--note "why"`) and `restore v1` brings one back. Each history keeps the last 400 versions and always the first one; the plan editor saves on every drag, so its versions are kept at most one every 2 minutes. Exit codes: 0 done, 1 error, 2 `validate` found errors, 3 not found, 4 conflict; with `--json`, an error comes out as JSON too.
+Every change is saved as a new version; `history` lists them with the note of each change (`--note "why"`) and `restore v1` brings one back. Each history keeps 400 versions: the first one and the newest 399; the plan editor saves on every drag, so its versions are kept at most one every 2 minutes. Exit codes: 0 done, 1 error, 2 `validate` found errors (or a change brought one: it is saved and named), 3 not found, 4 conflict, 5 busy (another process held the file; try again); with `--json`, an error comes out as JSON too.
 
 ![The plan editor with the example house: rooms in colour on a metre grid with their walls, doors with their swing, and the list of rooms with their areas and usable floor](docs/example-plan.jpg)
 
@@ -85,6 +85,7 @@ Every change is saved as a new version; `history` lists them with the note of ea
 | `FLOORPLAN3D_FFMPEG` | `ffmpeg` | the `ffmpeg` executable |
 | `FLOORPLAN3D_CONFIG` | | another `config.local.json` |
 | `FLOORPLAN3D_HOUSE` | `default` | the house to use when `--house` is not given (with one house in the config, that one) |
+| `FLOORPLAN3D_LOCK_WAIT` | | seconds a write waits for another process before it stops with "busy" (exit code 5); 20 when not set |
 
 ## What an agent does with it
 

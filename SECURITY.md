@@ -14,7 +14,7 @@ To open it to other people, put it behind a reverse proxy that does the sign-in,
 
 The server only serves the app's own files and, from each house folder, images and models in `photos/`, `base/` and `models/`. Paths with `..`, backslashes or control characters, paths that resolve outside the house folder, and links (symlinks, junctions) that lead out of it are refused. `export --static` likewise reads only inside the house folder and writes only inside the folder it makes: a `baseImage.file` or a photo `file` that points elsewhere is left out. The static copy also leaves out notes, photo sources and photos not shown on any item, unless `--with-notes` and `--all-photos` ask for them: it is meant to be shared.
 
-A page changes or removes an item only by saying which version of it it saw (`base`): a `PUT` or `DELETE` without that is refused, so a stale page cannot overwrite or remove what someone else just added or changed.
+A page changes or removes an item only by saying which version of it it saw (`base`): a `PUT`, a `DELETE` or a change in a `POST` of several without that is refused, so a stale page cannot overwrite or remove what someone else just added or changed.
 
 ## Reporting a problem
 

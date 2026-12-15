@@ -3,7 +3,7 @@ import path from 'node:path';
 import os from 'node:os';
 import fs from 'node:fs';
 import { byId, need, fail } from '../house.js';
-import { isRoom, levels } from '../core.js';
+import { isRoom, levels, HOUSE_ID } from '../core.js';
 import { readCatalog, photoFile, thumbnail, whereShown } from '../photos.js';
 import { render as renderPage, sheet, defaultOut, CORNERS } from '../render.js';
 import { discarded } from './photos.js';
@@ -15,7 +15,7 @@ import { discarded } from './photos.js';
 export const configFor = house => {
   const H = house();
   if (H.configId) return { house: H.configId };
-  const id = /^[a-z0-9][a-z0-9-]{0,63}$/.test(String(H.house.id)) ? H.house.id : 'house';
+  const id = HOUSE_ID.test(String(H.house.id)) ? H.house.id : 'house';
   return { house: id, config: { houses: [{ id, folder: H.folder }] } };
 };
 const render = (ctx, more) => renderPage({ ...configFor(ctx.house), scenario: ctx.scenarioId(), ...more });
@@ -99,6 +99,8 @@ export default [
         pages = Math.ceil(ids.length / per),
         page = opts.page ?? 1;
       if (!(Number.isInteger(per) && per > 0 && per <= 200)) throw fail('--per-page goes from 1 to 200');
+      if (opts.columns != null && !(Number.isInteger(opts.columns) && opts.columns >= 1 && opts.columns <= 12))
+        throw fail('--columns is a whole number from 1 to 12');
       if (!(Number.isInteger(page) && page >= 1 && page <= pages)) throw fail(`--page goes from 1 to ${pages}`);
       const all = ids.length;
       ids = ids.slice((page - 1) * per, page * per);

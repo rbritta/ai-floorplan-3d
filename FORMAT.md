@@ -107,7 +107,7 @@ A door has no `h`: the wall gives the depth of the opening. An older file with `
 | `baseImage` | `{ file, x, y, width, height, opacity, angle, notes }`: the editor background, in metres, turned by `angle` degrees around its centre; `file` is a path inside the house folder and `opacity` goes from 0 to 1. `base <image>` copies the file into `base/` and fills this in |
 | `references` | `areas: { source, usable, built }` and `outlines: [{ name, points: [[x,y]...] }` or `{ name, rect: [x0,y0,x1,y1], thin }]` |
 | `labels` | texts on the editor: `{ text, x, y, angle, style: "street" }` |
-| `north` | `{ x, y, angle }` |
+| `north` | `{ x, y, angle }`: the north arrow on the plan, at x, y, turned by `angle` degrees. It does not turn the sun in the 3D view, whose light is fixed and only illustrative |
 
 Fence types:
 
@@ -138,14 +138,19 @@ Each problem has a level (`error`: broken; `warning`: probably wrong), the item 
 
 | code | level | what |
 |---|---|---|
-| `house`, `material` | error | a house setting or a finish is invalid (`path` says which) |
-| `item`, `field`, `unknown-field`, `duplicate-id` | error | an item is invalid (`field` says which) |
+| `house` | error | a house setting is invalid (`path` says which) |
+| `item`, `field`, `duplicate-id` | error | an item is invalid (`field` says which) |
+| `material` | warning | a floor, wall, ceiling or beam names a material that is not in `materials` |
+| `unknown-field` | warning | an item has a field the format does not know (a typo, usually; it says the field it meant) |
 | `bigger-than-lot` | error | a room bigger than the lot: sizes are metres |
 | `door-not-on-wall` | error | a door with no wall under at least half of it |
 | `outside-lot`, `past-lot` | warning | an item, or an outer wall, past the lot line |
 | `gap`, `step`, `overlap`, `strip` | warning | edges a few cm apart, rooms drawn over each other, a sliver between them (`dist`); `align` fixes most |
 | `door-off-line`, `door-wider`, `door-across-wall` | warning | a door off its wall line (`dist`), wider than the wall (`cover`), or with a wall running into it (`at`) |
-| `window-room`, `window-off-wall`, `window-no-wall`, `window-wider`, `window-top` | warning | a window without its room or wall, wider than it, or above the ceiling |
+| `door-corner` | warning | a door that reaches the end of its wall: it needs 5 cm of wall beside it for the frame |
+| `door-to-nothing` | warning | a door on an upper floor that opens to the outside with no balcony or outdoor area on that level; it does not count as a way in |
+| `window-room`, `window-off-wall`, `window-no-wall`, `window-wider`, `window-top` | warning | a window without its room, off its wall or past its end (`dist`), without a wall, wider than the wall it is on (`cover`), or above the ceiling |
+| `rotated` | warning | a room turned by an angle other than 0, 90, 180 or 270: its walls come out in steps, and the checks between rooms leave it out |
 | `openings-overlap` | warning | two openings over each other |
 | `no-way-in` | warning | no chain of doors or open walls from outside |
 | `open-to` | warning | `openTo` names a room that does not touch |

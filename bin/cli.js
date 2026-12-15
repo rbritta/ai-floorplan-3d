@@ -5,12 +5,13 @@
 // every command it uses, when it does not use them all).
 // Every change goes through src/house.js: a lock, an atomic write, the scenario version and a copy in the history.
 //
-// Exit codes: 0 done; 1 error (bad arguments, invalid value); 2 validate found errors; 3 not found; 4 conflict.
+// Exit codes: 0 done; 1 error (bad arguments, invalid value); 2 validate found errors, or a change brought one;
+// 3 not found; 4 conflict; 5 busy (another process held the file too long).
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { openFromConfig, ROOT, fail } from '../src/house.js';
-import { suggest } from '../src/core.js';
+import { suggest, validate, houseFor, checkItem, buildLevels, fmt } from '../src/core.js';
 
 /** Options every command takes. --if-version and --note go with every command that changes something. */
 export const GLOBAL = {
@@ -121,7 +122,8 @@ function help(commands) {
     `\n\nhelp <command> shows one command. Changes save a new version of what they change (the scenario, house.json or the` +
     `\nphoto catalog) and keep the previous one in the history; --note "..." says why (history shows it; without it,` +
     `\nthe command itself is noted) and --if-version N refuses if that version is no longer N.` +
-    `\nExit codes: 0 done, 1 error, 2 validate found errors, 3 not found, 4 conflict. Recipes: RECIPES.md.`
+    `\nExit codes: 0 done, 1 error, 2 validate found errors (or a change brought one), 3 not found, 4 conflict,` +
+    `\n5 busy. Recipes: RECIPES.md.`
   );
 }
 function helpFor(c) {
@@ -195,6 +197,18 @@ export async function main(argv = process.argv.slice(2), print = console.log) {
     ifVersion: opts['if-version'] ?? null,
     note: opts.note || (auto ? autoNote : null),
   });
+  // errors a change brings (not the ones already there): a room bigger than the lot is a size in centimetres, so
+  // that change is refused; any other is saved and said, with exit code 2, so a script does not go on unaware
+  let brought = [],
+    moved = [];
+  const errorsOf = c =>
+    new Map(
+      validate(houseFor(house().house, c), c.items)
+        .filter(p => p.level === 'error')
+        .map(p => [`${p.id} ${p.code}`, p]),
+    );
+  const insideOf = c => Object.assign({}, ...buildLevels(houseFor(house().house, c), c.items).map(b => b.inside));
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   const ctx = {
     args,
     opts,
@@ -205,18 +219,55 @@ export async function main(argv = process.argv.slice(2), print = console.log) {
     scenarioId,
     exitCode: 0,
     guard,
-    change: (fn, origin = 'cli') => house().change(scenarioId(), fn, { origin, ...guard() }),
-    done: (msg, result, extra = {}) =>
+    change: (fn, origin = 'cli') =>
+      house().change(
+        scenarioId(),
+        c => {
+          const was = errorsOf(c),
+            items = new Map(c.items.map(i => [i.id, JSON.stringify(i)])),
+            inside = insideOf(c),
+            r = fn(c);
+          // every item the command touched meets the same checks as set (move and edge write fields directly)
+          const touched = c.items.filter(i => items.get(i.id) !== JSON.stringify(i));
+          for (const i of touched) {
+            const p = checkItem(i);
+            if (p.length) throw fail(`${i.id}: ${p.map(q => q.msg).join('; ')}`);
+          }
+          brought = [...errorsOf(c)].filter(([k]) => !was.has(k)).map(([, p]) => p);
+          const big = brought.find(p => p.code === 'bigger-than-lot');
+          if (big) throw fail(`${big.id}: ${big.msg}`);
+          // a room the command did not touch whose inside measure changed: its walls moved with its neighbours
+          const now = insideOf(c),
+            mine = new Set(touched.map(i => i.id));
+          moved = Object.keys(now)
+            .filter(id => !mine.has(id) && inside[id] && now[id] && !same(inside[id], now[id]))
+            .map(id => ({ id, was: inside[id], now: now[id] }));
+          return r;
+        },
+        { origin, ...guard() },
+      ),
+    done: (msg, result, extra = {}) => {
+      if (brought.length) ctx.exitCode = 2;
       out(
-        `${msg}${result && result.changed === false ? ' (nothing changed)' : result && result.version ? ` · version ${result.version}` : ''}`,
+        `${msg}${result && result.changed === false ? ' (nothing changed)' : result && result.version ? ` · version ${result.version}` : ''}` +
+          moved
+            .map(
+              m =>
+                `\n${m.id} inside is now ${fmt(m.now[0])} × ${fmt(m.now[1])} (was ${fmt(m.was[0])} × ${fmt(m.was[1])}): a wall it shares moved`,
+            )
+            .join('') +
+          brought.map(p => `\nerror ${p.id}: ${p.msg} (saved; this change brought it)`).join(''),
         {
           ok: true,
           msg,
           changed: result ? result.changed !== false : undefined,
           version: result ? result.version : undefined,
+          ...(brought.length ? { problems: brought } : {}),
+          ...(moved.length ? { insideChanged: moved } : {}),
           ...extra,
         },
-      ),
+      );
+    },
   };
   await command.run(ctx);
   return ctx.exitCode;
@@ -237,7 +288,7 @@ if (isThis(process.argv[1]) || isThis(process.env.pm_exec_path))
     },
     e => {
       const status = e.status || 1,
-        code = status === 404 ? 3 : status === 409 ? 4 : 1;
+        code = status === 404 ? 3 : status === 409 ? 4 : status === 423 ? 5 : 1;
       if (process.argv.some(a => /^--json(=(true|yes|1))?$/i.test(a)))
         console.log(JSON.stringify({ ok: false, error: e.message, status: e.status || null }));
       else console.error('error: ' + e.message);

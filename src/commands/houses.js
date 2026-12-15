@@ -1,7 +1,7 @@
 // Houses in the config, and the server.
 import fs from 'node:fs';
 import path from 'node:path';
-import { readConfig, readJson, writeJson, withLock, pickHouse, ID, fail, ROOT, LOCALES } from '../house.js';
+import { readConfig, configPath, readJson, writeJson, withLock, pickHouse, ID, fail, ROOT, LOCALES } from '../house.js';
 import { FORMAT } from '../core.js';
 import { stringsFor } from '../../app/strings.js';
 
@@ -20,7 +20,7 @@ export default [
       if (opts.default != null && opts.remove != null) throw fail('--default or --remove, one at a time');
       if (opts.default != null || opts.remove != null) {
         const id = opts.default ?? opts.remove,
-          file = readConfig().file;
+          file = configPath();
         let msg = '';
         withLock(file, () => {
           const raw = fs.existsSync(file) ? readJson(file) : { houses: [] };
@@ -39,7 +39,7 @@ export default [
         });
         return out(msg, { ok: true, id });
       }
-      const c = readConfig();
+      const c = readConfig(undefined, { lenient: true });
       let used = null;
       try {
         used = pickHouse(c).id;
@@ -47,8 +47,9 @@ export default [
         used = null;
       }
       out(
-        c.houses.map(x => `${x.id === used ? '*' : ' '} ${x.id}  ${x.folder}`).join('\n') || `no house in ${c.file}`,
-        { houses: c.houses, default: used },
+        (c.houses.map(x => `${x.id === used ? '*' : ' '} ${x.id}  ${x.folder}`).join('\n') || `no house in ${c.file}`) +
+          (c.problem ? `\n${c.problem}` : ''),
+        { houses: c.houses, default: used, ...(c.problem && { problem: c.problem }) },
       );
     },
   },
@@ -83,7 +84,7 @@ export default [
         if (opts[k] != null && !(opts[k] > 0 && opts[k] < 1000)) throw fail(`--${k} is the lot's size in metres`);
       const dir = path.resolve(folder);
       if (fs.existsSync(path.join(dir, 'house.json'))) throw fail(`there is already a house.json in ${dir}`);
-      const cfgFile = readConfig().file;
+      const cfgFile = configPath();
       const T = stringsFor(locale),
         tpl = readJson(path.join(ROOT, 'examples', 'example-house', 'house.json'));
       const lot = { width: opts.width ?? 10, depth: opts.depth ?? 25 };
@@ -136,7 +137,7 @@ export default [
         writeJson(cfgFile, {
           ...raw,
           houses: [...(raw.houses || []), { id, folder: where.replace(/\\/g, '/') }],
-          default: opts['keep-default'] && raw.default ? raw.default : id,
+          default: opts['keep-default'] && (raw.houses || []).some(h => h.id === raw.default) ? raw.default : id,
         });
       }
       out(`house ${id} created in ${dir} and added to ${cfgFile}`, { ok: true, id, folder: dir, config: cfgFile });

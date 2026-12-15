@@ -5,12 +5,12 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { main, parse, GLOBAL } from '../bin/cli.js';
 import { readConfig, openFromConfig } from '../src/house.js';
 import { configFor } from '../src/commands/render.js';
 import { imageSize, fromPoints } from '../src/commands/settings.js';
-import { insideFolder, withLock } from '../src/house.js';
+import { insideFolder, withLock, open as openFolder } from '../src/house.js';
 
 const CLI = fileURLToPath(new URL('../bin/cli.js', import.meta.url));
 const EXAMPLE = fileURLToPath(new URL('../examples/example-house', import.meta.url));
@@ -284,6 +284,29 @@ test('base: the image goes into base/ and keeps its proportions', async () => {
   const jpg = path.join(tmp, 'x.jpg');
   fs.writeFileSync(jpg, Buffer.from([0xff, 0xd8, 0xff, 0xc0, 0, 17, 8, 0, 150, 1, 44, 3, 0, 0, 0, 0, 0, 0, 0]));
   assert.deepEqual(imageSize(jpg), { width: 300, height: 150 });
+  // WebP, in its three kinds: extended, lossless and lossy
+  const webp = (kind, body) => {
+    const w = Buffer.alloc(40);
+    w.write('RIFF', 0, 'latin1');
+    w.write('WEBP', 8, 'latin1');
+    w.write(kind, 12, 'latin1');
+    body(w);
+    const f = path.join(tmp, `x-${kind.trim()}.webp`);
+    fs.writeFileSync(f, w);
+    return imageSize(f);
+  };
+  assert.deepEqual(
+    webp('VP8X', w => (w.writeUIntLE(639, 24, 3), w.writeUIntLE(479, 27, 3))),
+    { width: 640, height: 480 },
+  );
+  assert.deepEqual(
+    webp('VP8L', w => (w.writeUInt8(0x2f, 20), w.writeUInt32LE(799 | (599 << 14), 21))),
+    { width: 800, height: 600 },
+  );
+  assert.deepEqual(
+    webp('VP8 ', w => (w.writeUInt16LE(1024, 26), w.writeUInt16LE(768, 28))),
+    { width: 1024, height: 768 },
+  );
   const r = JSON.parse(
     await (async () => {
       const l = [];
@@ -291,8 +314,21 @@ test('base: the image goes into base/ and keeps its proportions', async () => {
       return l.join('');
     })(),
   );
-  assert.deepEqual(r.baseImage, { file: 'base/aerial-e-1.png', x: -4, y: -4, width: 20, height: 10 });
-  assert.ok(fs.existsSync(path.join(d, 'base', 'aerial-e-1.png')));
+  // named by its content, so a new image never overwrites the one an earlier version points to
+  assert.match(r.baseImage.file, /^base\/aerial-e-1-[0-9a-f]{8}\.png$/);
+  assert.deepEqual({ ...r.baseImage, file: 0 }, { file: 0, x: -4, y: -4, width: 20, height: 10 });
+  assert.ok(fs.existsSync(path.join(d, r.baseImage.file)));
+  // --points with a new image: the scale comes from the points
+  const at = JSON.parse((await runIn(d, 'base', png, '--points', '0,0=0,0;400,0=10,0', '--json')).out).baseImage;
+  assert.deepEqual([at.width, at.height, at.x, at.y], [10, 5, 0, 0]);
+  // a refused change leaves base/ as it was
+  const before = fs.readdirSync(path.join(d, 'base')).sort();
+  fs.writeFileSync(
+    path.join(tmp, 'other.jpg'),
+    Buffer.from([0xff, 0xd8, 0xff, 0xc0, 0, 17, 8, 0, 10, 0, 20, 3, 0, 0, 0, 0, 0, 0, 0]),
+  );
+  await assert.rejects(runIn(d, 'base', path.join(tmp, 'other.jpg'), '--if-version', '0'), /house.json changed/);
+  assert.deepEqual(fs.readdirSync(path.join(d, 'base')).sort(), before);
   await assert.rejects(
     main(['base', '--opacity', '2', '--folder', d], () => {}),
     /opacity/,
@@ -357,7 +393,7 @@ test('as a program: exit codes and JSON errors', async () => {
   assert.equal(missing.code, 3);
   assert.deepEqual(JSON.parse(missing.stdout), { ok: false, error: 'nope does not exist', status: 404 });
   assert.equal(JSON.parse((await spawn(['show', 'nope', '--folder', d, '--json=true'])).stdout).status, 404);
-  assert.equal((await spawn(['add', 'living', 'kitchen', 'x=1', 'y=1', 'w=1', 'h=1', '--folder', d])).code, 1);
+  assert.equal((await spawn(['add', 'living', 'kitchen', 'x=1', 'y=1', 'w=1', 'h=1', '--folder', d])).code, 4);
   assert.equal((await spawn(['set', 'kitchen', 'notes=x', '--if-version', '0', '--folder', d])).code, 4);
   assert.equal((await spawn(['show', 'nope', '--folder', d])).stderr.trim(), 'error: nope does not exist');
   assert.equal((await spawn(['validate', '--folder', d])).code, 0);
@@ -577,7 +613,92 @@ test('houses: --default, --remove and new-house --keep-default work on the confi
     assert.ok(fs.existsSync(path.join(tmp, 'h-two', 'house.json')), 'the folder stays');
     await assert.rejects(say('houses', '--house', 'one'), /works on the config/);
     await assert.rejects(say('houses', '--remove', 'nope'), /not in/);
+    // a default that is not one of the houses stops the other commands, but not the ones that repair it
+    fs.writeFileSync(cfg, JSON.stringify({ ...JSON.parse(fs.readFileSync(cfg, 'utf8')), default: 'gone' }));
+    await assert.rejects(say('summary'), /default is "gone"/);
+    assert.match(await say('houses'), /default is "gone"/);
+    await say('new-house', 'three', path.join(tmp, 'h-three'), '--keep-default');
+    assert.equal(JSON.parse(fs.readFileSync(cfg, 'utf8')).default, 'three', 'a broken default is not kept');
+    await say('houses', '--default', 'one');
+    assert.equal(JSON.parse(fs.readFileSync(cfg, 'utf8')).default, 'one');
   } finally {
-    process.env.FLOORPLAN3D_CONFIG = was;
+    if (was === undefined) delete process.env.FLOORPLAN3D_CONFIG;
+    else process.env.FLOORPLAN3D_CONFIG = was;
   }
+});
+
+test('the command example in AGENTS.md runs and does what it says', async () => {
+  const md = fs.readFileSync(new URL('../AGENTS.md', import.meta.url), 'utf8');
+  const code = md
+    .match(/```js\n(\/\/ src\/commands\/example\.js[\s\S]*?)```/)[1]
+    .replace(
+      /'\.\.\/(\w+)\.js'/g,
+      (_, f) => `'${pathToFileURL(fileURLToPath(new URL(`../src/${f}.js`, import.meta.url))).href}'`,
+    );
+  const file = path.join(tmp, 'example-command.mjs');
+  fs.writeFileSync(file, code);
+  const [cmd] = (await import(pathToFileURL(file).href)).default;
+  assert.equal(cmd.writes, true);
+  const d = copyOf('agents-example'),
+    h = openFolder(d);
+  let said = '';
+  cmd.run({
+    args: ['2.9'],
+    opts: { type: 'private' },
+    change: fn => h.change('current', fn),
+    done: msg => (said = msg),
+  });
+  const items = h.scenario('current').items;
+  assert.equal(said, 'ceiling 2.9');
+  for (const i of items) assert.equal(i.ceilingHeight === 2.9, i.type === 'private', `${i.id} (${i.type})`);
+});
+
+test('edges as summary gives them, known floors, busy files, photo links on restore, scenario nulls', async () => {
+  const d = copyOf('more-guards');
+  // x0 x1 y0 y1, as summary prints them, instead of centre and size
+  await runIn(d, 'add', 'object', 'box', 'x0=6', 'x1=7', 'y0=4', 'y1=4.5');
+  assert.deepEqual((({ x, y, w, h }) => [x, y, w, h])(await jsonIn(d, 'show', 'box')), [6.5, 4.25, 1, 0.5]);
+  await runIn(d, 'set', 'box', 'x1=7.5');
+  assert.deepEqual((({ x, w }) => [x, w])(await jsonIn(d, 'show', 'box')), [6.75, 1.5], 'the other edges stay');
+  await assert.rejects(runIn(d, 'set', 'box', 'x=1', 'x0=2'), /not both/);
+  await assert.rejects(runIn(d, 'add', 'object', 'b2', 'x0=6', 'x1=7'), /needs all four/);
+  // a floor that is not a material is refused, with the keys there are
+  await assert.rejects(runIn(d, 'set', 'kitchen', 'floor=tiles'), /no material "tiles".*did you mean "tile"/);
+  await assert.rejects(
+    runIn(d, 'add', 'private', 'study', 'x0=1', 'x1=2', 'y0=14', 'y1=15', 'floor=marble'),
+    /no material/,
+  );
+  // another process holding the file: busy, exit code 5
+  const f = path.join(d, 'scenarios', 'current.json');
+  fs.writeFileSync(f + '.lock', JSON.stringify({ pid: process.pid, host: os.hostname(), token: 't', at: Date.now() }));
+  try {
+    const busy = await spawn(['set', 'kitchen', 'notes=x', '--folder', d], { FLOORPLAN3D_LOCK_WAIT: '0.3' });
+    assert.equal(busy.code, 5, busy.stderr);
+    assert.match(busy.stderr, /is busy/);
+  } finally {
+    fs.rmSync(f + '.lock', { force: true });
+  }
+  // restore keeps the photo links of now, and says so; --with-photos brings back those of then
+  fs.writeFileSync(
+    path.join(d, 'photos', 'photos.json'),
+    JSON.stringify({ format: 1, photos: { 'f-01': { file: 'f-01.jpg' } } }),
+  );
+  const before = (await jsonIn(d, 'history')).now.version;
+  await runIn(d, 'link', 'kitchen', 'f-01');
+  assert.match((await runIn(d, 'restore', `v${before}`)).out, /1 item\(s\) kept the photo links they have now/);
+  assert.deepEqual((await jsonIn(d, 'show', 'kitchen')).photos, ['f-01']);
+  assert.equal((await jsonIn(d, 'restore', `v${before}`, '--with-photos')).relinked, 1);
+  assert.equal((await jsonIn(d, 'show', 'kitchen')).photos, undefined);
+  // in a scenario, an empty value takes the house's setting away there (null), leaving house.json as it is
+  await runIn(d, 'house-set', 'defaults.parapet=1.2', '--in-scenario');
+  await runIn(d, 'house-set', 'defaults.parapet=', '--in-scenario');
+  const sc = JSON.parse(fs.readFileSync(f, 'utf8'));
+  assert.equal(sc.house.defaults.parapet, null);
+  // copy checks the version of what it copies
+  const now = (await jsonIn(d, 'history')).now.version;
+  await assert.rejects(
+    runIn(d, 'copy', 'reno', 'Reno', '--if-version', String(now - 1)),
+    new RegExp(`you had ${now - 1}`),
+  );
+  assert.equal((await jsonIn(d, 'copy', 'reno', 'Reno', '--if-version', String(now))).ok, true);
 });

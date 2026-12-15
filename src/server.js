@@ -8,7 +8,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { ROOT, open, readConfig, fail, ID, ITEM_ID, mergeItem, removeItem, insideFolder } from './house.js';
-import { esc } from './core.js';
+import { esc, isRoom, isWindow } from './core.js';
 import { readCatalog } from './photos.js';
 
 const MIME = {
@@ -43,6 +43,37 @@ export const hostName = h => {
   if (t.startsWith('[')) return t.slice(1, t.indexOf(']'));
   return t.replace(/:\d+$/, '');
 };
+
+/** What a page sends to change an item: the id, and the item as it last saw it (null when it creates one). */
+function checkChange(id, o) {
+  if (typeof id !== 'string' || !ITEM_ID.test(id)) throw fail('an item id: letters, digits, "-" and "_"');
+  if (o.item != null && (typeof o.item !== 'object' || Array.isArray(o.item))) throw fail(`${id}: item is an object`);
+  if (o.base !== undefined && o.base !== null && (typeof o.base !== 'object' || Array.isArray(o.base)))
+    throw fail('base is the item as the page last saw it');
+  // the page always says what it saw: null to create, the item as it read it to change or remove
+  if (o.base === undefined)
+    throw fail(`${id}: say which version you change (base: the item as you read it, or null to create)`, 409);
+}
+/**
+ * One change from a page, inside the scenario's lock: item null removes (a room takes its windows with it). The page
+ * says which version it removes: one it never saw (changed or new elsewhere) stays. Only the fields the page changed
+ * are written. { item, removed: [ids] }.
+ */
+function applyChange(c, id, item, base) {
+  if (item == null) {
+    if (!c.items.some(x => x.id === id)) {
+      if (base) throw fail(`${id} was removed meanwhile`, 409);
+      return { item: null, removed: [] };
+    }
+    if (!base) throw fail(`${id}: say which version you remove (base): reload`, 409);
+    const gone = removeItem(c, id, base),
+      removed = [id];
+    if (isRoom(gone))
+      for (const w of c.items.filter(x => isWindow(x) && x.room === id)) removed.push(removeItem(c, w.id).id);
+    return { item: null, removed };
+  }
+  return { item: mergeItem(c, id, { ...item, id }, base), removed: [] };
+}
 
 export function createServer({ config = readConfig() } = {}) {
   // the config is read again when its file changes: a house created with new-house shows up without a restart
@@ -255,34 +286,44 @@ export function createServer({ config = readConfig() } = {}) {
           throw fail('view only', 403);
         }
         let q;
+        // several items in one write, all or nothing: a room and the doors it carried, so a conflict on one never
+        // leaves the others half saved
+        if ((q = rest.match(/^api\/scenarios\/([a-z0-9-]+)\/items$/)) && req.method === 'POST') {
+          const o = await body(req);
+          if (!Array.isArray(o.changes) || !o.changes.length || o.changes.length > 500)
+            throw fail('send { changes: [{ id, item or null, base }] }');
+          for (const ch of o.changes) checkChange(ch && ch.id, ch || {});
+          const items = {},
+            removed = [];
+          const r = await H.changeAsync(
+            q[1],
+            c => {
+              for (const ch of o.changes) {
+                const x = applyChange(c, ch.id, ch.item ?? null, ch.base);
+                if (x.item) items[ch.id] = x.item;
+                removed.push(...x.removed);
+              }
+            },
+            { origin: 'browser', always: o.changes.some(ch => ch.item == null), signal: gone.signal },
+          );
+          return reply(res, 200, { ok: true, version: r.version, items, removed });
+        }
         if ((q = rest.match(/^api\/scenarios\/([a-z0-9-]+)\/items\/([A-Za-z0-9_-]+)$/)) && ITEM_ID.test(q[2])) {
           if (req.method === 'POST') throw fail('method not allowed', 405);
           const o = await body(req),
             id = q[2];
-          if (o.base !== undefined && o.base !== null && (typeof o.base !== 'object' || Array.isArray(o.base)))
-            throw fail('base is the item as the page last saw it');
-          // the page always says what it saw: null to create, the item as it read it to change or remove
-          if (o.base === undefined)
-            throw fail(`${id}: say which version you change (base: the item as you read it, or null to create)`, 409);
-          let item = null;
+          if (req.method === 'PUT' && (!o.item || typeof o.item !== 'object' || Array.isArray(o.item)))
+            throw fail('send { item }');
+          checkChange(id, o);
+          let x = null;
           const r = await H.changeAsync(
             q[1],
             c => {
-              if (req.method === 'DELETE') {
-                // the page says which version it removes: one it never saw (changed or new elsewhere) stays
-                if (c.items.some(x => x.id === id)) {
-                  if (!o.base) throw fail(`${id}: say which version you remove (base): reload`, 409);
-                  removeItem(c, id, o.base);
-                } else if (o.base) throw fail(`${id} was removed meanwhile`, 409);
-                return;
-              }
-              if (!o.item || typeof o.item !== 'object' || Array.isArray(o.item)) throw fail('send { item }');
-              // only the fields the page changed are written
-              item = mergeItem(c, id, { ...o.item, id }, o.base);
+              x = applyChange(c, id, req.method === 'DELETE' ? null : o.item, o.base);
             },
             { origin: 'browser', always: req.method === 'DELETE', signal: gone.signal },
           );
-          return reply(res, 200, { ok: true, version: r.version, item });
+          return reply(res, 200, { ok: true, version: r.version, item: x.item, removed: x.removed });
         }
         if (req.method === 'POST' && rest === 'api/scenarios') {
           const o = await body(req);
@@ -300,7 +341,8 @@ export function createServer({ config = readConfig() } = {}) {
     } catch (e) {
       const st = e.status || 500;
       if (st >= 500) console.error('[ai-floorplan-3d]', e.stack || e.message);
-      if (!res.headersSent) reply(res, st, { error: st >= 500 && !e.status ? 'internal error' : e.message });
+      // a server error stays in the log: its text can hold paths of this machine
+      if (!res.headersSent) reply(res, st, { error: st >= 500 ? 'server error (see the server log)' : e.message });
       else res.end();
     }
   });

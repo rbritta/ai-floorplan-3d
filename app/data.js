@@ -121,6 +121,10 @@ function server(info, onChange, onStatus, text, onBack) {
       const url = `api/scenarios/${encodeURIComponent(sid)}/items/${encodeURIComponent(id)}`;
       return item ? send('PUT', url, { item, base }) : send('DELETE', url, { base });
     },
+    /** Several items in one write, all or nothing: [{ id, item (null removes), base }]. */
+    async saveMany(changes) {
+      return send('POST', `api/scenarios/${encodeURIComponent(sid)}/items`, { changes });
+    },
     async switchTo(id) {
       sid = id;
       const u = new URL(location.href);

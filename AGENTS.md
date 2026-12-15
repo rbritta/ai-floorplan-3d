@@ -1,6 +1,6 @@
 # ai-floorplan-3d: instructions for AI agents
 
-Floor plan and 3D model of a house from JSON. You, the agent, change the house **through the CLI**, not by opening and rewriting the JSON files. The CLI saves tokens and writes the right way: every write is atomic, every change becomes a new version, and the previous one goes to the history.
+Floor plan and 3D model of a house from JSON. You, the agent, change the house **through the CLI**, not by opening and rewriting the JSON files. The CLI answers with what the files do not say (the inside measure of a room, which door joins which rooms, what is wrong) and writes the right way: every write is atomic, every change becomes a new version, and the previous one goes to the history.
 
 ```
 node bin/cli.js                  # list of commands
@@ -18,8 +18,8 @@ Step-by-step recipes are in [RECIPES.md](RECIPES.md): checking against photos, s
 
 ## Rules
 
-- **Coordinates:** metres. On the plan (seen from above, street at the top) x runs from the left side of the lot to the right; y runs from the front street to the back. Standing on the street facing the lot, x=0 is on your right. An item stores its centre (x, y), width (w), length (h) and rotation (rot). At 90°, w and h swap axes: use `edge` and `box()`, which handle that.
-- **Walls** are not drawn. They appear where two rooms touch (centred on the shared line, straight along the whole side), or where a room meets the outside (outside its edge), with the thickness in `defaults.wallThickness` (15 cm if absent). A measure taken on site with a tape is the *inside* (`summary` shows it): give it with `edge <room> <side> <metres> --inside`. Neighbouring rooms share the same edge (the same coordinate): use `align` (without `--apply` it only shows) or `edge`. After measuring one side, `align --keep <room>` makes the others meet it; otherwise each line goes to its longest edge.
+- **Coordinates:** metres. On the plan (seen from above, street at the top) x runs from the left side of the lot to the right; y runs from the front street to the back. Standing on the street facing the lot, x=0 is on your right. An item stores its centre (x, y), width (w), length (h) and rotation (rot). At 90°, w and h swap axes: use `edge` and `box()`, which handle that. `add` and `set` also take the edges as `summary` prints them (`x0= x1= y0= y1=`), so a range read from the summary goes back in as it is.
+- **Walls** are not drawn. They appear where two rooms touch (centred on the shared line, straight along the whole side), or where a room meets the outside (outside its edge), with the thickness in `defaults.wallThickness` (15 cm if absent). A measure taken on site with a tape is the *inside* (`summary` shows it): give it with `edge <room> <side> <metres> --inside`. On a side shared with another room, the wall between them moves and the room beyond it follows, so they still share it (the answer says which rooms moved along). Neighbouring rooms share the same edge (the same coordinate): use `align` (without `--apply` it only shows) or `edge`. After measuring one side, `align --keep <room>` makes the others meet it; otherwise each line goes to its longest edge.
 - **Outdoor areas** (garage, yard, pool) start at the outer face of the wall, one wall thickness beyond the room's edge.
 - **Levels:** `level` is the floor's elevation in metres (`set loft level=3`). Each level gets its own walls; a window takes its room's level. `render --level 3` and the level selector on both pages show one level.
 - **L-shaped room:** overlap a smaller room; the smaller one takes the overlap and a wall runs along its edge. That is on purpose, not an error. Only rooms cut rooms: an outdoor area over a room takes nothing from it.
@@ -28,8 +28,8 @@ Step-by-step recipes are in [RECIPES.md](RECIPES.md): checking against photos, s
 - **Photos:** the photo ↔ room link lives on the item (`photos: [...]`); use `link`, `unlink` and `move-photo`. What a photo shows lives in the catalog; use `describe`. **Always describe a photo you looked at**, so the next agent does not have to open it again.
 - **Scenarios:** to try a renovation, `copy` first and then work with `--scenario <id>`. Never experiment on the default scenario.
 - **House settings** (lot, defaults, materials, fences, surroundings, labels, aerial photo) change with `house-set`, `material`, `fence-add`, `fence-remove` and `base`, never by editing `house.json`. In `house-set`, `surroundings.2.color=...` changes one entry of a list and `labels+={...}` adds one. A value that would make the settings invalid is refused. They keep their own history (`history house`, `restore house <file>`). `--in-scenario` keeps the change in the scenario only.
-- **Versions:** scenarios, `house.json` and the photo catalog each have a version. `--note "why"` on any change goes into `history` (without it, the command line is noted); `--if-version N` refuses the change if someone wrote after you read version N (exit code 4); `restore v12` brings version 12 back. Read commands refuse both options. `scenario-rename` and `scenario-remove` (its history stays; `restore` brings it back) tidy the scenarios.
-- **Exit codes:** 0 done, 1 error (an id that already exists too), 2 `validate` found errors, 3 not found, 4 conflict (someone changed the same thing meanwhile: read it again and redo). With `--json`, errors come out as `{ "ok": false, "error", "status" }`.
+- **Versions:** scenarios, `house.json` and the photo catalog each have a version. `--note "why"` on any change goes into `history` (without it, the command line is noted); `--if-version N` refuses the change if someone wrote after you read version N (exit code 4); `restore v12` brings version 12 back, keeping the photo links of now (it says on how many items; `--with-photos` brings back those of then). Read commands refuse both options. `scenario-rename` and `scenario-remove` (its history stays; `restore` brings it back) tidy the scenarios.
+- **Exit codes:** 0 done, 1 error, 2 `validate` found errors, or a change brought one (it is saved; the answer names it: fix it or undo), 3 not found, 4 conflict (someone changed the same thing meanwhile, or the id you add already exists: read it again and redo), 5 busy (another process held the file: wait and run it again). A size that makes a room bigger than the lot is refused: sizes are metres. With `--json`, errors come out as `{ "ok": false, "error", "status" }`.
 - **Before you say you are done:** run `validate` and a `render`, and look at the image.
 - **Data:** each house's data lives in its own folder (`config.local.json` says where) and never goes into git. The repository holds only code and the example house, which is made up.
 - **Language:** code, comments, commands and docs are in English. House content (room names, notes, descriptions) is in whatever language the owner uses; the pages show their own words in the house's `locale` (`app/strings.js`).
@@ -59,10 +59,12 @@ Put the command in the subject's file in `src/commands/`, or create a new file f
 ```js
 // src/commands/example.js
 import { fail } from '../house.js';
+import { isRoom } from '../core.js';
 export default [
   {
     name: 'ceiling',
     group: 'Change',
+    writes: true, // it changes the scenario, so it takes --if-version and --note
     usage: 'ceiling <value> [--type private]',
     help: 'sets the ceiling height of several rooms',
     args: [1, 1],
@@ -71,7 +73,7 @@ export default [
       const v = Number(args[0]);
       if (!(v > 2)) throw fail('ceiling height in metres, above 2');
       const r = change(c => {
-        for (const item of c.items) if (!opts.type || item.type === opts.type) if (item.ceilingHeight) item.ceilingHeight = v;
+        for (const item of c.items) if (isRoom(item) && (!opts.type || item.type === opts.type)) item.ceilingHeight = v;
       });
       done(`ceiling ${v}`, r);
     },

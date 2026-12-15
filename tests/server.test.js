@@ -141,7 +141,7 @@ test('checks the origin, the read-only header and the body', async () => {
     (await send('PUT', 'api/scenarios/current/items/table', { item: { ...t, w: 'wide' }, base: t })).status,
     400,
   );
-  const win = { type: 'window', room: 'nowhere', wall: 'x+' };
+  const win = { type: 'window', name: 'W', room: 'nowhere', wall: 'x+' };
   const bad = await send('PUT', 'api/scenarios/current/items/w-x', { item: win, base: null });
   assert.equal(bad.status, 400);
   assert.match((await bad.json()).error, /room nowhere does not exist/);
@@ -242,4 +242,52 @@ test('a write still waiting for a lock is dropped when the page goes away', asyn
   assert.equal((await put).status, 200);
   await new Promise(ok => setTimeout(ok, 100));
   assert.deepEqual([item('hall').notes, item('hall').name], ['never', t.name]);
+});
+
+test('several changes in one write, all or nothing; a room takes its windows; a server error hides its text', async () => {
+  const bed = item('bedroom'),
+    door = item('d-bedroom');
+  // a stale base on one change: nothing of the write lands
+  let r = await send('POST', 'api/scenarios/current/items', {
+    changes: [
+      { id: 'bedroom', item: { ...bed, notes: 'moved' }, base: bed },
+      { id: 'd-bedroom', item: { ...door, x: 9 }, base: { ...door, x: 0.5 } },
+    ],
+  });
+  assert.equal(r.status, 409);
+  assert.equal(item('bedroom').notes, bed.notes);
+  r = await send('POST', 'api/scenarios/current/items', {
+    changes: [
+      { id: 'bedroom', item: { ...bed, notes: 'moved' }, base: bed },
+      { id: 'd-bedroom', item: { ...door, notes: 'with it' }, base: door },
+    ],
+  });
+  assert.equal(r.status, 200);
+  const body = await r.json();
+  assert.deepEqual(Object.keys(body.items).sort(), ['bedroom', 'd-bedroom']);
+  assert.deepEqual([item('bedroom').notes, item('d-bedroom').notes], ['moved', 'with it']);
+  assert.equal((await send('POST', 'api/scenarios/current/items', { changes: [] })).status, 400);
+  assert.equal(
+    (await send('POST', 'api/scenarios/current/items', { changes: [{ id: 'bedroom', item: bed }] })).status,
+    409,
+  );
+  // removing a room removes the windows on its walls
+  const living = item('living');
+  r = await send('POST', 'api/scenarios/current/items', { changes: [{ id: 'living', item: null, base: living }] });
+  assert.equal(r.status, 200);
+  assert.deepEqual((await r.json()).removed, ['living', 'w-living']);
+  assert.ok(!item('w-living'));
+  // a scenario file that does not read is a server error: the page gets no path of this machine
+  const broken = path.join(dir, 'scenarios', 'broken.json');
+  fs.writeFileSync(broken, '{ "items": ');
+  const orig = console.error;
+  console.error = () => {};
+  try {
+    r = await fetch(base + 'api/scenarios/broken');
+    assert.equal(r.status, 500);
+    assert.deepEqual(await r.json(), { error: 'server error (see the server log)' });
+  } finally {
+    console.error = orig;
+    fs.rmSync(broken);
+  }
 });

@@ -24,6 +24,7 @@ Each feature has a fixed number. A new feature goes at the end of its group with
 | F1.14 | Doors and windows follow the room side they are on when it moves | `edge`, `set`, `align`, editor | ✅ |
 | F1.15 | A door added without `rot` takes it from the nearest wall (and says when no wall is near) | `add door` | ✅ |
 | F1.16 | Straight walls: a side shared with another room keeps its wall on the line for its whole length; the inside measure of each room | `core.build`, `summary`, `edge --inside` | ✅ |
+| F1.17 | A room from its edges, as `summary` gives them: `x0`, `x1`, `y0`, `y1` instead of centre and size | `add`, `set` | ✅ |
 
 ## F2 Measuring and checking
 
@@ -42,6 +43,9 @@ Each feature has a fixed number. A new feature goes at the end of its group with
 | F2.11 | Storeys: a floor inside the room below, a step inside one storey, an upper room over nothing | `validate` | ✅ |
 | F2.12 | A dragged room snaps to the edges of the rooms beside it | `plan.html` | ✅ |
 | F2.13 | Who cuts whom: a change that makes or ends an L shape says so | `set`, `move`, `edge` | ✅ |
+| F2.14 | A change that brings a new `validate` error is saved and named, with exit code 2; one that makes a room bigger than the lot is refused | every change | ✅ |
+| F2.15 | Doors at a corner, upper-floor doors to nothing, turned rooms, windows past the end of their wall | `validate` | ✅ |
+| F2.16 | Moving a shared wall by its inside measure moves the rooms on the other side of it too | `edge --inside` | ✅ |
 
 ## F3 3D
 
@@ -51,12 +55,13 @@ Each feature has a fixed number. A new feature goes at the end of its group with
 | F3.2 | Named materials with colours taken from the photos | `materials` in house.json | ✅ |
 | F3.3 | Surroundings: ground, streets, sidewalks | `surroundings` in house.json | ✅ |
 | F3.4 | Walls, railings, gates and feature walls around the lot; hidden where the house touches them | `fences` in house.json | ✅ |
-| F3.5 | Sun and shadows sized to the lot | automatic | ✅ |
+| F3.5 | Light and shadows sized to the lot (a fixed light, not the sun of the place: `north` does not move it) | automatic | ✅ |
 | F3.6 | Views (no roof, from above, front) and walking into a room | 3d.html, `?view=` | ✅ |
 | F3.7 | Roof | — | 📋 |
 | F3.8 | Furniture as glTF models (sofa, bed, table), with position and rotation | `object.model` | 📋 |
 | F3.9 | Furniture from the photos: the agent identifies the piece, picks a model and sizes it from the room | recipe + F3.8 | 📋 |
 | F3.10 | First-person walk | — | 📋 |
+| F3.11 | Sun from the place, the date and `north` | — | 📋 |
 
 ## F4 Scenarios
 
@@ -105,13 +110,15 @@ Each feature has a fixed number. A new feature goes at the end of its group with
 | F7.2 | Read-only mode | header `x-floorplan-readonly` | ✅ |
 | F7.3 | Works behind a reverse proxy under any path prefix | relative URLs under `/h/<house>/` | ✅ |
 | F7.4 | New house from the template | `new-house` | ✅ |
-| F7.5 | Pages also run as a static site or on their own in the browser; as a claude.ai artifact, the data layer reads one scenario from the artifact's database, but no command publishes one yet | `app/data.js`, `export --static` | 🔶 |
+| F7.5 | Pages also run as a static site or on their own in the browser; as a claude.ai artifact, the data layer reads one scenario from the artifact's database, but no command publishes one yet. Only the server tells two people apart when they change the same thing: the artifact mode writes over | `app/data.js`, `export --static` | 🔶 |
 | F7.6 | Pages in English and Brazilian Portuguese | `app/strings.js`, `locale` | ✅ |
 | F7.7 | Only known host names are answered (DNS rebinding) | `allowedHosts` | ✅ |
 | F7.8 | House settings from the CLI: lot, defaults, materials, fences, surroundings, labels, aerial photo, checked on every change | `house-set` (with list positions and `+=`), `material`, `fence-add`, `base` | ✅ |
 | F7.9 | Which house a command uses: `--house`, the config's `default`, or the only one; never a guess between several | `pickHouse`, `new-house`, `houses --default` | ✅ |
 | F7.10 | Take a house out of the config (its folder stays) | `houses --remove` | ✅ |
 | F7.11 | A save that does not reach the server stays on the page and is sent again when the server is back | `plan.html` | ✅ |
+| F7.12 | A drag that moves a room and the doors on its sides is one save, all or nothing | `plan.html`, `POST api/scenarios/<id>/items` | ✅ |
+| F7.13 | Two processes writing the same file: the second waits its turn, up to 20 seconds, then stops with exit code 5 (busy) | every change | ✅ |
 
 ## F8 For AI agents
 

@@ -61,7 +61,7 @@ export default [
             ? `\n${st.photos} photo(s) in${st.photosLeftOut ? `, ${st.photosLeftOut} left out (not shown on any item, or tagged discard: --all-photos puts them in)` : ''}${st.notes ? '; notes included' : '; notes and photo sources left out (--with-notes)'}`
             : '') +
           (left.length ? `\nleft out (a path outside the house folder): ${left.join(', ')}` : ''),
-        { ...done, ...(st ? { skipped: left, photos: st.photos, photosLeftOut: st.photosLeftOut } : {}) },
+        { ok: true, ...done, ...(st ? { skipped: left, photos: st.photos, photosLeftOut: st.photosLeftOut } : {}) },
       );
     },
   },

@@ -77,6 +77,7 @@ const en = {
   wallsLayer: 'Walls',
   noWebgl: 'This browser cannot show 3D (WebGL is off or missing).',
   conflict: 'Changed elsewhere meanwhile: reloaded',
+  unsentWait: 'Some changes have not reached the server yet; they go again when it is back. Switch after that.',
   noRoomForWindow: 'Add a room first: a window belongs to a room',
   readOnlyCopy: 'Read-only copy',
   yourCopy: 'Your copy, kept on this device',
@@ -215,6 +216,7 @@ const ptBR = {
   wallsLayer: 'Paredes',
   noWebgl: 'Este navegador não mostra 3D (o WebGL está desligado ou falta).',
   conflict: 'Mudou em outro lugar ao mesmo tempo: recarregado',
+  unsentWait: 'Algumas mudanças ainda não chegaram ao servidor; vão de novo quando ele voltar. Troque depois disso.',
   noRoomForWindow: 'Crie um cômodo antes: a janela é de um cômodo',
   readOnlyCopy: 'Cópia só para ver',
   yourCopy: 'Sua cópia, guardada neste aparelho',
@@ -293,7 +295,7 @@ const ptBR = {
   walls: { 'x-': 'Esquerda (x menor)', 'x+': 'Direita (x maior)', 'y-': 'Frente (y menor)', 'y+': 'Fundo (y maior)' },
 };
 
-export const STRINGS = { en, 'pt-BR': ptBR };
+const STRINGS = { en, 'pt-BR': ptBR };
 
 /** 'pt-BR' or 'en': ?lang= first, then the house's `locale`, then the browser. */
 export function pickLocale(house) {

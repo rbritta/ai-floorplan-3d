@@ -25,6 +25,8 @@ export const AREA_TYPES = Object.keys(TYPES).filter(t => !TYPES[t].opening);
 export const DOOR_KINDS = ['swing', 'slide', 'pivot', 'none'];
 export const WALLS = ['x-', 'x+', 'y-', 'y+'];
 export const ITEM_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
+/** A house id: it names a folder in URLs and files, so lowercase ASCII letters, digits and hyphens only. */
+export const HOUSE_ID = /^[a-z0-9][a-z0-9-]{0,63}$/;
 export const COLOR = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i;
 
 export const isDoor = item => !!item && item.type === 'door';
@@ -136,7 +138,7 @@ export const HOUSE_FIELDS = table({
   north: ['x', 'y', 'angle'],
 });
 // the entries of the lists in house.json: { key: kind }, with required keys marked by "!"
-const FENCE_TYPES = ['wall', 'railing', 'gate', 'feature'];
+export const FENCE_TYPES = ['wall', 'railing', 'gate', 'feature'];
 const ENTRIES = table({
   fences: {
     name: 'text',
@@ -289,6 +291,8 @@ export function checkHouse(h) {
   if (h.locale != null && !LOCALES.includes(h.locale)) add('error', 'locale', `locale: ${LOCALES.join(' or ')}`);
   for (const k of ['name', 'id', 'defaultScenario'])
     if (h[k] != null && typeof h[k] !== 'string') add('error', k, `${k} is text (got ${JSON.stringify(h[k])})`);
+  if (typeof h.id === 'string' && !HOUSE_ID.test(h.id))
+    add('error', 'id', `id ${JSON.stringify(h.id)}: lowercase letters, digits and hyphens (it names files)`);
   for (const k of ['fences', 'surroundings', 'labels']) {
     if (h[k] == null) continue;
     if (!Array.isArray(h[k])) {
@@ -560,6 +564,8 @@ export function checkItem(item) {
     }
   }
   for (const k of REQUIRED[group]) if (item[k] === undefined) out.push({ field: k, msg: `a ${item.type} needs ${k}` });
+  if (item.name === undefined || item.name === '')
+    out.push({ field: 'name', msg: `a ${item.type} needs a name (what the plan and the 3D view show)` });
   if (group === 'window' && typeof item.sill === 'number' && typeof item.top === 'number' && item.top >= 0) {
     if (item.sill >= item.top) out.push({ field: 'sill', msg: `sill (${item.sill}) must be below top (${item.top})` });
   }
@@ -574,7 +580,15 @@ export function cleanItem(item) {
     drop = OBSOLETE[groupOf(item.type)] || [];
   for (const [k, v] of Object.entries(item)) {
     if (k === 'id' || v === undefined || drop.includes(k)) continue;
-    out[k] = typeof v === 'number' && ['x', 'y', 'w', 'h', 'center'].includes(k) ? r3(v) : v;
+    // sizes to the mm; a centre to half a mm, which an odd size in mm needs to keep both edges on whole mm
+    out[k] =
+      typeof v !== 'number'
+        ? v
+        : ['w', 'h', 'center'].includes(k)
+          ? r3(v)
+          : ['x', 'y'].includes(k)
+            ? Math.round(v * 2000) / 2000
+            : v;
   }
   return out;
 }
@@ -627,6 +641,18 @@ export const cuts = (cutter, item) => {
   return a < b - 1e-9 || (Math.abs(a - b) < 1e-9 && String(cutter.id) > String(item.id));
 };
 const sameLevel = (a, b, byId) => levelOf(a, byId) === levelOf(b, byId);
+const inBox = ([x0, y0, x1, y1], x, y, m = 0) => x >= x0 - m && x <= x1 + m && y >= y0 - m && y <= y1 + m;
+/**
+ * Two rooms side by side: a stretch of side in common, touching or with up to two walls' thickness between them
+ * (one wall fills that gap). Opening the wall between them makes sense only then.
+ */
+export function beside(a, b, T = 0.15) {
+  const p = box(a),
+    q = box(b),
+    gx = Math.max(p[0], q[0]) - Math.min(p[2], q[2]),
+    gy = Math.max(p[1], q[1]) - Math.min(p[3], q[3]);
+  return (gx <= 2 * T + 0.03 && gy < -0.05) || (gy <= 2 * T + 0.03 && gx < -0.05);
+}
 
 /**
  * Whether `o` takes a piece of `item` where they overlap on the same level. A room is cut only by a smaller room
@@ -1221,6 +1247,23 @@ export function build(house, items, level = 0) {
       j = Math.floor((y - g.Y0) / S);
     return i >= 0 && j >= 0 && i < NX && j < NY ? j * NX + i : -1;
   };
+  // the measure a tape gives between the inner faces of the walls, along x and along y (rooms at 0° or 90°)
+  const inside = Object.fromEntries(
+    rooms.map((r, i) => {
+      // none for a turned room, or one another room cuts (an L): its inside is not one rectangle
+      if (!straight(r) || holes(r, items).length) return [r.id, null];
+      const [a, b, c, e] = box(r),
+        cut = s2 => (sides[i][s2] === 'shared' ? T / 2 : 0);
+      return [r.id, [r3(c - a - cut('x-') - cut('x+')), r3(e - b - cut('y-') - cut('y+'))]];
+    }),
+  );
+  // the grid counts whole cells: a room a few mm off the grid can count a little more than it has
+  const usable = Object.fromEntries(
+    rooms.map((r, i) => {
+      const most = inside[r.id] ? inside[r.id][0] * inside[r.id][1] : r.w * r.h;
+      return [r.id, r6(Math.min(mine[i] * S * S, most))];
+    }),
+  );
   return {
     level,
     g,
@@ -1234,17 +1277,9 @@ export function build(house, items, level = 0) {
     doors,
     windows,
     cells: { floor: floorCells, wall: wallCells },
-    usable: Object.fromEntries(rooms.map((r, i) => [r.id, r6(mine[i] * S * S)])),
+    usable,
     sides: Object.fromEntries(rooms.map((r, i) => [r.id, sides[i]])),
-    // the measure a tape gives between the inner faces of the walls, along x and along y (rooms at 0° or 90°)
-    inside: Object.fromEntries(
-      rooms.map((r, i) => {
-        if (!straight(r)) return [r.id, null];
-        const [a, b, c, e] = box(r),
-          cut = s2 => (sides[i][s2] === 'shared' ? T / 2 : 0);
-        return [r.id, [r3(c - a - cut('x-') - cut('x+')), r3(e - b - cut('y-') - cut('y+'))]];
-      }),
-    ),
+    inside,
     occupied: (x, y) => {
       const p = cellAt(x, y);
       return p >= 0 && kind[p] !== EMPTY;
@@ -1544,11 +1579,23 @@ export function validate(house, items) {
     if (materials && r.ceilingFinish && !Object.hasOwn(materials, r.ceilingFinish))
       add('warning', r.id, `ceilingFinish "${r.ceilingFinish}" is not in the house materials`, 'material');
     for (const o of Array.isArray(r.openTo) ? r.openTo : []) {
-      if (!byId[o]) add('warning', r.id, `open to ${o}, which does not exist`, 'open-to');
+      if (!byId[o]) add('warning', r.id, `open to ${o}, which does not exist`, 'open-to', { other: o });
       else if (!isRoom(byId[o]))
-        add('warning', r.id, `open to ${o}, which is not a room (only rooms have walls)`, 'open-to');
-      else if (!sameLevel(r, byId[o], byId)) add('warning', r.id, `open to ${o}, which is on another level`, 'open-to');
+        add('warning', r.id, `open to ${o}, which is not a room (only rooms have walls)`, 'open-to', { other: o });
+      else if (!sameLevel(r, byId[o], byId))
+        add('warning', r.id, `open to ${o}, which is on another level`, 'open-to', { other: o });
+      else if (!beside(r, byId[o], T))
+        add('warning', r.id, `open to ${o}, which it does not touch: no wall between them to open`, 'open-to', {
+          other: o,
+        });
     }
+    if (isRoom(r) && !straight(r))
+      add(
+        'warning',
+        r.id,
+        `turned ${r.rot}°: its walls come out in steps, and the checks between rooms leave it out`,
+        'rotated',
+      );
   }
 
   // rooms against each other
@@ -1673,11 +1720,39 @@ export function validate(house, items) {
       j = Math.floor((y - b.g.Y0) / b.g.S);
     return i >= 0 && j >= 0 && i < b.g.NX && j < b.g.NY ? b.kind[j * b.g.NX + i] : EMPTY;
   };
+  const floorLevel = Math.min(0, ...placed.filter(isRoom).map(r => levelOf(r, byId)));
+  const outdoors = placed.filter(r => isOutdoor(r) && straight(r));
+  const toNothing = new Set();
   for (const d of doors) {
     const r = result(d.id, 'doors');
     if (!r || !r.ok) {
-      add('error', d.id, 'door is not on any wall', 'door-not-on-wall');
+      const on = placed.find(
+        o => isOutdoor(o) && straight(o) && sameLevel(o, d, byId) && inBox(box(o), d.x, d.y, 0.05),
+      );
+      add(
+        'error',
+        d.id,
+        'door is not on any wall' +
+          (on
+            ? `: ${on.id} has no walls; a gate on its line is a fence (fence-add <name> --from .. --to .. --type gate)`
+            : ''),
+        'door-not-on-wall',
+      );
       continue;
+    }
+    // a door to the outside above the ground floor needs something to step out on (a balcony, a terrace)
+    const dl = levelOf(d, byId);
+    if (dl > floorLevel + 0.3 && r.rooms.includes(null)) {
+      const onto = outdoors.some(o => levelOf(o, byId) === dl && inBox(box(o), d.x, d.y, T + 0.3));
+      if (!onto) {
+        toNothing.add(d.id);
+        add(
+          'warning',
+          d.id,
+          `it leads outside at level ${dl}, where there is nothing to step on: add the balcony or terrace (an outdoor area on that level), or a stair`,
+          'door-to-nothing',
+        );
+      }
     }
     if (r.cover < 0.95)
       add(
@@ -1689,7 +1764,7 @@ export function validate(house, items) {
       );
     const l = doorLine(d),
       off = Math.min(...wallLines(l.o, levelOf(d, byId), l.a, l.b).map(c => Math.abs(c - l.c)));
-    if (off > 0.02 && off < Infinity)
+    if (off > 0.02 && off < Infinity) {
       add(
         'warning',
         d.id,
@@ -1697,6 +1772,30 @@ export function validate(house, items) {
         'door-off-line',
         { dist: r3(off) },
       );
+      continue; // the checks below would only repeat this one in other words
+    }
+    // the frame needs wall on both ends: a door that runs past the end of the rooms' sides is in a corner
+    const runs = rooms
+      .filter(x => levelOf(x, byId) === dl)
+      .flatMap(edges)
+      .filter(e => e.o === l.o && Math.abs(e.c - l.c) <= T / 2 + 0.03 && e.b > l.a && e.a < l.b)
+      .map(e => [e.a, e.b])
+      .sort((p, q) => p[0] - q[0]);
+    const merged = [];
+    for (const [a0, b0] of runs)
+      if (merged.length && a0 <= merged.at(-1)[1] + 0.01) merged.at(-1)[1] = Math.max(merged.at(-1)[1], b0);
+      else merged.push([a0, b0]);
+    const run = merged.find(([a0, b0]) => b0 > l.a && a0 < l.b);
+    if (run && (l.a < run[0] + 0.05 - 0.001 || l.b > run[1] - 0.05 + 0.001)) {
+      const end = l.a < run[0] + 0.05 ? run[0] : run[1];
+      add(
+        'warning',
+        d.id,
+        `it runs into the corner at ${l.o === 'v' ? 'y' : 'x'}=${r3(end)}: keep it at least 5 cm from the end of the wall (the frame needs it)`,
+        'door-corner',
+        { at: r3(end) },
+      );
+    }
     // a wall that runs into the opening from either side: the door would cut a piece out of it
     const b = buildOf(d);
     if (b) {
@@ -1740,7 +1839,29 @@ export function validate(house, items) {
       );
     } else if (!j.full && (j.w || 1.2) > side.b - side.a + 0.001)
       add('warning', j.id, `${j.w} m wide on a wall of ${fmt(side.b - side.a)} m`, 'window-wider');
+    else if (!j.full && j.center != null) {
+      const half = (j.w || 1.2) / 2,
+        past = Math.max(side.a - (j.center - half), j.center + half - side.b);
+      if (past > 0.005) {
+        placedOk = false;
+        add(
+          'warning',
+          j.id,
+          `it runs ${cm(past)} cm past the end of its wall (${r3(side.a)} to ${r3(side.b)}): move its center or make it narrower`,
+          'window-off-wall',
+          { dist: r3(past) },
+        );
+      }
+    }
     const r = result(j.id, 'windows');
+    if (r && r.ok && r.cover < 0.95 && placedOk)
+      add(
+        'warning',
+        j.id,
+        `only ${Math.round(r.cover * 100)}% of it has a wall: the rest is open to another room or covered by one`,
+        'window-wider',
+        { cover: r3(r.cover) },
+      );
     if (r && !r.ok && placedOk) {
       const b = buildOf(room),
         open = b && b.sides[room.id] && b.sides[room.id][j.wall || 'x+'] === 'open';
@@ -1802,8 +1923,10 @@ export function validate(house, items) {
     }
   };
   for (const b of builds)
-    for (const r of Object.values(b.doors)) if (r.ok && r.rooms.length) link(r.rooms[0] ?? OUT, r.rooms[1] ?? OUT);
-  for (const r of rooms) for (const o of r.openTo || []) if (byId[o] && isRoom(byId[o])) link(r.id, o);
+    for (const [id, r] of Object.entries(b.doors))
+      if (r.ok && r.rooms.length && !toNothing.has(id)) link(r.rooms[0] ?? OUT, r.rooms[1] ?? OUT);
+  for (const r of rooms)
+    for (const o of r.openTo || []) if (byId[o] && isRoom(byId[o]) && beside(r, byId[o], T)) link(r.id, o);
   const reached = new Set([OUT]),
     todo = [OUT];
   while (todo.length) for (const y of links.get(todo.pop()) || []) if (!reached.has(y) && reached.add(y)) todo.push(y);

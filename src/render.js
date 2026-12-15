@@ -134,7 +134,7 @@ export async function render({
       await p.waitForTimeout(400);
     }
     await p.waitForTimeout(page === 'plan' ? 300 : 700);
-    const name = `${H.house.id}-${sid}-${page === 'plan' ? 'plan' : inside ? `inside-${inside}${from && from !== 'x-y-' ? '-from-' + from : ''}` : view}${level != null ? '-level' + level : ''}${phone ? '-phone' : ''}.jpg`;
+    const name = `${house}-${sid}-${page === 'plan' ? 'plan' : inside ? `inside-${inside}${from && from !== 'x-y-' ? '-from-' + from : ''}` : view}${level != null ? '-level' + level : ''}${phone ? '-phone' : ''}.jpg`;
     const f = path.resolve(out || defaultOut(H.folder, name));
     fs.mkdirSync(path.dirname(f), { recursive: true });
     // an image for a model to look at: no on-screen help in it

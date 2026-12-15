@@ -72,10 +72,8 @@ let R = {},
   lbI = 0,
   delArm = 0,
   readOnly = false;
-const pend = {},
-  busy = {},
-  // each item as the server last sent it: a save says which fields the page changed (see data.js)
-  BASE = {};
+// each item as the server last sent it: a save says which fields the page changed (see data.js)
+const BASE = {};
 
 // ---------- background: aerial photo, grid, lot, streets ----------
 function background() {
@@ -384,7 +382,7 @@ function editor() {
   else if (isWindow(r)) {
     const rooms = Object.values(R)
       .filter(isRoom)
-      .sort((p, q) => p.name.localeCompare(q.name))
+      .sort((p, q) => String(p.name || p.id).localeCompare(String(q.name || q.id)))
       .map(c => [c.id, c.name]);
     fields =
       `<div class="fs">${pick('room', T.room, rooms, r.room)}${pick(
@@ -466,112 +464,147 @@ function keepCarried(originals, group) {
     }
 }
 const openingsHere = () => plan().filter(isOpening).map(cp);
+// ---------- saving ----------
+// A change waits 300 ms (a drag saves once), and what is waiting goes in one request, all or nothing: a room and
+// the doors it carried are written together, so a conflict on one never leaves the others half saved.
+const waiting = new Set(),
+  inFlight = new Set();
+let waitT = 0,
+  sending = null,
+  conflictShown = false;
+/** An item the page is still saving: the server's copy does not replace it yet. */
+const pending = id => waiting.has(id) || inFlight.has(id) || unsent.has(id);
 function save(id) {
   if (readOnly) return;
-  clearTimeout(pend[id]);
-  pend[id] = setTimeout(() => {
-    pend[id] = 0;
-    write(id);
-  }, 300);
+  waiting.add(id);
+  conflictShown = false;
+  clearTimeout(waitT);
+  waitT = setTimeout(sendWaiting, 300);
   status(T.saving);
 }
-/** Sends the saves still waiting now (not 300 ms later). */
+/** Sends what is waiting now (not 300 ms later); one request at a time, the next one right after. */
 function sendWaiting() {
-  for (const id of Object.keys(pend))
-    if (pend[id]) {
-      clearTimeout(pend[id]);
-      pend[id] = 0;
-      write(id);
-    }
+  clearTimeout(waitT);
+  waitT = 0;
+  if (sending || !waiting.size) return;
+  const ids = [...waiting];
+  waiting.clear();
+  sending = write(ids).finally(() => {
+    sending = null;
+    if (waiting.size) sendWaiting();
+  });
 }
-/** Sends what is waiting and waits for every save under way: before the page shows another scenario or copies one. */
+/** Sends what is waiting and waits for it: before the page shows another scenario or copies one. */
 async function flush() {
-  sendWaiting();
-  for (let i = 0; i < 400 && Object.values(busy).some(Boolean); i++) await new Promise(ok => setTimeout(ok, 25));
+  for (let i = 0; i < 400 && (waiting.size || sending); i++) {
+    sendWaiting();
+    await (sending || new Promise(ok => setTimeout(ok, 25)));
+  }
 }
 // leaving the page: what is still waiting goes now (data.js sends it with keepalive, so it outlives the page),
-// and the browser asks first while a save is under way
+// and the browser asks first while a save is under way or did not get through
 addEventListener('pagehide', sendWaiting);
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden') sendWaiting();
 });
 addEventListener('beforeunload', e => {
-  if (Object.values(pend).some(Boolean) || Object.values(busy).some(Boolean) || unsent.size) e.preventDefault();
+  if (waiting.size || inFlight.size || unsent.size) e.preventDefault();
 });
 /**
  * Saves that did not reach the server (no network, the server restarting): the page keeps them, does not take the
  * server's copy over them, and sends them again: after 1, 2, 4... s (30 s at most), and at once when the live
- * connection comes back.
+ * connection comes back. While any is left the page stays on this scenario.
  */
-const unsent = new Map();
-function keepUnsent(id) {
-  const u = unsent.get(id) || { tries: 0, t: 0 };
-  clearTimeout(u.t);
-  u.tries++;
-  u.t = setTimeout(() => write(id), Math.min(30000, 1000 * 2 ** (u.tries - 1)));
-  unsent.set(id, u);
+const unsent = new Set();
+let retryT = 0,
+  tries = 0;
+function keepUnsent(ids) {
+  for (const id of ids) unsent.add(id);
+  clearTimeout(retryT);
+  tries++;
+  retryT = setTimeout(sendUnsent, Math.min(30000, 1000 * 2 ** (tries - 1)));
 }
 function sendUnsent() {
-  for (const [id, u] of unsent) {
-    clearTimeout(u.t);
-    write(id);
-  }
+  clearTimeout(retryT);
+  for (const id of unsent) waiting.add(id);
+  sendWaiting();
 }
 /** Items to take from the server even while the page is changing them: the ones that clashed. */
 const forced = new Set();
-async function write(id) {
-  if (busy[id]) {
-    busy[id] = 'again';
-    return;
-  }
-  busy[id] = true;
-  const sent = R[id] ? cp(R[id]) : null;
-  let conflict = false,
-    failed = false;
-  try {
-    const r = await D.save(id, sent, BASE[id] ?? null),
-      saved = r && r.item;
-    if (saved && R[id]) {
-      // fields someone else changed meanwhile come back merged: take them, keep what the page changed since
-      for (const k of new Set([...Object.keys(saved), ...Object.keys(sent)])) {
-        if (k === 'id' || JSON.stringify(saved[k]) === JSON.stringify(sent[k])) continue;
-        if (saved[k] === undefined) delete R[id][k];
-        else R[id][k] = saved[k];
-      }
-      drawSoon();
-    }
-    if (sent) BASE[id] = cp(saved || sent);
-    else delete BASE[id];
-    if (unsent.has(id)) clearTimeout(unsent.get(id).t);
-    unsent.delete(id);
-  } catch (err) {
-    if (err.status === 409) {
-      conflict = true;
+const saveMany = changes =>
+  D.saveMany
+    ? D.saveMany(changes)
+    : (async () => {
+        for (const c of changes) await D.save(c.id, c.item, c.base);
+        return { items: {}, removed: [] };
+      })();
+async function write(ids) {
+  const changes = [];
+  for (const id of ids) {
+    const item = R[id] ? cp(R[id]) : null;
+    // made and removed here before it ever reached the server: there is nothing to remove there
+    if (!item && BASE[id] === undefined) {
       unsent.delete(id);
-    } else {
+      continue;
+    }
+    changes.push({ id, item, base: BASE[id] ?? null });
+  }
+  if (!changes.length) return;
+  for (const c of changes) inFlight.add(c.id);
+  let failed = false,
+    conflict = false;
+  try {
+    const r = (await saveMany(changes)) || {};
+    for (const ch of changes) {
+      const saved = r.items && r.items[ch.id];
+      if (saved && R[ch.id]) {
+        // fields someone else changed meanwhile come back merged: take them, keep what the page changed since
+        for (const k of new Set([...Object.keys(saved), ...Object.keys(ch.item)])) {
+          if (k === 'id' || JSON.stringify(saved[k]) === JSON.stringify(ch.item[k])) continue;
+          if (saved[k] === undefined) delete R[ch.id][k];
+          else R[ch.id][k] = saved[k];
+        }
+      }
+      if (ch.item) BASE[ch.id] = cp(saved || ch.item);
+      else delete BASE[ch.id];
+      unsent.delete(ch.id);
+    }
+    // a room removed takes its windows with it on the server: the page drops them too
+    for (const id of r.removed || []) {
+      delete R[id];
+      delete BASE[id];
+    }
+    if (!unsent.size) tries = 0;
+    drawSoon();
+  } catch (err) {
+    failed = true;
+    if (err.status === 409) conflict = true;
+    else {
       console.error(err);
-      failed = true;
       status(T.saveError + err.message);
       // refused (an invalid field): sending it again would not help; anything else is tried again
-      if (err.status >= 400 && err.status < 500) unsent.delete(id);
-      else keepUnsent(id);
+      if (err.status >= 400 && err.status < 500) for (const c of changes) unsent.delete(c.id);
+      else keepUnsent(changes.map(c => c.id));
     }
+  } finally {
+    for (const c of changes) inFlight.delete(c.id);
   }
-  const again = busy[id] === 'again';
-  busy[id] = false;
   if (conflict) {
-    // the same thing changed elsewhere: the page takes what is saved and says so
-    clearTimeout(pend[id]);
-    pend[id] = 0;
+    // the same thing changed elsewhere: the page takes what is saved, for every item of that save, and says so
+    // until the next change
+    for (const c of changes) {
+      forced.add(c.id);
+      unsent.delete(c.id);
+      waiting.delete(c.id);
+    }
+    conflictShown = true;
     status(T.conflict);
-    forced.add(id);
     if (D.reload) await D.reload().catch(e => status(T.saveError + e.message));
-    forced.delete(id);
+    forced.clear();
     renderAll();
     return;
   }
-  if (again) return write(id);
-  if (!failed && !unsent.size && !Object.values(busy).some(Boolean) && !Object.values(pend).some(Boolean))
+  if (!failed && !conflictShown && !unsent.size && !waiting.size && !inFlight.size)
     status(D.mode === 'local' ? T.thisDeviceOnly : T.saved);
 }
 
@@ -898,6 +931,11 @@ $('#scenario').onchange = async e => {
   e.target.disabled = true;
   try {
     await flush();
+    if (unsent.size) {
+      e.target.value = D.scenario;
+      status(T.unsentWait);
+      return;
+    }
     sel = null;
     hist = [];
     R = {};
@@ -922,6 +960,7 @@ $('#b-cen').onclick = async () => {
       .slice(0, 40) || 'scenario';
   try {
     await flush();
+    if (unsent.size) return status(T.unsentWait);
     sel = null;
     hist = [];
     await D.copy(id, name);
@@ -1179,16 +1218,12 @@ async function boot() {
         for (const d of items) {
           seen.add(d.id);
           // what the page is still changing stays as it is: saving it later finds out whether it clashes
-          if (
-            !forced.has(d.id) &&
-            (pend[d.id] || busy[d.id] || unsent.has(d.id) || (drag && drag.id === d.id) || d.id === editing)
-          )
-            continue;
+          if (!forced.has(d.id) && (pending(d.id) || (drag && drag.id === d.id) || d.id === editing)) continue;
           R[d.id] = d;
           BASE[d.id] = cp(d);
         }
         for (const id of Object.keys(R))
-          if (!seen.has(id) && !pend[id] && !busy[id] && !unsent.has(id) && id !== editing) {
+          if (!seen.has(id) && !pending(id) && id !== editing) {
             delete R[id];
             delete BASE[id];
           }
