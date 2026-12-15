@@ -71,7 +71,6 @@ Each feature has a fixed number. A new feature goes at the end of its group with
 |---|---|---|---|
 | F4.1 | Several scenarios per house ("as it is", "without the kitchen wall") | `scenarios`, `copy`, selector on both pages | ✅ |
 | F4.2 | History of each scenario and restore | `history`, `restore` | ✅ |
-| F4.3 | Compare two scenarios: what changed, area before and after, side-by-side image | — | 📋 |
 | F4.4 | Renovation cost estimate (m² of wall removed, new floor) | — | 📋 |
 | F4.5 | History of `house.json` and of the photo catalog, and restore | `history house`, `history photos`, `restore` | ✅ |
 | F4.6 | Settings of one scenario only (a renovation with other materials or fences) | `--in-scenario`, `scenario.house` | ✅ |

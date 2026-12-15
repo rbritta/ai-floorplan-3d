@@ -1,8 +1,8 @@
 # ai-floorplan-3d
 
-A file format and a CLI that let your coding agent build a house plan from photos and an aerial view, measure it, and check it in 3D against the photos. There is no AI model inside: the agent you already use (Claude Code, Codex, Cursor or a script) does the looking, and the CLI gives it what the JSON does not say outright: the inside measurements of each room, which door connects which rooms, and what would look wrong on site.
+A toolkit that lets an AI agent shape a house in 3D and keep it right: build the plan from photos and an aerial view, change it, try a renovation on a copy, and check measurements and window positions against the photos. The result is a plan and a 3D view anyone can open, on your own machine or on any web host. There is no AI model inside: the agent you already use (Claude Code, Codex, Cursor or a script) does the looking, and the CLI gives it what the JSON does not say outright: the inside measurements of each room, which door connects which rooms, and what would look wrong on site.
 
-The house is plain JSON, with a plan editor and a 3D view in the browser. Every change is a new version that can be restored, and a renovation can be tried on a copy.
+The house is plain JSON, with a plan editor and a 3D view in the browser. Every change is a new version that can be restored.
 
 [![CI](https://github.com/rbritta/ai-floorplan-3d/actions/workflows/ci.yml/badge.svg)](https://github.com/rbritta/ai-floorplan-3d/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/github/license/rbritta/ai-floorplan-3d)](LICENSE)
 
