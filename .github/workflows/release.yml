@@ -23,6 +23,7 @@ jobs:
       - name: Notes from CHANGELOG.md (the tag must be the version in package.json)
         run: node scripts/release-notes.mjs "$GITHUB_REF_NAME" > "$RUNNER_TEMP/notes.md"
       - name: ffmpeg (photo import and video frames)
+        timeout-minutes: 5
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
       - run: npm test
       - run: npm run check:public

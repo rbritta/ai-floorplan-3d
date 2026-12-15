@@ -49,7 +49,10 @@ const until = async (ok, ms = 15000) => {
 };
 /** Drags an item on the plan by dx screen pixels. */
 async function drag(p, id, dx) {
-  const r = await p.locator(`g.room[data-id="${id}"] .rb`).boundingBox();
+  // the plan may still be drawing when the page says it is ready: wait for the item before measuring it
+  const box = p.locator(`g.room[data-id="${id}"] .rb`);
+  await box.waitFor({ state: 'visible' });
+  const r = await box.boundingBox();
   await p.mouse.move(r.x + r.width / 2, r.y + r.height / 2);
   await p.mouse.down();
   for (let i = 1; i <= 5; i++) await p.mouse.move(r.x + r.width / 2 + (dx * i) / 5, r.y + r.height / 2);
