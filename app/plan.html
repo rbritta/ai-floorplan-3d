@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Plan</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Cpath d=%22M4 15 16 5l12 10v13H4z%22 fill=%22%231a6dd4%22/%3E%3Cpath d=%22M13 28v-8h6v8%22 fill=%22%23fff%22/%3E%3C/svg%3E">
+<meta name="claude:search" content="Floor plan editor on the lot: drag, resize and rotate rooms, doors and windows over the aerial photo, with a 1 metre grid, scenarios to try renovations and photos linked to each room.">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f6f8fa,#0d1117);--ca:light-dark(#fff,#161b22);--bo:light-dark(#d0d7de,#242c37);--ink:light-dark(#1f2328,#e6edf3);--mu:light-dark(#59636e,#8b949e);--ac:light-dark(#0969da,#58a6ff);--in:light-dark(#f6f8fa,#0d1117);--on:light-dark(#eef4ff,#1c2532)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 Inter,system-ui,-apple-system,"Segoe UI",sans-serif;overflow-x:clip}
+header{max-width:1240px;margin:0 auto;padding:18px 16px 10px;display:flex;align-items:center;gap:6px 14px;flex-wrap:wrap}
+h1{font-size:22px;line-height:1.1;margin:0}
+.sub{color:var(--mu);font-size:14px}
+.bt3{margin-left:auto;font-size:14px;min-height:34px;padding:0 12px;border-radius:9px;border:1px solid var(--ac);color:var(--ac);text-decoration:none;display:inline-flex;align-items:center}
+.bt3+.pill{margin-left:0}
+.pill{margin-left:auto;font-size:12px;padding:3px 10px;border-radius:99px;border:1px solid var(--bo);color:var(--mu)}
+main{max-width:1240px;margin:0 auto;padding:0 16px 40px;display:grid;grid-template-columns:minmax(0,1fr) 390px;gap:16px;align-items:start}
+@media(max-width:880px){main{grid-template-columns:minmax(0,1fr)}}
+@media(min-width:881px){.plan{position:sticky;top:10px}}
+.card{background:var(--ca);border:1px solid var(--bo);border-radius:14px}
+.plan{padding:10px}
+.tools{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:8px}
+.tools .sep{flex:1}
+.op{display:flex;flex-direction:row;align-items:center;gap:6px;font-size:13px;color:var(--mu)}
+.op input{width:90px;accent-color:var(--ac)}
+button,select,input,textarea{font:inherit;color:inherit}
+button{background:var(--in);border:1px solid var(--bo);border-radius:9px;min-height:38px;padding:0 12px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px;color:var(--ink)}
+button:hover{border-color:#6e7681}
+button[aria-pressed=true]{background:var(--on);border-color:var(--ac)}
+:focus-visible{outline:2px solid var(--ac);outline-offset:1px}
+.pri{background:var(--ac);border-color:var(--ac);color:#fff}
+select{appearance:none;-webkit-appearance:none;background-color:var(--in);border:1px solid var(--bo);border-radius:9px;min-height:38px;padding:0 30px 0 10px;color:var(--ink);background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='M2 4l4 4 4-4' fill='none' stroke='%238b949e' stroke-width='1.6'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 10px center}
+.wrap{aspect-ratio:24/34;max-height:calc(100vh - 130px);width:100%;margin:0 auto;border-radius:10px;overflow:hidden;background:#0b0f14}
+svg{display:block;width:100%;height:100%;touch-action:none;user-select:none;-webkit-user-select:none}
+.g1,.g5{stroke:#fff;stroke-width:1px;vector-effect:non-scaling-stroke}
+.g1{stroke-opacity:.2}.g5{stroke-opacity:.5}
+.lot{fill:none;stroke:#ff5a5a;stroke-width:2.5px;vector-effect:non-scaling-stroke}
+.ol{fill:none;stroke:#fff;stroke-width:2.5px;stroke-dasharray:10 6;vector-effect:non-scaling-stroke;pointer-events:none}
+.ol.thin{stroke-width:1.5px;stroke-dasharray:4 4}
+.ax,.street,.neighbor,.rt text{paint-order:stroke;stroke:#000;stroke-opacity:.72;font-weight:700}
+.ax{font-size:40px;fill:#ffd33d;text-anchor:middle;stroke-width:9px}
+.ay{text-anchor:end}
+.street{font-size:58px;fill:#ffd33d;text-anchor:middle;stroke-width:13px}
+.neighbor{font-size:48px;fill:#fff;text-anchor:middle;stroke-width:11px}
+.north{fill:#fff}
+.rb{fill-opacity:.3;stroke-width:1.5px;vector-effect:non-scaling-stroke;cursor:move}
+.sel .rb{fill-opacity:.45;stroke-width:3px}
+.rt{pointer-events:none}
+.rt text{fill:#fff;text-anchor:middle;stroke-width:8px}
+.rt .dm{font-weight:500}
+.hd{fill:#fff;stroke:#0969da;stroke-width:1.5px;vector-effect:non-scaling-stroke;cursor:pointer}
+.hr{fill:#58a6ff;cursor:grab}
+.hl{stroke:#fff;stroke-width:1.5px;vector-effect:non-scaling-stroke}
+.dh{fill:transparent;cursor:move}
+.dv{stroke:#f2cc60;stroke-width:5px;stroke-linecap:round;vector-effect:non-scaling-stroke}
+.dl{fill:none;stroke:#f2cc60;stroke-width:1.8px;vector-effect:non-scaling-stroke}
+.dl.ar{stroke-dasharray:6 4}
+.sel .dv{stroke-width:8px}.sel .dl{stroke-width:2.6px}
+aside{display:flex;flex-direction:column}
+.lbl{display:flex;align-items:center;gap:8px;font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--mu);margin:16px 4px 6px}
+.lbl:first-child{margin-top:0}
+#ed{padding:14px}
+.vz{color:var(--mu);margin:0;font-size:14px}
+.edh{display:flex;align-items:center;gap:10px}
+.edh input{font-size:18px;font-weight:600;background:transparent;border:0;border-bottom:1px solid transparent;width:100%;padding:4px 0;color:var(--ink)}
+.edh input:focus{outline:0;border-bottom-color:var(--ac)}
+.fs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:12px 0}
+label{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--mu)}
+input[type=number],textarea{background:var(--in);border:1px solid var(--bo);border-radius:9px;min-height:38px;padding:6px 8px;font-size:16px;color:var(--ink);width:100%}
+textarea{resize:vertical}
+.bts{display:flex;flex-wrap:wrap;gap:6px}
+.dng{color:#f85149}
+.ths{display:grid;grid-template-columns:repeat(auto-fill,minmax(70px,1fr));gap:6px}
+.th{padding:0;position:relative;overflow:hidden;min-height:0;aspect-ratio:1;border-radius:8px}
+.th img{width:100%;height:100%;object-fit:cover;display:block}
+.th span,.pt b{position:absolute;left:3px;bottom:3px;font-size:11px;font-weight:600;background:#000b;color:#fff;padding:0 4px;border-radius:4px}
+.lk{min-height:28px;padding:0 10px;font-size:12px;margin-left:auto;text-transform:none;letter-spacing:0;font-weight:500}
+.notes{margin-top:12px}
+.list{overflow:hidden}
+.row{display:flex;align-items:center;gap:10px;padding:10px 12px;border-top:1px solid var(--bo);cursor:pointer}
+.row:first-child{border-top:0}
+.row:hover{background:var(--on)}
+.row.on{background:var(--on)}
+.row .t{display:flex;flex-direction:column;flex:1}
+.row small{color:var(--mu);font-size:12.5px}
+.dot{width:10px;height:10px;border-radius:50%;flex:none}
+.put{min-height:32px;font-size:13px}
+.list .vz{padding:12px}
+.ov{position:fixed;inset:0;background:#000d;z-index:9;display:flex;flex-direction:column}
+.lbb{display:flex;align-items:center;gap:8px;padding:10px;color:#fff}
+.lbb span{flex:1;font-size:14px}
+.lbb button{background:#0008;color:#fff;border-color:#fff4}
+#lbi{flex:1;min-height:0;object-fit:contain;width:100%;padding:0 8px 12px}
+.pkc{margin:auto;width:min(1100px,100% - 24px);max-height:calc(100% - 24px);display:flex;flex-direction:column;overflow:hidden}
+.pkh{display:flex;align-items:center;gap:10px;padding:12px 14px;border-bottom:1px solid var(--bo)}
+.pkh span{flex:1;font-weight:600}
+#pkg{overflow:auto;padding:12px;display:grid;grid-template-columns:repeat(auto-fill,minmax(112px,1fr));gap:8px}
+.pt{padding:0;flex-direction:column;align-items:stretch;justify-content:flex-start;min-height:0;border-radius:10px;overflow:hidden;position:relative;gap:0}
+.pt img{aspect-ratio:1;object-fit:cover;width:100%;display:block}
+.pt b{top:4px;left:4px;bottom:auto}
+.pt span{font-size:11.5px;padding:4px 6px;text-align:left;color:var(--mu);line-height:1.3;min-height:2.6em}
+.pt.on{outline:3px solid var(--ac);outline-offset:-3px}
+.pt.on span{color:var(--ink)}
+.zo{position:absolute;top:4px;right:4px;width:32px;height:32px;border-radius:8px;background:#000a;display:grid;place-items:center}
+.zo svg{width:16px;height:16px;fill:none;stroke:#fff;stroke-width:2}
+#cpt{flex:1;margin:0 12px 12px;font:13px/1.4 ui-monospace,Consolas,monospace}
+.win{stroke:#79c0ff;stroke-width:6px;stroke-linecap:butt;vector-effect:non-scaling-stroke}
+.sel .win{stroke-width:10px}
+.whit{stroke:transparent;stroke-width:24px;vector-effect:non-scaling-stroke;cursor:pointer}
+.obj .rb{stroke-dasharray:6 4}
+.ck{flex-direction:row;align-items:center;gap:6px;font-size:13px;color:var(--ink)}
+.ck input{width:18px;height:18px;accent-color:var(--ac)}
+.scn{display:flex;gap:6px;align-items:center}
+.ro .hd,.ro .hr{display:none}
+</style>
+</head>
+<body>
+<header>
+  <h1 id="title" data-t="titlePlan"></h1>
+  <span class="sub" id="sub"></span>
+  <a class="bt3" id="to3d" href="3d.html" data-t="see3d"></a>
+  <span class="pill" id="st" data-t="loading"></span>
+</header>
+<main>
+  <section class="card plan">
+    <div class="tools">
+      <span class="scn" id="scn" hidden><select id="scenario" data-ta="scenario"></select><button id="b-cen" data-t="copyScenario"></button></span>
+      <label class="op"><span data-t="aerial"></span> <input id="op" type="range" min="0" max="1" step="0.05" value="0.85"></label>
+      <button id="b-grid" aria-pressed="true" data-t="grid"></button>
+      <button id="b-ct" aria-pressed="true" data-t="outline"></button>
+      <select id="step" data-ta="step">
+        <option value="0.05">5 cm</option>
+        <option value="0.1" selected>10 cm</option>
+        <option value="0.25">25 cm</option>
+        <option value="0.5">50 cm</option>
+      </select>
+      <span class="sep"></span>
+      <button id="b-zm" data-ta="zoomOut">−</button>
+      <button id="b-zp" data-ta="zoomIn">+</button>
+      <button id="b-fit" data-t="fit"></button>
+    </div>
+    <div class="wrap" id="wrap"><svg id="svg" preserveAspectRatio="xMidYMid meet"><g id="base"></g><g id="rooms"></g></svg></div>
+    <div class="tools" style="margin:8px 0 0">
+      <button id="b-undo" data-t="undo"></button>
+      <button id="b-room" class="pri" data-t="addRoom"></button>
+      <button id="b-door" data-t="addDoor"></button>
+      <button id="b-window" data-t="addWindow"></button>
+      <span class="sep"></span>
+      <button id="b-copy" data-t="copy"></button>
+    </div>
+  </section>
+  <aside>
+    <div class="lbl" data-t="item"></div>
+    <div class="card" id="ed"><p class="vz" data-t="nothingSelected"></p></div>
+    <div class="lbl"><span data-t="onPlan"></span> · <span id="n1">0</span></div>
+    <div class="card list" id="l1"></div>
+    <div class="lbl"><span data-t="doors"></span> · <span id="n3">0</span></div>
+    <div class="card list" id="l3"></div>
+    <div class="lbl"><span data-t="windows"></span> · <span id="n4">0</span></div>
+    <div class="card list" id="l4"></div>
+    <div class="lbl"><span data-t="offPlan"></span> · <span id="n2">0</span></div>
+    <div class="card list" id="l2"></div>
+  </aside>
+</main>
+
+<div class="ov" id="lb" hidden>
+  <div class="lbb"><button id="lb-p" data-ta="previous">‹</button><button id="lb-n" data-ta="next">›</button><span id="lbc"></span><button id="lb-x" data-t="close"></button></div>
+  <img id="lbi" alt="">
+</div>
+<div class="ov" id="pk" hidden>
+  <div class="card pkc">
+    <div class="pkh"><span id="pkt" data-t="photos"></span><button id="pk-ok" class="pri" data-t="done"></button></div>
+    <div id="pkg"></div>
+  </div>
+</div>
+<div class="ov" id="cp" hidden>
+  <div class="lbb"><span data-t="selectAndCopy"></span><button id="cp-x" data-t="close"></button></div>
+  <textarea id="cpt" readonly></textarea>
+</div>
+<script type="module" src="plan.js"></script>
+</body>
+</html>

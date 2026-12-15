@@ -1,0 +1,6 @@
+{
+ "port": 3127,
+ "houses": [
+  { "id": "example", "folder": "examples/example-house" }
+ ]
+}

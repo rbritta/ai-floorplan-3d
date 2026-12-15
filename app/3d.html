@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>3D</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Cpath d=%22M4 15 16 5l12 10v13H4z%22 fill=%22%231a6dd4%22/%3E%3Cpath d=%22M13 28v-8h6v8%22 fill=%22%23fff%22/%3E%3C/svg%3E">
+<meta name="claude:search" content="3D model of a house built from its floor plan: walls, doors, windows, floors, pool and fences on the lot. Orbit, zoom, walk into a room and see its photos next to it to compare.">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f6f8fa,#0d1117);--ca:light-dark(#fff,#161b22);--bo:light-dark(#d0d7de,#242c37);--ink:light-dark(#1f2328,#e6edf3);--mu:light-dark(#59636e,#8b949e);--ac:light-dark(#0969da,#58a6ff);--in:light-dark(#f6f8fa,#0d1117);--on:light-dark(#eef4ff,#1c2532)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 Inter,system-ui,-apple-system,"Segoe UI",sans-serif;overflow:hidden;display:flex;flex-direction:column}
+header{display:flex;align-items:center;gap:6px 12px;flex-wrap:wrap;padding:10px 14px;border-bottom:1px solid var(--bo)}
+@media(max-width:600px){header{padding:8px 10px}.vs{order:9;width:100%;flex-wrap:nowrap;overflow-x:auto}.vs button{flex:none;min-height:36px}#hint{display:none}}
+h1{font-size:20px;line-height:1.1;margin:0}
+.pill{margin-left:auto;font-size:12px;padding:3px 10px;border-radius:99px;border:1px solid var(--bo);color:var(--mu)}
+button,a.bt{font:inherit;background:var(--in);border:1px solid var(--bo);border-radius:9px;min-height:38px;padding:0 12px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px;color:var(--ink);text-decoration:none}
+button:hover,a.bt:hover{border-color:#6e7681}
+button[aria-pressed=true]{background:var(--on);border-color:var(--ac)}
+:focus-visible{outline:2px solid var(--ac);outline-offset:1px}
+.pri{background:var(--ac);border-color:var(--ac);color:#fff}
+.vs{display:flex;gap:6px;flex-wrap:wrap}
+main{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) 340px}
+@media(max-width:820px){main{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) 34vh}}
+#stage{position:relative;overflow:hidden;background:#b9d3e6;touch-action:none}
+#stage canvas{display:block;width:100%;height:100%}
+#labels{position:absolute;inset:0;pointer-events:none;overflow:hidden}
+#labels span{position:absolute;transform:translate(-50%,-50%);font-size:12px;font-weight:600;color:#fff;background:#000a;padding:1px 6px;border-radius:6px;white-space:nowrap}
+#labels span.on{background:var(--ac)}
+#hint{position:absolute;left:10px;bottom:10px;font-size:12px;color:#1f2328;background:#fffc;padding:4px 8px;border-radius:8px;pointer-events:none}
+aside{border-left:1px solid var(--bo);overflow:auto;padding:14px;background:var(--ca)}
+@media(max-width:820px){aside{border-left:0;border-top:1px solid var(--bo)}}
+h2{font-size:18px;margin:0 0 2px}
+.mu{color:var(--mu);font-size:13.5px;margin:0}
+.bts{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0}
+.ths{display:grid;grid-template-columns:repeat(auto-fill,minmax(88px,1fr));gap:6px}
+.th{padding:0;position:relative;overflow:hidden;min-height:0;aspect-ratio:1;border-radius:8px}
+.th img{width:100%;height:100%;object-fit:cover;display:block}
+.th span{position:absolute;left:3px;bottom:3px;font-size:11px;font-weight:600;background:#000b;color:#fff;padding:0 4px;border-radius:4px}
+.note{margin-top:16px;padding-top:12px;border-top:1px solid var(--bo);font-size:13px;color:var(--mu)}
+.note ul{margin:6px 0 0;padding-left:18px}
+.note b{color:var(--ink);font-weight:600}
+.lg{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 10px;margin-top:8px;font-size:13px}
+.lg i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px;vertical-align:-1px;border:1px solid #0003}
+.ov{position:fixed;inset:0;background:#000d;z-index:9;display:flex;flex-direction:column}
+.lbb{display:flex;align-items:center;gap:8px;padding:10px;color:#fff}
+.lbb span{flex:1;font-size:14px}
+.lbb button{background:#0008;color:#fff;border-color:#fff4}
+#lbi{flex:1;min-height:0;object-fit:contain;width:100%;padding:0 8px 12px}
+.vs select{font:inherit;background:var(--in);border:1px solid var(--bo);border-radius:9px;min-height:38px;padding:0 10px;color:var(--ink)}
+</style>
+</head>
+<body>
+<header>
+  <h1 id="title">3D</h1>
+  <div class="vs" role="group" data-ta="view">
+    <button data-v="front" data-t="front"></button>
+    <button data-v="open" data-t="open"></button>
+    <button data-v="low" data-t="low"></button>
+    <button data-v="top" data-t="top"></button>
+    <select id="scenario" data-ta="scenario" hidden></select>
+  </div>
+  <a class="bt" id="toPlan" href="plan.html" data-t="plan"></a>
+  <span class="pill" id="st" data-t="loading"></span>
+</header>
+<main>
+  <section id="stage"><div id="labels"></div><div id="hint" data-t="hint"></div></section>
+  <aside id="pn"><p class="mu" data-t="loadingModel"></p></aside>
+</main>
+<div class="ov" id="lb" hidden>
+  <div class="lbb"><button id="lb-p" data-ta="previous">‹</button><button id="lb-n" data-ta="next">›</button><span id="lbc"></span><button id="lb-x" data-t="close"></button></div>
+  <img id="lbi" alt="">
+</div>
+<script src="vendor/three.min.js"></script>
+<script src="vendor/OrbitControls.js"></script>
+<script type="module" src="3d.js"></script>
+</body>
+</html>

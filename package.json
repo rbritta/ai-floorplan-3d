@@ -1,0 +1,53 @@
+{
+  "name": "ai-floorplan-3d",
+  "version": "0.1.0",
+  "description": "Floor plan and 3D model of a house from plain JSON, with a CLI made for AI agents: check it against photos, try renovations, keep every version.",
+  "private": true,
+  "keywords": [
+    "floor-plan",
+    "floorplan",
+    "3d",
+    "house",
+    "renovation",
+    "three.js",
+    "cli",
+    "ai-agents",
+    "llm",
+    "home-design"
+  ],
+  "homepage": "https://github.com/rbritta/ai-floorplan-3d#readme",
+  "bugs": {
+    "url": "https://github.com/rbritta/ai-floorplan-3d/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/rbritta/ai-floorplan-3d.git"
+  },
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "bin": {
+    "ai-floorplan-3d": "bin/cli.js"
+  },
+  "files": [
+    "bin/",
+    "src/",
+    "app/",
+    "examples/",
+    "README.md",
+    "AGENTS.md",
+    "RECIPES.md",
+    "FEATURES.md",
+    "FORMAT.md",
+    "LICENSE",
+    "CHANGELOG.md"
+  ],
+  "scripts": {
+    "start": "node bin/cli.js serve",
+    "test": "node --test \"tests/*.test.js\"",
+    "test:coverage": "node --test --experimental-test-coverage --test-coverage-include=\"src/**\" \"tests/*.test.js\"",
+    "check:public": "node scripts/check-public.mjs"
+  }
+}

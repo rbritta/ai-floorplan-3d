@@ -1,0 +1,34 @@
+name: CI
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  test:
+    name: test (${{ matrix.os }}, Node ${{ matrix.node }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        node: [22, 24]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # the publication guard reads every commit message
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ matrix.node }}
+      - name: Tests (ffmpeg-dependent ones skip when it is missing)
+        run: npm test
+      - name: Publication guard (English only, no personal data)
+        run: npm run check:public
+      - name: The CLI works on the example house
+        run: |
+          node bin/cli.js validate --folder examples/example-house
+          node bin/cli.js area --folder examples/example-house
