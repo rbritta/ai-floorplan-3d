@@ -3,22 +3,32 @@
 // another floor or wall without touching the house as it is.
 import fs from 'node:fs';
 import path from 'node:path';
-import { fail, looseValue, setHousePath } from '../house.js';
+import { fail, looseValue, setHousePath, checkHouseChange } from '../house.js';
 import { houseFor, floorOf, COLOR, isArea, fmt } from '../core.js';
 
 const FENCE_TYPES = ['wall', 'railing', 'gate', 'feature'];
 const copy = v => JSON.parse(JSON.stringify(v));
 
-/** Runs fn(target, effective) on house.json, or on the scenario's own settings with --in-scenario. */
+/**
+ * Runs fn(target, effective) on house.json, or on the scenario's own settings with --in-scenario.
+ * A result with a new error (a lot of -5 m, an unknown key, a wall 2 m thick) is refused; see checkHouse.
+ */
 function edit(ctx, fn) {
+  const base = ctx.house().house;
   if (ctx.opts['in-scenario'])
     return ctx.change(c => {
-      const over = c.house ? copy(c.house) : {};
-      fn(over, houseFor(ctx.house().house, c));
+      const was = houseFor(base, c),
+        over = c.house ? copy(c.house) : {};
+      fn(over, was);
+      checkHouseChange(was, houseFor(base, { house: over }));
       if (Object.keys(over).length) c.house = over;
       else delete c.house;
     });
-  return ctx.house().changeHouse(h => fn(h, h));
+  return ctx.house().changeHouse(h => {
+    const was = copy(h);
+    fn(h, h);
+    checkHouseChange(was, h);
+  });
 }
 const where = ctx => (ctx.opts['in-scenario'] ? ` in scenario ${ctx.scenarioId()}` : '');
 const point = (text, name) => {
@@ -93,14 +103,18 @@ export default [
     group: 'House',
     usage: 'house-set <path>=<value> ... [--in-scenario]',
     help: 'e.g. house-set defaults.ceilingHeight=2.7 lot.width=12 name="Beach house" (empty value removes)',
-    more: 'Numbers, true/false and JSON ([..], {..}) are parsed; anything else is text. Paths: FORMAT.md, "House".',
+    more:
+      'Numbers, true/false and JSON ([..], {..}) are parsed; anything else is text. Paths: FORMAT.md, "House".\n' +
+      'A number in the path is a position in a list (surroundings.2.color=#777777); path+=value adds to a list\n' +
+      '(labels+=\'{"text":"Main St","x":5,"y":-2,"style":"street"}\'); surroundings.2= removes that entry.',
     args: [1, Infinity],
     options: { 'in-scenario': 'bool' },
     run: ctx => {
       const sets = ctx.args.map(p => {
-        const i = p.indexOf('=');
+        const i = p.indexOf('='),
+          append = i > 1 && p[i - 1] === '+';
         if (i < 1) throw fail(`expected path=value, got "${p}"`);
-        return [p.slice(0, i), looseValue(p.slice(i + 1))];
+        return [p.slice(0, append ? i - 1 : i), looseValue(p.slice(i + 1)), append];
       });
       if (sets.some(([k]) => /^(format|id)$/.test(k))) throw fail('format and id cannot change');
       if (ctx.opts['in-scenario'] && sets.some(([k]) => /^(name|locale|defaultScenario)$/.test(k)))
@@ -115,8 +129,14 @@ export default [
             .some(s => s.id === v)
         )
           throw fail(`scenario ${v} does not exist`, 404);
-      const r = edit(ctx, t => {
-        for (const [k, v] of sets) setHousePath(t, k, v);
+      const r = edit(ctx, (t, eff) => {
+        for (const [k, v, append] of sets) {
+          // a scenario changes a list of the house as a whole: it starts from the house's list
+          const top = k.split('.')[0];
+          if (t !== eff && t[top] === undefined && Array.isArray(eff[top]) && (append || k.includes('.')))
+            t[top] = copy(eff[top]);
+          setHousePath(t, k, v, { append });
+        }
       });
       ctx.done(`${sets.map(([k]) => k).join(', ')} set${where(ctx)}`, r);
     },

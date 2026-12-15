@@ -9,7 +9,7 @@
 const param = k => new URLSearchParams(location.search).get(k);
 const failed = async r => {
   const o = await r.json().catch(() => ({}));
-  const e = new Error(o.error || o.erro || 'HTTP ' + r.status);
+  const e = new Error(o.error || 'HTTP ' + r.status);
   e.status = r.status;
   return e;
 };
@@ -66,16 +66,28 @@ function server(info, onChange, onStatus, text) {
   const listen = () => {
     if (es) es.close();
     es = new EventSource('api/events/' + encodeURIComponent(sid));
-    es.onmessage = () => {
+    let lost = false;
+    const later = () => {
       clearTimeout(t);
       t = setTimeout(() => load().catch(e => onStatus(text('error') + e.message)), 60);
     };
-    es.onerror = () => onStatus(text('reconnecting'));
-    es.onopen = () => onStatus(text(readOnly ? 'viewOnly' : 'live'));
+    es.onmessage = later;
+    es.onerror = () => {
+      lost = true;
+      onStatus(text('reconnecting'));
+    };
+    es.onopen = () => {
+      // back after a drop: what changed meanwhile sent no event to this page, so read it again
+      if (lost) later();
+      lost = false;
+      onStatus(text(readOnly ? 'viewOnly' : 'live'));
+    };
   };
+  // keepalive: a save sent while the page closes still reaches the server
   const send = async (method, url, body) => {
     const r = await fetch(url, {
       method,
+      keepalive: true,
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify(body || {}),
     });

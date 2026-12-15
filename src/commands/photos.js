@@ -11,7 +11,17 @@ const known = (cat, ids) => {
   const missing = ids.filter(f => !cat.photos[f]);
   if (missing.length) throw fail(`no photo ${missing.join(', ')} in the catalog (see photos)`, 404);
 };
-const imported = list => list.map(x => `${path.basename(x.from)} → ${x.id}`).join('\n');
+/** "a.jpg → f-01" lines, then the files left out and why. */
+const report = ({ imported, skipped }) =>
+  [
+    `${imported.length} photo(s)${imported.length ? ':' : ''}`,
+    ...imported.map(x => `${path.basename(x.from)} → ${x.id}`),
+    ...(skipped.length
+      ? [`${skipped.length} left out:`, ...skipped.map(x => `${path.basename(x.from)}: ${x.why}`)]
+      : []),
+  ].join('\n');
+/** Photos tagged "discard" (blurred, repeated, not of the house) stay in the catalog but out of the to-do lists. */
+export const discarded = photo => (photo.tags || []).includes('discard');
 
 export default [
   {
@@ -19,6 +29,7 @@ export default [
     group: 'Photos',
     usage: 'photos [--unassigned] [--room ID] [--undescribed]',
     help: 'lists the photos with where they appear and their description',
+    more: '--unassigned and --undescribed leave out photos tagged "discard" (describe <photo> --tags discard).',
     options: { unassigned: 'bool', room: 'text', undescribed: 'bool' },
     run: ({ house, scenarioId, opts, out }) => {
       const cat = readCatalog(house().folder),
@@ -29,7 +40,8 @@ export default [
           f =>
             (!opts.unassigned || !f.items.length) &&
             (!opts.room || f.items.includes(opts.room)) &&
-            (!opts.undescribed || !f.description),
+            (!opts.undescribed || !f.description) &&
+            !((opts.unassigned || opts.undescribed) && discarded(f)),
         );
       out(
         l
@@ -132,15 +144,16 @@ export default [
     group: 'Photos',
     usage: 'import <file|folder>... [--prefix f] [--source "..."]',
     help: 'brings images into the house (JPEG, thumbnail, catalog); prints file → id',
+    more: 'An image already in the catalog (same bytes) is left out, and so is one ffmpeg cannot read; the rest go in.',
     args: [1, Infinity],
     options: { prefix: 'text', source: 'text' },
     run: async ({ house, args, opts, out }) => {
-      const list = await importPhotos(
+      const r = await importPhotos(
         house().folder,
         args.map(x => path.resolve(x)),
         { prefix: opts.prefix || 'f', source: opts.source || '' },
       );
-      out(`${list.length} photo(s):\n${imported(list)}`, list);
+      out(report(r), r);
     },
   },
   {
@@ -158,7 +171,11 @@ export default [
         prefix: opts.prefix || 'v',
         max: opts.max ?? 80,
       });
-      out(`${list.length} frame(s): ${list.map(x => x.id).join(', ')}`, list);
+      out(
+        `${list.imported.length} frame(s): ${list.imported.map(x => x.id).join(', ') || 'none'}` +
+          (list.skipped.length ? ` (${list.skipped.length} left out: the same image as one already in)` : ''),
+        list,
+      );
     },
   },
 ];

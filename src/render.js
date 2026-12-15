@@ -7,14 +7,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
-import { readConfig, open, fail } from './house.js';
+import { readConfig, open, fail, pickHouse } from './house.js';
 import { createServer } from './server.js';
-
-const esc = s =>
-  String(s ?? '').replace(
-    /[&<>"']/g,
-    c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c],
-  );
+import { esc } from './core.js';
 
 /** Chrome through playwright-core. */
 export async function browser() {
@@ -48,11 +43,13 @@ const shot = (p, f) =>
 /** Where an image goes when --out is not given: renders/ in the house folder. */
 export const defaultOut = (folder, name) => path.join(folder, 'renders', name);
 
-/** A temporary server for one house, and a page open on it. Closes both when fn ends. */
+/** Corners `render --inside` can look from. */
+export const CORNERS = ['x-y-', 'x+y-', 'x-y+', 'x+y+'];
+
+/** A temporary server for one house (picked as the CLI picks it), and a page open on it. Closes both when fn ends. */
 async function withPage({ house, config, phone = false, size = null }, fn) {
-  const id = house || process.env.FLOORPLAN3D_HOUSE || (config.houses[0] && config.houses[0].id);
-  const entry = config.houses.find(c => c.id === id);
-  if (!entry) throw fail(`house ${id} is not in the config`, 404);
+  const entry = pickHouse(config, house),
+    id = entry.id;
   const srv = createServer({ config });
   await new Promise(ok => srv.listen(0, '127.0.0.1', ok));
   let b = null;
@@ -99,6 +96,7 @@ export async function render({
   scenario,
   view = 'open',
   inside = null,
+  from = null,
   highlight = null,
   level = null,
   sceneOnly = false,
@@ -110,6 +108,8 @@ export async function render({
 } = {}) {
   if (!['open', 'top', 'front', 'low'].includes(view)) throw fail('--view: open, top, front or low');
   if (!['3d', 'plan'].includes(page)) throw fail('--page: 3d or plan');
+  if (from != null && !CORNERS.includes(from)) throw fail(`--from: ${CORNERS.join(', ')}`);
+  if (from != null && !inside) throw fail('--from goes with --inside');
   return withPage({ house, config, phone, size }, async (p, base, H) => {
     const sid = scenario || H.defaultScenario(),
       c = H.scenario(sid);
@@ -128,11 +128,11 @@ export async function render({
     await ready(p, page);
     if (highlight) await p.evaluate(d => window.floorplan3d.select(d), highlight);
     if (inside) {
-      await p.evaluate(d => window.floorplan3d.enter(d), inside);
+      await p.evaluate(([d, f]) => window.floorplan3d.enter(d, f), [inside, from || 'x-y-']);
       await p.waitForTimeout(400);
     }
     await p.waitForTimeout(page === 'plan' ? 300 : 700);
-    const name = `${H.house.id}-${sid}-${page === 'plan' ? 'plan' : inside ? 'inside-' + inside : view}${level != null ? '-level' + level : ''}${phone ? '-phone' : ''}.jpg`;
+    const name = `${H.house.id}-${sid}-${page === 'plan' ? 'plan' : inside ? `inside-${inside}${from && from !== 'x-y-' ? '-from-' + from : ''}` : view}${level != null ? '-level' + level : ''}${phone ? '-phone' : ''}.jpg`;
     const f = path.resolve(out || defaultOut(H.folder, name));
     fs.mkdirSync(path.dirname(f), { recursive: true });
     const target = sceneOnly ? p.locator(page === 'plan' ? '#wrap' : '#stage') : p;

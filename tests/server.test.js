@@ -76,14 +76,24 @@ test('only known hosts get an answer', async () => {
 
 test('a bad address is 400, a path out of the folder is 404', async () => {
   assert.equal((await raw('/h/example/%E0%A4%A')).status, 400);
+  // a real image next to the house folder, and an image name: only the folder guard stands between them
+  fs.writeFileSync(path.join(tmp, 'outside.jpg'), 'not of this house');
+  fs.mkdirSync(path.join(dir, 'photos'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'photos', 'inside.jpg'), 'of this house');
+  assert.equal((await raw('/h/example/photos/inside.jpg')).status, 200);
   for (const p of [
     '/h/example/../../etc/passwd',
     '/h/example/photos/../../../config.json',
-    '/h/example/photos/..%2f..%2fconfig.json',
-    '/h/example/photos/%2e%2e/%2e%2e/config.json',
-    '/h/example/base/..\\..\\config.json',
-  ])
-    assert.equal((await raw(p)).status, 404, p);
+    '/h/example/photos/..%2foutside.jpg',
+    '/h/example/photos/..%2f..%2foutside.jpg',
+    '/h/example/photos/%2e%2e/%2e%2e/outside.jpg',
+    '/h/example/photos/%2e%2e%2f%2e%2e%2foutside.jpg',
+    '/h/example/base/..\\..\\outside.jpg',
+  ]) {
+    const r = await raw(p);
+    assert.equal(r.status, 404, p);
+    assert.doesNotMatch(r.body, /not of this house/, p);
+  }
 });
 
 test('saves only what the page changed; a change to the same field meanwhile is a conflict', async () => {
@@ -110,12 +120,23 @@ test('checks the origin, the read-only header and the body', async () => {
     (await send('PUT', 'api/scenarios/current/items/table', { item: t }, { origin: 'https://other.site' })).status,
     403,
   );
+  // read-only is any value but "0": a header sent twice or as "true" never opens writing
+  for (const v of ['1', 'true', '0, 1', ''])
+    assert.equal(
+      (await send('PUT', 'api/scenarios/current/items/table', { item: t }, { 'x-floorplan-readonly': v })).status,
+      403,
+      JSON.stringify(v),
+    );
   assert.equal(
-    (await send('PUT', 'api/scenarios/current/items/table', { item: t }, { 'x-floorplan-readonly': '1' })).status,
-    403,
+    (await send('PUT', 'api/scenarios/current/items/table', { item: t }, { 'x-floorplan-readonly': '0' })).status,
+    200,
   );
   assert.equal((await send('PUT', 'api/scenarios/current/items/table', [1, 2])).status, 400);
   assert.equal((await send('PUT', 'api/scenarios/current/items/table', { item: { ...t, w: 'wide' } })).status, 400);
+  const win = { type: 'window', room: 'nowhere', wall: 'x+' };
+  const bad = await send('PUT', 'api/scenarios/current/items/w-x', { item: win, base: null });
+  assert.equal(bad.status, 400);
+  assert.match((await bad.json()).error, /room nowhere does not exist/);
   const r = await fetch(base + 'api/scenarios/current/items/table', { method: 'PUT', body: '{}' });
   assert.equal(r.status, 415);
 });
@@ -124,6 +145,8 @@ test('a delete keeps a copy in the history, and a stale delete is a conflict', a
   const before = open(dir).history('current').length;
   const stale = { ...item('table'), x: 1 };
   assert.equal((await send('DELETE', 'api/scenarios/current/items/table', { base: stale })).status, 409);
+  // a delete that does not say which version it removes is refused too
+  assert.equal((await send('DELETE', 'api/scenarios/current/items/table', {})).status, 409);
   const r = await send('DELETE', 'api/scenarios/current/items/table', { base: item('table') });
   assert.equal(r.status, 200);
   assert.ok(!item('table'));
@@ -174,4 +197,17 @@ test('a house added to the config shows up without a restart', async () => {
   fs.writeFileSync(cfg, JSON.stringify(c));
   fs.utimesSync(cfg, new Date(), new Date(Date.now() + 1000));
   assert.equal((await fetch(`http://127.0.0.1:${port}/h/second/api/house`)).status, 200);
+});
+
+test('a write waiting for a lock does not stop the other requests', async () => {
+  const lock = path.join(dir, 'scenarios', 'current.json.lock');
+  fs.writeFileSync(lock, '');
+  const t = item('hall'),
+    put = send('PUT', 'api/scenarios/current/items/hall', { item: { ...t, notes: 'after the lock' }, base: t });
+  const start = Date.now();
+  assert.equal((await fetch(base + 'api/house')).status, 200);
+  assert.ok(Date.now() - start < 1000, 'the server answered while the write waited');
+  fs.rmSync(lock);
+  assert.equal((await put).status, 200);
+  assert.equal(item('hall').notes, 'after the lock');
 });

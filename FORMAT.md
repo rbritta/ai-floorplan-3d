@@ -9,18 +9,23 @@ Each house is a folder. `config.local.json` in the repository says where it is; 
   photos/photos.json     photo catalog (source, description, tags)
   photos/<id>.jpg        the photo; photos/thumbs/<id>.jpg is its thumbnail
   base/                  aerial photo or scanned plan used as the editor background
+  renders/               images from render, sheet and compare (unless --out says otherwise)
   history/<scenario>/    earlier versions of each scenario (the CLI and the server save here before every change)
+  history/_house/        earlier versions of house.json
+  history/_photos/       earlier versions of the photo catalog
 ```
 
-**Units:** metres. The origin is the corner of the lot at the front street, on the left side. **x** grows to the right, along the front. **y** grows towards the back.
+A history file is `<date>-<time>[-v<version>][-<origin>].json`: the version and who wrote it (`cli`, `browser`, `restore`). Each history keeps up to 400 files and always the oldest one; versions from the plan editor are kept at most one every 2 minutes, because a drag saves on every gesture.
+
+**Units:** metres. The origin is the corner of the lot at the front street that is on the left of the plan, which is drawn seen from above with the street at the top. **x** grows to the right of the plan, along the front; **y** grows towards the back. Standing on the street and facing the lot, x=0 is on your right.
 
 ## Scenario (`scenarios/<id>.json`)
 
 ```json
-{ "name": "As it is", "version": 12, "updated": "2026-12-15T01:00:00Z", "origin": "cli", "base": null, "house": { ... }, "items": [ ... ] }
+{ "name": "As it is", "version": 12, "updated": "2026-12-15T01:00:00Z", "origin": "cli", "note": "kitchen wall measured", "base": null, "house": { ... }, "items": [ ... ] }
 ```
 
-`version` goes up on every write. `base` is the scenario it was copied from. `origin` says who wrote last: `cli`, `browser` or `restore`.
+`version` goes up on every write. `base` is the scenario it was copied from. `origin` says who wrote last: `cli`, `browser` or `restore`. `note` is what that write was, from `--note` (absent when none was given); `history` shows it for each version.
 
 `house` (optional) holds settings of this scenario only, merged over `house.json`: a renovation with another floor material, a thicker wall or a new fence. Objects merge key by key; a `null` removes the key. The CLI writes it with `--in-scenario` on `house-set`, `material`, `fence-add` and `fence-remove`.
 
@@ -35,14 +40,14 @@ Each house is a folder. `config.local.json` in the repository says where it is; 
 | `photos` | list | catalog ids of photos that show this item |
 | `notes` | text | free note: where a measurement came from, who said it, doubts |
 | `order` | number | order in the lists |
-| `level` | number | elevation of the floor in metres: 0 (or absent) is the ground floor, 3 a floor 3 m up. A window takes its room's level |
+| `level` | number | rooms, outdoor areas, objects and doors: elevation of the floor in metres, 0 (or absent) the ground floor, 3 a floor 3 m up. A window has no `level`: it takes its room's |
 
 ### Rooms, outdoor areas and objects
 
 | field | meaning |
 |---|---|
 | `x`, `y` | centre |
-| `w`, `h` | width and length, before rotation |
+| `w`, `h` | width and length, before rotation; at most 500 (a bigger number is millimetres or centimetres) |
 | `rot` | rotation in degrees. Only 0 and 90 give straight walls. At 90, w lies along y |
 | `floor` | key in `materials`. Without it, the default for the type (`defaults.floors`) |
 | `ceilingHeight` | in metres (rooms). Without it, `defaults.ceilingHeight`, or `defaults.wetCeilingHeight` for bathrooms and service rooms |
@@ -51,7 +56,9 @@ Each house is a folder. `config.local.json` in the repository says where it is; 
 | `label` | `false` hides the name in 3D |
 | `height`, `color` | `object` only: a box with this height and colour. Planned: `model` (glTF) |
 
-**L-shaped room:** two overlapping items on the same level. The one with the smaller area cuts the larger.
+**L-shaped room:** two overlapping rooms on the same level. The one with the smaller area takes the overlap, and a wall runs along its edge unless the two are open to each other. Only a room cuts a room: an outdoor area drawn over a room (a porch roof, a pergola) never takes floor from it, while a room cuts the outdoor area it stands on.
+
+**Areas** (`area`, `summary`, the plan header): *rooms* is the room rectangles, an overlap counted once; *usable* is their floor without the walls (per room in `summary`); *built* is floor plus walls; *rooms + garage* adds the garages to *rooms*.
 
 **Walls** are worked out from the rooms of each level: where two rooms touch, one wall of `defaults.wallThickness` centred on the shared line; where a room meets the outside, a wall that thickness outside its edge. Two rooms closer than two wall thicknesses get one wall filling the gap. An outdoor area drawn up to the outer face of the wall (a wall's thickness beyond the room's edge) meets it without a gap.
 
@@ -66,6 +73,7 @@ Each house is a folder. `config.local.json` in the repository says where it is; 
 | `side` | 1 or -1: which way the leaf opens |
 | `flip` | `true` moves the hinge (or the sliding direction) to the other end |
 | `height` | height of the opening. Default 2.1; pivot 2.4 |
+| `color` | colour of the leaf, like `#8a5a35` |
 | `level` | the level of the wall it is in |
 
 A door has no `h`: the wall gives the depth of the opening. An older file with `h` on a door still opens, and the next write drops it.
@@ -90,12 +98,12 @@ A door has no `h`: the wall gives the depth of the opening. An older file with `
 | `id`, `name` | the id matches the config |
 | `locale` | language of the pages: `en` or `pt-BR` |
 | `defaultScenario` | usually `current` |
-| `lot` | `{ width, depth, notes }` |
-| `defaults` | `{ ceilingHeight, wetCeilingHeight, wallThickness, parapet, wall, ceiling, beam, floors: { <type>: <material> } }`. `wallThickness` is in metres, 0.05 to 0.6 (0.15 if absent); `parapet` is how far an outer wall rises above the ceiling (0.5 if absent). `wall`, `ceiling` and `beam` are material keys |
+| `lot` | `{ width, depth, notes }`, in metres (up to 1000) |
+| `defaults` | `{ ceilingHeight, wetCeilingHeight, wallThickness, parapet, wall, ceiling, beam, floors: { <type>: <material> } }`. `wallThickness` is in metres, 0.05 to 0.6 (0.15 if absent); `parapet` is how far an outer wall rises above the ceiling, 0 to 5 (0.5 if absent); ceiling heights go from 1.5 to 20. `wall`, `ceiling` and `beam` are material keys |
 | `materials` | `{ key: { color: "#rrggbb", name, source: "photos it came from", glossy: true, pattern: "relief" } }`. `pattern: "relief"` is the drawn 3D cladding |
 | `surroundings` | rectangles on the ground: `{ name, x0, x1, y0, y1, level, color, material }` (ground, streets, sidewalks, lawn) |
 | `fences` | segments: `{ name, from: [x,y], to: [x,y], type, height, thickness, material, color, notes }` |
-| `baseImage` | `{ file, x, y, width, height, opacity, angle, notes }`: the editor background, in metres, turned by `angle` degrees around its centre. `base <image>` copies the file into `base/` and fills this in |
+| `baseImage` | `{ file, x, y, width, height, opacity, angle, notes }`: the editor background, in metres, turned by `angle` degrees around its centre; `file` is a path inside the house folder and `opacity` goes from 0 to 1. `base <image>` copies the file into `base/` and fills this in |
 | `references` | `areas: { source, usable, built }` and `outlines: [{ name, points: [[x,y]...] }` or `{ name, rect: [x0,y0,x1,y1], thin }]` |
 | `labels` | texts on the editor: `{ text, x, y, angle, style: "street" }` |
 | `north` | `{ x, y, angle }` |
@@ -111,10 +119,12 @@ Fence types:
 
 A fence disappears by itself where the house touches its line, because the house wall does the job.
 
+The CLI changes these with `house-set`, `material`, `fence-add`, `fence-remove` and `base`, and refuses a result with a new error (`validate` lists the ones already there): an unknown key in `lot`, `defaults` or `baseImage`, a value out of its range. In `house-set`, a number in the path is a position in a list (`surroundings.2.color=#777777`), `path+=value` adds to a list and `surroundings.2=` removes that entry.
+
 ## Photo catalog (`photos/photos.json`)
 
 ```json
 { "format": 1, "photos": { "f-14": { "file": "f-14.jpg", "source": "listing", "description": "Closet: onyx counter...", "tags": [] } } }
 ```
 
-`source` says where the photo came from. For a video frame it is `video <file> mm:ss`. `description` is what the photo shows, in one sentence, written by whoever looked at it.
+`source` says where the photo came from. For a video frame it is `video <file> mm:ss`. `description` is what the photo shows, in one sentence, written by whoever looked at it. `sha1` is the hash of the original file, so importing it again does nothing. The tag `discard` keeps a photo in the catalog and out of the lists of photos still to sort (`photos --unassigned`, `--undescribed`, `sheet --unassigned`).

@@ -31,7 +31,7 @@ jobs:
         if: runner.os == 'Windows'
         run: choco install ffmpeg -y --no-progress
       - name: playwright-core for the render tests (the runners already have Chrome)
-        run: npm i --no-save playwright-core
+        run: npm i --no-save playwright-core@1.63.0
       - name: Tests
         run: npm run test:coverage
       - name: Publication guard (English only, no personal data)

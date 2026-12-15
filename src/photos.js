@@ -6,14 +6,16 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
-import { fail, readConfig, readJson, writeJson, withLock, HISTORY_MAX } from './house.js';
+import { createHash } from 'node:crypto';
+import { fail, readConfig, readJson, writeJson, withLock, historyOf } from './house.js';
+import { isInnerPath } from './core.js';
 
 export const PHOTO_ID = /^[a-z0-9][a-z0-9-]{0,40}$/;
 const IMAGE = /\.(jpe?g|png|webp|bmp|tiff?|heic|avif)$/i;
 
 const photoDir = folder => path.join(folder, 'photos');
 const catalogFile = folder => path.join(photoDir(folder), 'photos.json');
-const historyDir = folder => path.join(folder, 'history', '_photos');
+const history = folder => historyOf(path.join(folder, 'history', '_photos'));
 
 /** Catalog: { format, photos: { id: { file, source, description, tags } } }. Without the file, it is built from the folder. */
 export function readCatalog(folder) {
@@ -30,44 +32,35 @@ export function readCatalog(folder) {
   return { format: 1, photos };
 }
 
-const stamp = () => new Date().toISOString().replace(/[-:.]/g, '').replace('T', '-').slice(0, 18);
 /** Changes the catalog in a synchronous function, keeping the previous one in history/_photos/. */
-export function changeCatalog(folder, change, { origin = 'cli' } = {}) {
+export function changeCatalog(folder, change) {
   return withLock(catalogFile(folder), () => {
     const cat = readCatalog(folder),
       before = JSON.stringify(cat);
     const r = change(cat);
     if (JSON.stringify(cat) === before) return { changed: false, r };
-    if (fs.existsSync(catalogFile(folder))) {
-      const dir = historyDir(folder);
-      writeJson(path.join(dir, `${stamp()}-${origin}.json`), JSON.parse(before));
-      const all = fs.readdirSync(dir).sort();
-      for (const f of all.slice(0, Math.max(0, all.length - HISTORY_MAX)))
-        fs.rmSync(path.join(dir, f), { force: true });
-    }
+    if (fs.existsSync(catalogFile(folder))) history(folder).keep(JSON.parse(before), { always: true });
     writeJson(catalogFile(folder), cat);
     return { changed: true, r };
   });
 }
-export const catalogHistory = folder =>
-  fs.existsSync(historyDir(folder)) ? fs.readdirSync(historyDir(folder)).sort().reverse() : [];
+export const catalogHistory = folder => history(folder).list();
+export const catalogHistoryEntries = (folder, limit) => history(folder).entries(limit);
 export function restoreCatalog(folder, file) {
-  const f = path.join(historyDir(folder), path.basename(String(file || '')));
-  if (!file || !fs.existsSync(f)) throw fail(`no ${file || '(file)'} in the photo history; see history --photos`, 404);
-  const old = readJson(f);
-  return changeCatalog(
-    folder,
-    cat => {
-      cat.photos = old.photos;
-    },
-    { origin: 'restore' },
-  );
+  if (!file) throw fail('restore photos <file>: say which version (see history photos)');
+  const old = history(folder).read(file);
+  return changeCatalog(folder, cat => {
+    cat.photos = old.photos;
+  });
 }
 
+/** The image of a photo. A `file` that would leave photos/ is refused. */
 export const photoFile = (folder, cat, id) => {
   const f = cat.photos[id];
   if (!f) throw fail(`no photo ${id}`, 404);
-  return path.join(photoDir(folder), f.file || id + '.jpg');
+  const name = f.file || id + '.jpg';
+  if (!isInnerPath(name)) throw fail(`photo ${id}: its file "${name}" is not inside photos/`);
+  return path.join(photoDir(folder), name);
 };
 export const thumbnail = (folder, id) => path.join(photoDir(folder), 'thumbs', id + '.jpg');
 
@@ -117,10 +110,14 @@ function nextId(cat, prefix) {
   return () => `${prefix}-${String(++n).padStart(2, '0')}`;
 }
 
+const sha1 = file => createHash('sha1').update(fs.readFileSync(file)).digest('hex');
+
 /**
- * Brings images into the house: each becomes a JPEG (longest side up to 1920), gets a thumbnail and enters the catalog.
- * `sources` = files or folders. The source note keeps the original file name. Returns [{ id, from }].
+ * Brings images into the house: each becomes a JPEG (longest side up to 1920), gets a thumbnail and enters the catalog
+ * with the SHA-1 of the original, so the same image imported again is skipped. `sources` = files or folders.
+ * The source note keeps the original file name. A file that fails is skipped and reported; the others go in.
  * Conversion happens under temporary names; ids are given under the catalog lock, so two imports never collide.
+ * Returns { imported: [{ id, from }], skipped: [{ from, why, id? }] }.
  */
 export async function importPhotos(folder, sources, { prefix = 'f', source = '', sourceOf = null } = {}) {
   if (!PHOTO_ID.test(prefix)) throw fail('prefix: lowercase letters, digits and hyphens');
@@ -134,19 +131,40 @@ export async function importPhotos(folder, sources, { prefix = 'f', source = '',
     else files.push(f);
   }
   if (!files.length) throw fail('no image to import');
-  const dir = photoDir(folder),
-    work = fs.mkdtempSync(path.join(dir.replace(/[\\/]$/, '') + '-import-')),
-    ready = [];
+  const dir = photoDir(folder);
   fs.mkdirSync(path.join(dir, 'thumbs'), { recursive: true });
+  const work = fs.mkdtempSync(path.join(folder, 'photos-import-')),
+    ready = [],
+    skipped = [];
   try {
+    const known = new Map(Object.entries(readCatalog(folder).photos).map(([id, p]) => [p.sha1, id]));
     for (const [i, f] of files.entries()) {
+      let hash;
+      try {
+        hash = sha1(f);
+      } catch (e) {
+        skipped.push({ from: f, why: e.message });
+        continue;
+      }
+      if (known.has(hash)) {
+        skipped.push({ from: f, why: `already ${known.get(hash)}`, id: known.get(hash) });
+        continue;
+      }
+      known.set(hash, `(${path.basename(f)})`);
       const big = path.join(work, `${i}.jpg`),
         small = path.join(work, `${i}-thumb.jpg`);
-      await toJpeg(f, big, 1920);
-      await toJpeg(big, small, 240);
+      try {
+        await toJpeg(f, big, 1920);
+        await toJpeg(big, small, 240);
+      } catch (e) {
+        if (e.status !== 500 || /did not run/.test(e.message)) throw e; // no ffmpeg at all: nothing would go in
+        skipped.push({ from: f, why: e.message.split('\n')[0] });
+        continue;
+      }
       const note = sourceOf ? sourceOf(f, i) : [source, path.basename(f)].filter(Boolean).join(' · ');
-      ready.push({ from: f, big, small, note });
+      ready.push({ from: f, big, small, note, hash });
     }
+    if (!ready.length) return { imported: [], skipped };
     const { r } = changeCatalog(folder, cat => {
       const next = nextId(cat, prefix);
       return ready.map(x => {
@@ -154,11 +172,11 @@ export async function importPhotos(folder, sources, { prefix = 'f', source = '',
         while (cat.photos[id] || fs.existsSync(path.join(dir, id + '.jpg'))) id = next();
         fs.renameSync(x.big, path.join(dir, id + '.jpg'));
         fs.renameSync(x.small, thumbnail(folder, id));
-        cat.photos[id] = { file: id + '.jpg', source: x.note, description: '', tags: [] };
+        cat.photos[id] = { file: id + '.jpg', source: x.note, description: '', tags: [], sha1: x.hash };
         return { id, from: x.from };
       });
     });
-    return r;
+    return { imported: r, skipped };
   } finally {
     fs.rmSync(work, { recursive: true, force: true });
   }
@@ -166,7 +184,7 @@ export async function importPhotos(folder, sources, { prefix = 'f', source = '',
 
 /**
  * Frames of a video. `scenes` (0 to 1) takes the first frame and one per scene change; otherwise one every `every` seconds.
- * Each frame becomes a photo with the source "video <name> mm:ss".
+ * Each frame becomes a photo with the source "video <name> mm:ss". Returns what importPhotos returns.
  */
 export async function frames(folder, video, { every = 2, scenes = null, prefix = 'v', max = 80 } = {}) {
   if (!fs.existsSync(video)) throw fail(`${video} does not exist`, 404);

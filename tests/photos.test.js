@@ -23,19 +23,34 @@ after(() => fs.rmSync(dir, { recursive: true, force: true }));
 test('import makes a JPEG with a thumbnail and adds it to the catalog', async t => {
   if (!hasFfmpeg) return t.skip('no ffmpeg');
   const done = await importPhotos(dir, [path.join(dir, 'a.png')], { prefix: 'f', source: 'test' });
-  assert.deepEqual(done, [{ id: 'f-01', from: path.join(dir, 'a.png') }]);
+  assert.deepEqual(done, { imported: [{ id: 'f-01', from: path.join(dir, 'a.png') }], skipped: [] });
   assert.ok(fs.existsSync(path.join(dir, 'photos', 'f-01.jpg')) && fs.existsSync(thumbnail(dir, 'f-01')));
   assert.equal(readCatalog(dir).photos['f-01'].source, 'test · a.png');
-  // no leftover temporary folder
+  // the temporary folder (next to photos/, in the house folder) is gone
   assert.deepEqual(
-    fs.readdirSync(path.join(dir, 'photos')).filter(f => f.startsWith('photos-import-')),
+    fs.readdirSync(dir).filter(f => f.startsWith('photos-import-')),
     [],
   );
 });
 
+test('import leaves out a file it cannot read and one already in, and says which', async t => {
+  if (!hasFfmpeg) return t.skip('no ffmpeg');
+  fs.writeFileSync(path.join(dir, 'broken.jpg'), 'not an image');
+  const r = await importPhotos(dir, [path.join(dir, 'a.png'), path.join(dir, 'broken.jpg')]);
+  assert.deepEqual(r.imported, []);
+  assert.deepEqual(
+    r.skipped.map(x => [path.basename(x.from), /^already f-01$/.test(x.why) || /ffmpeg/.test(x.why)]),
+    [
+      ['a.png', true],
+      ['broken.jpg', true],
+    ],
+  );
+  assert.equal(Object.keys(readCatalog(dir).photos).length, 1);
+});
+
 test('frames every second, with the time in the source', async t => {
   if (!hasFfmpeg) return t.skip('no ffmpeg');
-  const ids = (await frames(dir, path.join(dir, 'v.mp4'), { every: 1, prefix: 'v' })).map(f => f.id ?? f);
+  const ids = (await frames(dir, path.join(dir, 'v.mp4'), { every: 1, prefix: 'v' })).imported.map(f => f.id);
   assert.ok(ids.length >= 3, ids.join());
   assert.match(readCatalog(dir).photos[ids[1]].source, /^video v\.mp4 00:0\d$/);
   await assert.rejects(frames(dir, path.join(dir, 'v.mp4'), { every: 0 }), /every/);

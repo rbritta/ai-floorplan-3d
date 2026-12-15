@@ -4,3 +4,4 @@ config.local.json
 out/
 .env
 .local/
+houses/

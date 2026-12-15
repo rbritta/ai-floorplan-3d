@@ -19,15 +19,12 @@ import {
   windowLine,
   r3,
   fmt,
+  esc,
+  isInnerPath,
 } from './core.js';
 import { ROOT, fail, readJson } from './house.js';
 import { readCatalog } from './photos.js';
 
-const esc = s =>
-  String(s ?? '').replace(
-    /[&<>"']/g,
-    c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c],
-  );
 const pickLevel = (items, level) => {
   const all = levels(items);
   if (level == null) return all[0];
@@ -118,34 +115,34 @@ export function toSvg(house, items, { level = null } = {}) {
   );
 }
 
+/** DXF R12 text: ASCII only, anything else as \U+XXXX (which every reader shows as the letter). */
+const dxfText = t =>
+  String(t)
+    .replace(/[\r\n]+/g, ' ')
+    .replace(/[^\x20-\x7e]/gu, c => '\\U+' + c.codePointAt(0).toString(16).toUpperCase().padStart(4, '0'));
+
 /**
- * The plan as a DXF (R12, metres): wall outlines, rooms, doors, windows and names on their own layers,
- * one level above the other (each level is drawn shifted by the lot depth plus 5 m).
+ * The plan as a DXF (R12, metres, with $INSUNITS saying so): wall outlines, rooms, doors, windows and names on their
+ * own layers, one level above the other (each level is drawn shifted by the lot depth plus 5 m).
  * DXF's y points up: the plan's y (which points down, from the street) is flipped, so the drawing reads like the plan
  * (street at the top) and is not a mirror image of it.
  */
 export function toDxf(house, items) {
-  const out = ['0', 'SECTION', '2', 'ENTITIES'],
+  const out = [
+      ...['0', 'SECTION', '2', 'HEADER'],
+      ...['9', '$ACADVER', '1', 'AC1009'],
+      ...['9', '$INSUNITS', '70', '6'],
+      ...['9', '$DWGCODEPAGE', '3', 'ANSI_1252'],
+      ...['0', 'ENDSEC'],
+      ...['0', 'SECTION', '2', 'ENTITIES'],
+    ],
     lot = house.lot || { width: 10, depth: 20 },
     byId = index(items);
   const num = v => String(r3(v));
   const line = (layer, x1, y1, x2, y2) =>
     out.push('0', 'LINE', '8', layer, '10', num(x1), '20', num(y1), '11', num(x2), '21', num(y2));
   const text = (layer, x, y, h, t) =>
-    out.push(
-      '0',
-      'TEXT',
-      '8',
-      layer,
-      '10',
-      num(x),
-      '20',
-      num(y),
-      '40',
-      num(h),
-      '1',
-      String(t).replace(/[\r\n]+/g, ' '),
-    );
+    out.push('0', 'TEXT', '8', layer, '10', num(x), '20', num(y), '40', num(h), '1', dxfText(t));
   const outline = (layer, [x0, y0, x1, y1], Y) => {
     line(layer, x0, Y(y0), x1, Y(y0));
     line(layer, x1, Y(y0), x1, Y(y1));
@@ -216,31 +213,52 @@ export function toDxf(house, items) {
 }
 
 const APP_FILES = ['plan.html', '3d.html', 'plan.js', '3d.js', 'data.js', 'strings.js'];
+// what a page of the copy says until its script runs, which it never does when opened from disk (file://)
+const NEEDS_HTTP =
+  'This copy needs a web server: run "npx serve" in its folder and open the address it shows (opening the file from disk does not work).';
 
 /**
- * A folder with the pages, the house and its scenarios, for any static web host (GitHub Pages, a USB stick served
- * by `npx serve`). It opens read-only; ?edit=1 lets a visitor change their own copy, kept in their browser.
+ * A folder with the pages, the house and its scenarios, for any static web host (GitHub Pages, a folder served by
+ * `npx serve`). It opens read-only; ?edit=1 lets a visitor change their own copy, kept in their browser.
+ * Only files inside the house folder are read, and only files inside `dir` are written: a photo or an aerial photo
+ * whose path leaves its folder is left out and reported.
  */
 export function staticCopy(H, dir, { photos = true } = {}) {
-  const to = path.resolve(dir);
+  const to = path.resolve(dir),
+    home = path.resolve(H.folder);
   if (fs.existsSync(to) && fs.readdirSync(to).length) throw fail(`${to} is not empty`, 409);
-  const copy = (from, rel) => {
-    fs.mkdirSync(path.dirname(path.join(to, rel)), { recursive: true });
-    fs.copyFileSync(from, path.join(to, rel));
+  const skipped = [];
+  const fromHouse = rel => {
+    const f = isInnerPath(rel) ? path.resolve(home, rel) : null;
+    return f && f.startsWith(home + path.sep) ? f : null;
   };
-  for (const f of APP_FILES) copy(path.join(ROOT, 'app', f), f);
+  const write = (rel, data) => {
+    const f = path.resolve(to, rel);
+    if (!f.startsWith(to + path.sep)) throw fail(`${rel} would land outside ${to}`);
+    fs.mkdirSync(path.dirname(f), { recursive: true });
+    fs.writeFileSync(f, data);
+  };
+  const copy = (from, rel) => write(rel, fs.readFileSync(from));
+  for (const f of APP_FILES) {
+    const text = fs.readFileSync(path.join(ROOT, 'app', f), 'utf8');
+    write(
+      f,
+      f.endsWith('.html')
+        ? text.replace(/(<span class="pill" id="st"[^>]*>)(<\/span>)/, `$1${esc(NEEDS_HTTP)}$2`)
+        : text,
+    );
+  }
   for (const f of fs.readdirSync(path.join(ROOT, 'app', 'vendor')))
     copy(path.join(ROOT, 'app', 'vendor', f), 'vendor/' + f);
   copy(path.join(ROOT, 'src', 'core.js'), 'core.js');
-  fs.writeFileSync(path.join(to, 'house.json'), JSON.stringify(H.house, null, 1) + '\n');
+  write('house.json', JSON.stringify(H.house, null, 1) + '\n');
   const list = H.scenarios().filter(s => !s.error);
   for (const s of list) {
     const c = readJson(path.join(H.folder, 'scenarios', s.id + '.json'));
-    fs.mkdirSync(path.join(to, 'scenarios'), { recursive: true });
-    fs.writeFileSync(path.join(to, 'scenarios', s.id + '.json'), JSON.stringify(c, null, 1) + '\n');
+    write(`scenarios/${s.id}.json`, JSON.stringify(c, null, 1) + '\n');
   }
-  fs.writeFileSync(
-    path.join(to, 'static.json'),
+  write(
+    'static.json',
     JSON.stringify(
       { scenarios: list.map(s => ({ id: s.id, name: s.name })), defaultScenario: H.defaultScenario() },
       null,
@@ -250,23 +268,31 @@ export function staticCopy(H, dir, { photos = true } = {}) {
   let n = 0;
   if (photos) {
     const cat = readCatalog(H.folder);
-    fs.mkdirSync(path.join(to, 'photos', 'thumbs'), { recursive: true });
-    fs.writeFileSync(path.join(to, 'photos', 'photos.json'), JSON.stringify(cat, null, 1) + '\n');
+    write('photos/photos.json', JSON.stringify(cat, null, 1) + '\n');
     for (const [id, f] of Object.entries(cat.photos)) {
-      const big = path.join(H.folder, 'photos', f.file || id + '.jpg'),
-        small = path.join(H.folder, 'photos', 'thumbs', id + '.jpg');
+      const name = f.file || id + '.jpg',
+        big = fromHouse('photos/' + name),
+        small = fromHouse(`photos/thumbs/${id}.jpg`);
+      if (!big || !isInnerPath(name)) {
+        skipped.push(`photo ${id} (${name})`);
+        continue;
+      }
       if (fs.existsSync(big)) {
-        copy(big, 'photos/' + (f.file || id + '.jpg'));
+        copy(big, 'photos/' + name);
         n++;
       }
-      if (fs.existsSync(small)) copy(small, 'photos/thumbs/' + id + '.jpg');
+      if (small && fs.existsSync(small)) copy(small, `photos/thumbs/${id}.jpg`);
     }
   }
   const img = H.house.baseImage && H.house.baseImage.file;
-  if (img && fs.existsSync(path.join(H.folder, img))) copy(path.join(H.folder, img), img);
-  fs.writeFileSync(
-    path.join(to, 'index.html'),
-    '<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=plan.html"><a href="plan.html">Plan</a>\n',
+  if (img) {
+    const f = fromHouse(img);
+    if (!f) skipped.push(`baseImage (${img})`);
+    else if (fs.existsSync(f)) copy(f, img);
+  }
+  write(
+    'index.html',
+    `<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=plan.html"><a href="plan.html">Plan</a><p>${esc(NEEDS_HTTP)}</p>\n`,
   );
-  return { dir: to, scenarios: list.length, photos: n };
+  return { dir: to, scenarios: list.length, photos: n, skipped };
 }

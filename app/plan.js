@@ -12,6 +12,7 @@ import {
   areas,
   unionArea,
   build,
+  buildLevels,
   levels,
   levelOf,
   houseFor,
@@ -27,17 +28,13 @@ import {
   fmt,
   floorOf,
   ceilingOf,
+  esc,
 } from './core.js';
 import { connect } from './data.js';
 import { pickLocale, stringsFor, applyStrings, fill } from './strings.js';
 
 const $ = s => document.querySelector(s);
 const U = 100; // 1 m = 100 SVG units
-const esc = s =>
-  String(s ?? '').replace(
-    /[&<>"']/g,
-    c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c],
-  );
 const cp = o => JSON.parse(JSON.stringify(o));
 const snap = (v, st) => Math.round(v / st) * st;
 const color = r => (r.color && isObject(r) && COLOR.test(r.color) ? r.color : (TYPES[r.type] || {}).color || '#a0a8b3');
@@ -95,7 +92,7 @@ function background() {
     ref = H.references || {};
   // the aerial photo, in metres; `angle` turns it around its centre
   const img = im
-    ? `<image id="ortho" href="${esc(im.file)}" x="${n(im.x) * U}" y="${n(im.y) * U}" width="${n(im.width) * U}" height="${n(im.height) * U}" preserveAspectRatio="none" opacity="${im.opacity ?? 0.85}"${
+    ? `<image id="ortho" href="${esc(im.file)}" x="${n(im.x) * U}" y="${n(im.y) * U}" width="${n(im.width) * U}" height="${n(im.height) * U}" preserveAspectRatio="none" opacity="${n(im.opacity ?? 0.85)}"${
         n(im.angle)
           ? ` transform="rotate(${n(im.angle)} ${(n(im.x) + n(im.width) / 2) * U} ${(n(im.y) + n(im.height) / 2) * U})"`
           : ''
@@ -290,25 +287,30 @@ function drawSoon() {
     totals(false);
   });
 }
+/** Floor of each room without its walls, from the last full count of the areas. */
+let USABLE = {};
 function totals(full = true) {
   const all = Object.values(R),
     ref = (H.references || {}).areas;
   // while dragging only the exact rectangle areas; usable and built need every level's walls
-  const a = full
-    ? areas(all, H)
-    : {
-        rooms: unionArea(all, isRoom),
-        withGarage: unionArea(all, r => isRoom(r) || r.type === 'garage'),
-        usable: totals.last?.usable,
-        built: totals.last?.built,
-      };
-  if (full) totals.last = a;
+  let a;
+  if (full) {
+    const builds = buildLevels(H, all);
+    USABLE = Object.assign({}, ...builds.map(b => b.usable));
+    a = totals.last = areas(all, H, builds);
+  } else
+    a = {
+      rooms: unionArea(all, isRoom),
+      roomsAndGarage: unionArea(all, r => isRoom(r) || r.type === 'garage'),
+      usable: totals.last?.usable,
+      built: totals.last?.built,
+    };
   $('#sub').innerHTML =
     `${esc(T.lot)} ${f2(LOT.width)} × ${f2(LOT.depth)} m · ${esc(T.rooms)} <b>${f2(a.rooms)}</b> m²` +
     (a.usable != null
       ? `, ${esc(T.usableArea)} <b>${f2(a.usable)}</b>, ${esc(T.builtArea)} <b>${f2(a.built)}</b>`
       : '') +
-    `, ${esc(T.withGarage)} <b>${f2(a.withGarage)}</b>` +
+    `, ${esc(T.roomsAndGarage)} <b>${f2(a.roomsAndGarage)}</b>` +
     (ref
       ? ` · ${esc(ref.source || T.reference)}: ${ref.usable ? f2(ref.usable) + ' ' + esc(T.usable) : ''}${ref.usable && ref.built ? ', ' : ''}${ref.built ? f2(ref.built) + ' ' + esc(T.built) : ''}`
       : '');
@@ -324,7 +326,7 @@ function list() {
     const nf = (r.photos || []).length,
       hs = onP(r) ? holes(r, pl) : [],
       l = onP(r) ? netArea(r, pl) : 0;
-    return `<div class="row${r.id === sel ? ' on' : ''}" data-id="${esc(r.id)}"><i class="dot" style="background:${color(r)}"></i><span class="t">${esc(r.name)}<small>${onP(r) ? `${f2(r.w)} × ${f2(r.h)}${hs.length ? ' ' + esc(T.lShaped) : ''} · ${f2(l)} m²` : esc(T.types[r.type] || r.type)}${nf ? ` · ${nf} ${esc(nf > 1 ? T.photosN : T.photo)}` : ''}</small></span>${onP(r) || readOnly ? '' : `<button class="put" data-put="${esc(r.id)}">${esc(T.putOnPlan)}</button>`}</div>`;
+    return `<div class="row${r.id === sel ? ' on' : ''}" data-id="${esc(r.id)}"><i class="dot" style="background:${color(r)}"></i><span class="t">${esc(r.name)}<small>${onP(r) ? `${f2(r.w)} × ${f2(r.h)}${hs.length ? ' ' + esc(T.lShaped) : ''} · ${f2(l)} m²${USABLE[r.id] != null ? ` (${f2(USABLE[r.id])} ${esc(T.usableArea)})` : ''}` : esc(T.types[r.type] || r.type)}${nf ? ` · ${nf} ${esc(nf > 1 ? T.photosN : T.photo)}` : ''}</small></span>${onP(r) || readOnly ? '' : `<button class="put" data-put="${esc(r.id)}">${esc(T.putOnPlan)}</button>`}</div>`;
   };
   const drow = r =>
     `<div class="row${r.id === sel ? ' on' : ''}" data-id="${esc(r.id)}"><i class="dot" style="background:${color(r)}"></i><span class="t">${esc(r.name)}<small>${esc(T.opens[r.opens] || T.opens.swing)} · ${f2(r.w)} m</small></span></div>`;
@@ -418,9 +420,9 @@ function edSync() {
 }
 function renderAll() {
   drawRooms();
+  totals();
   list();
   editor();
-  totals();
 }
 
 // ---------- saving ----------
@@ -471,6 +473,29 @@ function save(id) {
   }, 300);
   status(T.saving);
 }
+/** Sends the saves still waiting now (not 300 ms later). */
+function sendWaiting() {
+  for (const id of Object.keys(pend))
+    if (pend[id]) {
+      clearTimeout(pend[id]);
+      pend[id] = 0;
+      write(id);
+    }
+}
+/** Sends what is waiting and waits for every save under way: before the page shows another scenario or copies one. */
+async function flush() {
+  sendWaiting();
+  for (let i = 0; i < 400 && Object.values(busy).some(Boolean); i++) await new Promise(ok => setTimeout(ok, 25));
+}
+// leaving the page: what is still waiting goes now (data.js sends it with keepalive, so it outlives the page),
+// and the browser asks first while a save is under way
+addEventListener('pagehide', sendWaiting);
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') sendWaiting();
+});
+addEventListener('beforeunload', e => {
+  if (Object.values(pend).some(Boolean) || Object.values(busy).some(Boolean)) e.preventDefault();
+});
 /** Items to take from the server even while the page is changing them: the ones that clashed. */
 const forced = new Set();
 async function write(id) {
@@ -808,13 +833,21 @@ $('#b-copy').onclick = async () => {
 };
 $('#cp-x').onclick = () => ($('#cp').hidden = true);
 $('#scenario').onchange = async e => {
-  sel = null;
-  hist = [];
-  R = {};
-  for (const k of Object.keys(BASE)) delete BASE[k];
-  renderAll();
-  await D.switchTo(e.target.value);
-  link3d();
+  const to = e.target.value;
+  // what this scenario still has to save goes to it first, not to the next one
+  e.target.disabled = true;
+  try {
+    await flush();
+    sel = null;
+    hist = [];
+    R = {};
+    for (const k of Object.keys(BASE)) delete BASE[k];
+    renderAll();
+    await D.switchTo(to);
+    link3d();
+  } finally {
+    e.target.disabled = false;
+  }
 };
 $('#b-cen').onclick = async () => {
   const name = prompt(T.newScenarioPrompt, T.renovation);
@@ -828,6 +861,7 @@ $('#b-cen').onclick = async () => {
       .replace(/^-|-$/g, '')
       .slice(0, 40) || 'scenario';
   try {
+    await flush();
     sel = null;
     hist = [];
     await D.copy(id, name);

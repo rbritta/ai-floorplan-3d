@@ -6,7 +6,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { browser, render, exportGltf } from '../src/render.js';
+import { browser, render, exportGltf, sheet } from '../src/render.js';
+import { main } from '../bin/cli.js';
 
 let tmp,
   config,
@@ -52,8 +53,46 @@ test('the 3D view renders from outside and from inside', { timeout: 120000 }, as
   for (const view of ['open', 'top'])
     jpeg(await render({ house: 'example', config, view, out: path.join(tmp, `${view}.jpg`) }));
   jpeg(await render({ house: 'example', config, inside: 'living', out: path.join(tmp, 'inside.jpg') }));
+  const back = await render({
+    house: 'example',
+    config,
+    inside: 'living',
+    from: 'x+y+',
+    out: path.join(tmp, 'back.jpg'),
+  });
+  jpeg(back);
+  assert.ok(
+    !fs.readFileSync(back).equals(fs.readFileSync(path.join(tmp, 'inside.jpg'))),
+    'another corner, another view',
+  );
   await assert.rejects(render({ house: 'example', config, inside: 'nope', out: path.join(tmp, 'x.jpg') }), /nope/);
+  await assert.rejects(render({ house: 'example', config, inside: 'living', from: 'x+' }), /--from/);
 });
+
+test(
+  'sheet puts images in one JPEG; compare shows a room from two corners and from above',
+  { timeout: 180000 },
+  async t => {
+    if (noBrowser) return t.skip(noBrowser);
+    const plan = path.join(tmp, 'plan.jpg');
+    if (!fs.existsSync(plan)) await render({ house: 'example', config, page: 'plan', out: plan });
+    jpeg(
+      await sheet({
+        items: [
+          { file: plan, label: 'a' },
+          { file: plan, label: 'b', note: 'the same' },
+        ],
+        columns: 2,
+        out: path.join(tmp, 'sheet.jpg'),
+      }),
+    );
+    await assert.rejects(sheet({ items: [], out: path.join(tmp, 'none.jpg') }), /no image/);
+    if (noWebgl) return;
+    const out = path.join(tmp, 'compare.jpg');
+    await main(['compare', 'living', '--folder', path.join(tmp, 'example'), '--out', out], () => {});
+    jpeg(out);
+  },
+);
 
 test('the glTF export is a binary glTF', { timeout: 120000 }, async t => {
   if (noBrowser || noWebgl) return t.skip(noBrowser || noWebgl);
@@ -61,4 +100,12 @@ test('the glTF export is a binary glTF', { timeout: 120000 }, async t => {
   const b = fs.readFileSync(f);
   assert.equal(b.subarray(0, 4).toString('latin1'), 'glTF');
   assert.ok(b.length > 10000);
+  // the JSON chunk: named nodes, and nothing of the page's own state in extras
+  const json = JSON.parse(b.subarray(20, 20 + b.readUInt32LE(12)).toString('utf8'));
+  assert.ok(
+    json.nodes.every(n => n.name),
+    'every node has a name',
+  );
+  assert.ok(json.nodes.some(n => n.name === 'living floor'));
+  assert.ok(json.nodes.every(n => !n.extras || Object.keys(n.extras).every(k => k === 'id')));
 });

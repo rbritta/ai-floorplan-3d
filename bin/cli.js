@@ -10,8 +10,17 @@ import { pathToFileURL } from 'node:url';
 import { openFromConfig, ROOT, fail } from '../src/house.js';
 import { suggest } from '../src/core.js';
 
-/** Options every command takes. */
-export const GLOBAL = { house: 'text', scenario: 'text', folder: 'text', json: 'bool', help: 'bool' };
+/** Options every command takes. --if-version and --note go with every change of a scenario. */
+export const GLOBAL = {
+  house: 'text',
+  scenario: 'text',
+  folder: 'text',
+  json: 'bool',
+  help: 'bool',
+  'if-version': 'number',
+  note: 'text',
+};
+const EVERY = 'every command: --house ID, --scenario ID, --folder DIR, --json; changes: --if-version N, --note "..."';
 
 export async function loadCommands() {
   const dir = path.join(ROOT, 'src', 'commands'),
@@ -106,7 +115,8 @@ function help(commands) {
       .sort((p, q) => pos(p[0]) - pos(q[0]))
       .map(([g, l]) => `\n${g}\n` + l.map(line).join('\n'))
       .join('\n') +
-    `\n\nhelp <command> shows one command. Changes save a new version of the scenario and keep the previous one in the history.` +
+    `\n\nhelp <command> shows one command. Changes save a new version of the scenario and keep the previous one in the history;` +
+    `\n--note "..." says why (history shows it) and --if-version N refuses if the scenario is no longer at version N.` +
     `\nExit codes: 0 done, 1 error, 2 validate found errors, 3 not found, 4 conflict. Recipes: RECIPES.md.`
   );
 }
@@ -116,7 +126,7 @@ function helpFor(c) {
     `ai-floorplan-3d ${c.usage}\n  ${c.help}` +
     (c.more ? `\n\n${c.more}` : '') +
     (opts.length ? `\n\noptions: ${opts.join(' ')}` : '') +
-    `\nevery command: --house ID, --scenario ID, --folder DIR, --json`
+    `\n${EVERY}`
   );
 }
 
@@ -140,6 +150,8 @@ export async function main(argv = process.argv.slice(2), print = console.log) {
   }
   const { opts, args: all } = parse(argv, { ...GLOBAL, ...command.options }),
     args = all.slice(1);
+  if (opts['if-version'] != null && !(Number.isInteger(opts['if-version']) && opts['if-version'] >= 0))
+    throw fail('--if-version is a version number (see scenarios)');
   if (opts.help) {
     print(helpFor(command));
     return 0;
@@ -163,7 +175,8 @@ export async function main(argv = process.argv.slice(2), print = console.log) {
     house,
     scenarioId,
     exitCode: 0,
-    change: (fn, origin = 'cli') => house().change(scenarioId(), fn, { origin }),
+    change: (fn, origin = 'cli') =>
+      house().change(scenarioId(), fn, { origin, ifVersion: opts['if-version'] ?? null, note: opts.note || null }),
     done: (msg, result, extra = {}) =>
       out(
         `${msg}${result && result.changed === false ? ' (nothing changed)' : result && result.version ? ` · version ${result.version}` : ''}`,
@@ -196,7 +209,7 @@ if (isThis(process.argv[1]) || isThis(process.env.pm_exec_path))
     e => {
       const status = e.status || 1,
         code = status === 404 ? 3 : status === 409 ? 4 : 1;
-      if (process.argv.includes('--json'))
+      if (process.argv.some(a => /^--json(=(true|yes|1))?$/i.test(a)))
         console.log(JSON.stringify({ ok: false, error: e.message, status: e.status || null }, null, 1));
       else console.error('error: ' + e.message);
       if (!e.status && process.env.FLOORPLAN3D_DEBUG) console.error(e.stack);

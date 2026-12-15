@@ -1,6 +1,6 @@
 // Scenarios (copies of the plan to try renovations) and version history.
 import { fail, HISTORY_MAX } from '../house.js';
-import { catalogHistory, restoreCatalog } from '../photos.js';
+import { catalogHistoryEntries, restoreCatalog } from '../photos.js';
 
 const subject = word => {
   if (word === undefined) return 'scenario';
@@ -40,29 +40,67 @@ export default [
     },
   },
   {
+    name: 'scenario-rename',
+    group: 'Scenarios and history',
+    usage: 'scenario-rename <id> "New name"',
+    help: 'changes the name the pages show for a scenario (the id stays)',
+    args: [2, 2],
+    run: ({ house, args, done }) => done(`${args[0]} is now "${args[1]}"`, house().renameScenario(args[0], args[1])),
+  },
+  {
+    name: 'scenario-remove',
+    group: 'Scenarios and history',
+    usage: 'scenario-remove <id>',
+    help: 'takes a scenario away (not the default one); its history stays, and restore brings it back',
+    args: [1, 1],
+    run: ({ house, args, done }) => {
+      const r = house().removeScenario(args[0]);
+      done(`${args[0]} removed; restore --scenario ${args[0]} v${r.version} brings it back`, r, { removed: args[0] });
+    },
+  },
+  {
     name: 'history',
     group: 'Scenarios and history',
     usage: 'history [house | photos] [--all]',
-    help: `stored versions, newest first: the scenario's, house.json's or the photo catalog's (up to ${HISTORY_MAX} each)`,
+    help: `stored versions, newest first, with the note of each change: the scenario's, house.json's or the photo catalog's`,
+    more:
+      `Each keeps up to ${HISTORY_MAX} versions, and always the oldest. Changes from the plan editor are kept at most\n` +
+      'one every 2 minutes (a drag saves on every gesture); every other change is kept. restore takes the file name, or\n' +
+      'v<number> for a scenario version.',
     args: [0, 1],
     options: { all: 'bool' },
     run: ({ house, scenarioId, args, opts, out }) => {
-      const what = subject(args[0]);
+      const what = subject(args[0]),
+        limit = opts.all ? Infinity : 30;
       const l =
         what === 'house'
-          ? house().houseHistory()
+          ? house().houseHistoryEntries(limit)
           : what === 'photos'
-            ? catalogHistory(house().folder)
-            : house().history(scenarioId());
-      out((opts.all ? l : l.slice(0, 30)).join('\n') || 'empty history', l);
+            ? catalogHistoryEntries(house().folder, limit)
+            : house().historyEntries(scenarioId(), limit);
+      let now = null;
+      if (what === 'scenario') {
+        const c = house().scenario(scenarioId());
+        now = { version: c.version, origin: c.origin || null, updated: c.updated || null, note: c.note || null };
+      }
+      const line = e => `${e.file}${e.note ? `  "${e.note}"` : ''}`;
+      out(
+        [
+          ...(now
+            ? [`now: v${now.version}${now.origin ? ` by ${now.origin}` : ''}${now.note ? `  "${now.note}"` : ''}`]
+            : []),
+          ...l.map(line),
+        ].join('\n') + (l.length ? '' : '\nempty history'),
+        { now, versions: l },
+      );
     },
   },
   {
     name: 'restore',
     group: 'Scenarios and history',
-    usage: 'restore [house | photos] <file> [--keep-photos]',
-    help: 'brings back a version from the history (the current one goes to the history first)',
-    more: 'A scenario version brings its photo links back too, and says how many items had them changed;\n--keep-photos keeps the links as they are now.',
+    usage: 'restore [house | photos] <version> [--keep-photos]',
+    help: 'brings back a version from the history: a file name, or v<number> for a scenario (the current one is kept first)',
+    more: 'A scenario version brings its photo links back too, and says how many items had them changed;\n--keep-photos keeps the links as they are now. A removed scenario comes back whole.',
     args: [1, 2],
     options: { 'keep-photos': 'bool' },
     run: ({ house, scenarioId, args, opts, done }) => {

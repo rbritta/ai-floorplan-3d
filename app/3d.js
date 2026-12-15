@@ -18,6 +18,7 @@ import {
   ceilingOf,
   doorHeight,
   fmt,
+  esc,
   COLOR,
 } from './core.js';
 import { connect } from './data.js';
@@ -25,11 +26,6 @@ import { pickLocale, stringsFor, applyStrings, fill } from './strings.js';
 
 const THREE = window.THREE;
 const $ = s => document.querySelector(s);
-const esc = s =>
-  String(s ?? '').replace(
-    /[&<>"']/g,
-    c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c],
-  );
 const status = t => {
   $('#st').textContent = t;
 };
@@ -97,12 +93,15 @@ const finish = k => {
     ? relief()
     : mat(m.color || '#cccccc', m.glossy ? { roughness: 0.15, metalness: 0.1 } : {});
 };
+// what the next cubes are, for the node names of the glTF export
+let part = 'part';
 function cube(x0, x1, y0, y1, z0, z1, m, sh = true) {
   const w = x1 - x0,
     d = z1 - z0,
     h = y1 - y0;
   if (w <= 0.001 || d <= 0.001 || h <= 0.001) return null;
   const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m);
+  b.name = part;
   b.position.set((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
   if (sh) {
     b.castShadow = true;
@@ -112,7 +111,9 @@ function cube(x0, x1, y0, y1, z0, z1, m, sh = true) {
   return b;
 }
 const tag = (m, id) => {
-  if (m) m.userData.id = id;
+  if (!m) return;
+  m.userData.id = id;
+  m.name = `${id} ${m.name}`;
 };
 const area = r => r.w * r.h;
 
@@ -124,6 +125,7 @@ function build() {
     if (o.geometry) o.geometry.dispose();
   });
   G = new THREE.Group();
+  G.name = 'house';
   scene.add(G);
   const all = Object.values(R).filter(onPlan),
     byId = index(all),
@@ -135,6 +137,7 @@ function build() {
     roof = view === 'front' || view === 'inside';
 
   // surroundings: ground, streets, sidewalks, the lot's lawn
+  part = 'ground';
   for (const s of H.surroundings || []) {
     const b = cube(
       s.x0,
@@ -160,6 +163,7 @@ function build() {
       capped = low && lv === top;
     if (lv === every[0]) ground = b;
     // outdoor areas: the smaller one sits on top
+    part = 'area';
     all
       .filter(r => isOutdoor(r) && here(r))
       .sort((p, q) => area(q) - area(p))
@@ -169,17 +173,20 @@ function build() {
       });
     // floors and ceilings, already cut for L shapes; door thresholds included
     for (const q of b.floors) {
+      part = 'floor';
       const r = b.rooms[q.o],
         f = cube(q.x0, q.x1, z > 0 ? z - 0.12 : z, z + 0.06, q.y0, q.y1, finish(floorOf(r, H)));
       tag(f, r.id);
       if (f) f.castShadow = false;
       if (roof) {
+        part = `${r.id} ceiling`;
         cube(q.x0, q.x1, z + CH[q.o], z + CH[q.o] + 0.12, q.y0, q.y1, finish(d.ceiling || 'ceiling'));
         if (r.ceilingFinish)
           cube(q.x0, q.x1, z + CH[q.o] - 0.03, z + CH[q.o], q.y0, q.y1, finish(r.ceilingFinish), false);
       }
     }
     // objects
+    part = 'object';
     for (const r of all.filter(r => isObject(r) && here(r))) {
       const [a, bb, c, e] = box(r);
       tag(cube(a, c, z, z + (r.height || 0.8), bb, e, r.floor ? finish(r.floor) : mat(r.color || '#8b8f93')), r.id);
@@ -188,6 +195,7 @@ function build() {
     for (const dr of all.filter(r => isDoor(r) && here(r))) leaf(dr, doorHeight(dr), z);
     // walls: whole, or around a door or window opening
     for (const w of b.walls) {
+      part = w.op ? `wall at ${w.op.id}` : 'wall';
       const h = capped ? Math.min(w.h, 1.1) : w.h;
       const piece = (y0, y1, m = wm) => {
         if (y1 > y0) cube(w.x0, w.x1, z + y0, z + y1, w.y0, w.y1, m);
@@ -240,6 +248,7 @@ function build() {
   }
   if (bars.length) {
     const im = new THREE.InstancedMesh(new THREE.BoxGeometry(0.03, 1.8, 0.03), mat('#1d1f22'), bars.length);
+    im.name = 'fence bars';
     const m4 = new THREE.Matrix4();
     bars.forEach((p, i) => {
       m4.makeTranslation(p[0], 1.0, p[1]);
@@ -347,6 +356,7 @@ function leaf(d, top, z = 0) {
     dz = p1[1] - p0[1],
     len = Math.hypot(dx, dz);
   const m = new THREE.Mesh(new THREE.BoxGeometry(len, top - 0.02, 0.04), mat(c));
+  m.name = `${d.id} leaf`;
   m.position.set((p0[0] + p1[0]) / 2, z + top / 2 + 0.04, (p0[1] + p1[1]) / 2);
   m.rotation.y = -Math.atan2(dz, dx);
   m.castShadow = true;
@@ -416,9 +426,15 @@ function setView(v) {
   ctl.maxDistance = 120;
   build();
 }
-function enter(id) {
+/**
+ * Walks into a room and looks across it from one corner: `from` is 'x-y-' (the default), 'x+y-', 'x-y+' or 'x+y+'.
+ * From x-y- the walls x+ and y+ are in view; from x+y+, the other two.
+ */
+function enter(id, from = 'x-y-') {
   const r = R[id];
   if (!r) return;
+  const sx = String(from).includes('x+') ? 1 : -1,
+    sz = String(from).includes('y+') ? 1 : -1;
   const [a, b, c, e] = box(r),
     z = levelOf(r, R);
   view = 'inside';
@@ -431,7 +447,7 @@ function enter(id) {
     dz = ((e - b) / 2) * 0.7;
   lamp.position.set(cx, z + ceilingOf(r, H) - 0.4, cz);
   lamp.intensity = 0.9;
-  pos([cx - dx, z + 1.6, cz - dz], [cx + dx * 0.25, z + 1.35, cz + dz * 0.25]);
+  pos([cx + sx * dx, z + 1.6, cz + sz * dz], [cx - sx * dx * 0.25, z + 1.35, cz - sz * dz * 0.25]);
   ctl.minDistance = 0.3;
   ctl.maxDistance = 60;
 }
@@ -643,7 +659,18 @@ async function gltf() {
       s.onerror = () => ko(new Error('vendor/GLTFExporter.js did not load'));
       document.head.append(s);
     });
-  const buf = await new Promise((ok, ko) => new THREE.GLTFExporter().parse(G, ok, ko, { binary: true }));
+  // the page keeps its own state in userData (the item id, the material before a highlight): only the id goes out
+  const kept = [];
+  G.traverse(o => {
+    kept.push([o, o.userData]);
+    o.userData = o.userData && o.userData.id ? { id: o.userData.id } : {};
+  });
+  let buf;
+  try {
+    buf = await new Promise((ok, ko) => new THREE.GLTFExporter().parse(G, ok, ko, { binary: true }));
+  } finally {
+    for (const [o, u] of kept) o.userData = u;
+  }
   const u = new Uint8Array(buf);
   let bin = '';
   for (let i = 0; i < u.length; i += 0x8000) bin += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000));

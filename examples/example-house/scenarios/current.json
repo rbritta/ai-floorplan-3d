@@ -12,6 +12,7 @@
   { "id": "table", "name": "Table", "type": "object", "x": 7.25, "y": 6.9, "w": 1.5, "h": 1, "rot": 0, "onPlan": true, "photos": [], "notes": "", "height": 0.75, "color": "#8a5a35" },
   { "id": "d-bedroom", "name": "Living ↔ bedroom", "type": "door", "opens": "swing", "x": 2, "y": 8, "w": 0.8, "rot": 0, "side": 1, "flip": false, "onPlan": true },
   { "id": "d-bathroom", "name": "Hall ↔ bathroom", "type": "door", "opens": "swing", "x": 6.2, "y": 10.5, "w": 0.7, "rot": 0, "side": 1, "flip": false, "onPlan": true },
+  { "id": "d-back", "name": "Back door", "type": "door", "opens": "swing", "x": 8.6, "y": 12, "w": 0.9, "rot": 0, "side": 1, "flip": false, "onPlan": true },
   { "id": "d-entry", "name": "Entry", "type": "door", "opens": "pivot", "x": 2.5, "y": 3, "w": 1, "rot": 0, "side": 1, "flip": false, "onPlan": true },
   { "id": "w-living", "name": "Living room window", "type": "window", "room": "living", "wall": "y-", "w": 1.5, "center": 1.2, "sill": 0.9, "top": 2.2, "onPlan": true }
  ]

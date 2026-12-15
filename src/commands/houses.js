@@ -1,7 +1,7 @@
 // Houses in the config, and the server.
 import fs from 'node:fs';
 import path from 'node:path';
-import { readConfig, readJson, writeJson, withLock, ID, fail, ROOT, LOCALES } from '../house.js';
+import { readConfig, readJson, writeJson, withLock, pickHouse, ID, fail, ROOT, LOCALES } from '../house.js';
 import { FORMAT } from '../core.js';
 import { stringsFor } from '../../app/strings.js';
 
@@ -10,28 +10,42 @@ export default [
     name: 'houses',
     group: 'Houses',
     usage: 'houses',
-    help: 'houses in config.local.json (FLOORPLAN3D_CONFIG points elsewhere)',
+    help: 'houses in config.local.json (FLOORPLAN3D_CONFIG points elsewhere); * = the one used without --house',
     run: ({ out }) => {
       const c = readConfig();
-      out(c.houses.map(x => `${x.id}  ${x.folder}`).join('\n') || `no house in ${c.file}`, c.houses);
+      let used = null;
+      try {
+        used = pickHouse(c).id;
+      } catch {
+        used = null;
+      }
+      out(
+        c.houses.map(x => `${x.id === used ? '*' : ' '} ${x.id}  ${x.folder}`).join('\n') || `no house in ${c.file}`,
+        { houses: c.houses, default: used },
+      );
     },
   },
   {
     name: 'new-house',
     group: 'Houses',
-    usage: 'new-house <id> <folder> [--name "..."] [--width 10] [--depth 25] [--locale en|pt-BR]',
-    help: 'creates a house folder from the template and adds it to the config',
+    usage: 'new-house <id> <folder> [--name "..."] [--width 10] [--depth 25] [--locale en|pt-BR] [--example]',
+    help: 'creates a house folder and adds it to the config, as the house used when --house is not given',
+    more:
+      'An empty lot from the template, or with --example a copy of the example house to play with.\n' +
+      'The config (config.local.json, or FLOORPLAN3D_CONFIG) is created when missing.',
     args: [2, 2],
-    options: { name: 'text', width: 'number', depth: 'number', locale: 'text' },
+    options: { name: 'text', width: 'number', depth: 'number', locale: 'text', example: 'bool' },
     run: ({ args, opts, out }) => {
       const [id, folder] = args;
       if (!ID.test(id)) throw fail('house id: lowercase letters, digits and hyphens');
+      if (opts.example && (opts.width != null || opts.depth != null || opts.locale))
+        throw fail('--example copies the example house as it is: no --width, --depth or --locale');
       const locale = opts.locale || 'en';
       if (!LOCALES.includes(locale)) throw fail(`--locale: ${LOCALES.join(' or ')}`);
       for (const k of ['width', 'depth'])
         if (opts[k] != null && !(opts[k] > 0 && opts[k] < 1000)) throw fail(`--${k} is the lot's size in metres`);
       const dir = path.resolve(folder);
-      if (fs.existsSync(path.join(dir, 'house.json'))) throw fail(`there is already a house.json in ${dir}`, 409);
+      if (fs.existsSync(path.join(dir, 'house.json'))) throw fail(`there is already a house.json in ${dir}`);
       const cfgFile = readConfig().file;
       const T = stringsFor(locale),
         tpl = readJson(path.join(ROOT, 'examples', 'example-house', 'house.json'));
@@ -41,7 +55,13 @@ export default [
       );
       withLock(cfgFile, () => {
         const raw = fs.existsSync(cfgFile) ? readJson(cfgFile) : { port: 3127, houses: [] };
-        if ((raw.houses || []).some(h => h.id === id)) throw fail(`house ${id} is already in ${cfgFile}`, 409);
+        if ((raw.houses || []).some(h => h.id === id)) throw fail(`house ${id} is already in ${cfgFile}`);
+        if (opts.example) {
+          fs.cpSync(path.join(ROOT, 'examples', 'example-house'), dir, { recursive: true });
+          const h = readJson(path.join(dir, 'house.json'));
+          writeJson(path.join(dir, 'house.json'), { ...h, id, name: opts.name || h.name });
+          return register(raw);
+        }
         const house = {
           format: FORMAT,
           id,
@@ -69,11 +89,19 @@ export default [
         fs.mkdirSync(path.join(dir, 'photos', 'thumbs'), { recursive: true });
         writeJson(path.join(dir, 'house.json'), house);
         writeJson(path.join(dir, 'scenarios', 'current.json'), { name: T.asItIs, version: 1, items: [] });
-        // the rest of the config stays as written; the new folder is relative to the config when it is below it
+        register(raw);
+      });
+      // the rest of the config stays as written; the new folder is relative to the config when it is below it,
+      // and the new house becomes the default
+      function register(raw) {
         const rel = path.relative(path.dirname(path.resolve(cfgFile)), dir);
         const where = !rel.startsWith('..') && !path.isAbsolute(rel) ? rel || '.' : dir;
-        writeJson(cfgFile, { ...raw, houses: [...(raw.houses || []), { id, folder: where.replace(/\\/g, '/') }] });
-      });
+        writeJson(cfgFile, {
+          ...raw,
+          houses: [...(raw.houses || []), { id, folder: where.replace(/\\/g, '/') }],
+          default: id,
+        });
+      }
       out(`house ${id} created in ${dir} and added to ${cfgFile}`, { ok: true, id, folder: dir, config: cfgFile });
     },
   },

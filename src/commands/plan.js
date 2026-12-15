@@ -10,6 +10,7 @@ import {
   rot180,
   validate,
   summary,
+  summaryData,
   areas,
   proposeAlignment,
   carryOpenings,
@@ -20,6 +21,9 @@ import {
   windowLine,
   wallThickness,
   houseFor,
+  levelOf,
+  index,
+  isInnerPath,
   r3,
   fmt,
 } from '../core.js';
@@ -39,6 +43,24 @@ const itemLine = r => {
   const [a, b, c, e] = box(r);
   return `${r.id.padEnd(18)} ${r.type.padEnd(11)} x ${r3(a)}–${r3(c)} y ${r3(b)}–${r3(e)} (${fmt(c - a)} × ${fmt(e - b)})  ${r.name}${r.onPlan === false ? '  [off the plan]' : ''}`;
 };
+/** Rotation of a door at (x, y): 90 when the nearest room edge on its level runs along y, otherwise 0. */
+function nearestWallRot(items, { x, y, level = 0 }) {
+  const byId = index(items);
+  let best = null;
+  for (const r of items.filter(r => isRoom(r) && [0, 90].includes(rot180(r)) && levelOf(r, byId) === (level || 0))) {
+    const [x0, y0, x1, y1] = box(r),
+      cy = Math.min(Math.max(y, y0), y1),
+      cx = Math.min(Math.max(x, x0), x1);
+    for (const [d, rot] of [
+      [Math.hypot(x - x0, y - cy), 90],
+      [Math.hypot(x - x1, y - cy), 90],
+      [Math.hypot(x - cx, y - y0), 0],
+      [Math.hypot(x - cx, y - y1), 0],
+    ])
+      if (!best || d < best.d) best = { d, rot };
+  }
+  return best ? best.rot : 0;
+}
 /** Moves the doors and windows of a room that changed, as the plan editor does. Returns their ids. */
 export function carry(c, before, house) {
   const after = byId(c, before.id);
@@ -58,11 +80,11 @@ export default [
     name: 'summary',
     group: 'Read',
     usage: 'summary',
-    help: 'the plan as short text (to paste into a prompt)',
+    help: 'the plan as short text (to paste into a prompt); with --json, as data',
     run: ctx => {
-      const { c, h } = scenarioHouse(ctx),
-        t = summary(h, c.items, c);
-      ctx.out(t, { text: t });
+      const { c, h } = scenarioHouse(ctx);
+      if (ctx.json) return ctx.out(null, summaryData(h, c.items, c));
+      ctx.out(summary(h, c.items, c));
     },
   },
   {
@@ -93,13 +115,14 @@ export default [
     name: 'area',
     group: 'Read',
     usage: 'area',
-    help: 'areas (rooms, usable, built, with garage) and the reference',
+    help: 'areas (rooms, usable, built, rooms + garage) and the reference',
+    more: 'rooms: the room rectangles (an overlap counted once); usable: their floor without the walls;\nbuilt: floor and walls; rooms + garage: the room rectangles and the garages.',
     run: ctx => {
       const { c, h } = scenarioHouse(ctx),
         ar = areas(c.items, h),
         ref = (h.references || {}).areas;
       ctx.out(
-        `rooms ${fmt(ar.rooms)} m² · usable ${fmt(ar.usable)} · built ${fmt(ar.built)} · with garage ${fmt(ar.withGarage)}` +
+        `rooms ${fmt(ar.rooms)} m² · usable ${fmt(ar.usable)} · built ${fmt(ar.built)} · rooms + garage ${fmt(ar.roomsAndGarage)}` +
           (ref
             ? ` · ${ref.source || 'reference'}: ` +
               [
@@ -123,7 +146,7 @@ export default [
       const { c, h } = scenarioHouse(ctx),
         p = validate(h, c.items);
       const img = h.baseImage && h.baseImage.file;
-      if (img && !fs.existsSync(path.join(ctx.house().folder, img)))
+      if (img && isInnerPath(img) && !fs.existsSync(path.join(ctx.house().folder, img)))
         p.push({ level: 'warning', id: null, msg: `baseImage ${img} is not in the house folder` });
       if (p.some(x => x.level === 'error')) ctx.exitCode = 2;
       ctx.out(
@@ -215,14 +238,18 @@ export default [
     group: 'Change',
     usage: 'add <type> <id> field=value ...',
     help: `creates an item (${Object.keys(TYPES).join(', ')})`,
-    more: 'Rooms, areas and objects need x y w h; a door needs x y (w 0.8 by default); a window needs room= (wall x+ by default).',
+    more:
+      'Rooms, areas and objects need x y w h; a door needs x y (w 0.8 by default, and rot from the nearest wall:\n' +
+      '90 on a wall along y); a window needs room= (wall x+ by default).',
     args: [2, Infinity],
     run: ({ args, change, done }) => {
       const [type, id, ...rest] = args;
       if (!TYPES[type]) throw fail(`unknown type: ${type}; types: ${Object.keys(TYPES).join(', ')}`);
       const fields = pairs(rest);
+      if ('id' in fields) throw fail(`the id is the second word (add ${type} ${id} ...), not id=`);
+      let rot = null;
       const r = change(c => {
-        if (byId(c, id)) throw fail(`${id} already exists`, 409);
+        if (byId(c, id)) throw fail(`${id} already exists (set changes it, remove takes it out)`);
         const base =
           type === 'door'
             ? { opens: 'swing', w: 0.8, rot: 0, side: 1, flip: false }
@@ -230,11 +257,12 @@ export default [
               ? { wall: 'x+', w: 1.2, sill: 0.9, top: 2.2 }
               : { rot: 0 };
         if (type === 'window' && !fields.room) throw fail('a window needs room=<room id>');
-        if (type === 'window') need(c, fields.room);
+        if (type === 'door' && fields.rot === undefined && Number.isFinite(fields.x) && Number.isFinite(fields.y))
+          base.rot = rot = nearestWallRot(c.items, fields);
         const order = Math.max(0, ...c.items.map(x => x.order || 0)) + 1;
-        putItem(c, { id, name: id, type, onPlan: true, photos: [], notes: '', order, ...base, ...fields });
+        putItem(c, { name: id, type, onPlan: true, photos: [], notes: '', order, ...base, ...fields, id });
       });
-      done(`${id} created`, r);
+      done(`${id} created${rot === 90 ? ' (rot 90: on a wall along y)' : ''}`, r);
     },
   },
   {
@@ -280,30 +308,42 @@ export default [
   {
     name: 'align',
     group: 'Change',
-    usage: 'align [--tol 0.25] [--apply]',
+    usage: 'align [--tol 0.25] [--keep <room>] [--apply]',
     help: 'puts edges drawn a few cm apart on one line (without --apply it only shows)',
-    more: 'Edges facing the same way less than --tol apart join the longest one; facing edges closer than a wall thickness come together.\nA wall-thick gap between two rooms is a wall, and is kept. Doors and windows come along.',
-    options: { tol: 'number', apply: 'bool' },
+    more:
+      'Edges facing the same way less than --tol apart, facing edges closer than a wall thickness, and the edges\n' +
+      'already on their lines, form groups; each group goes to one line: the edge of the --keep room if it is in the\n' +
+      'group (say it after measuring a wall), otherwise the longest edge. A group spread over more than --tol, or one\n' +
+      'that would push a room off the lot, is left alone. A wall-thick gap between two rooms is a wall, and is kept.\n' +
+      'Doors on a moved line go to the new line; windows come along with their room.',
+    options: { tol: 'number', keep: 'text', apply: 'bool' },
     run: ctx => {
-      const { opts, out, change } = ctx,
-        { c, h } = scenarioHouse(ctx);
+      const { opts, out, change, house } = ctx;
       if (opts.tol != null && !(opts.tol > 0 && opts.tol <= 1)) throw fail('--tol goes from 0 to 1 m');
-      const p = proposeAlignment(c.items, { tol: opts.tol ?? 0.25, house: h });
+      const propose = c => {
+        if (opts.keep) need(c, opts.keep);
+        return proposeAlignment(c.items, { tol: opts.tol ?? 0.25, house: houseFor(house().house, c), keep: opts.keep });
+      };
       const show = g =>
         `line ${g.target}: ` +
         g.edges
           .filter(e => Math.abs(e.from - g.target) > 1e-6)
           .map(e => `${e.id} ${e.side} ${e.from}`)
           .join(', ');
-      const txt =
-        [...p.groups.map(show), ...p.skipped.map(g => show(g) + ' (left alone: a room would leave the lot)')].join(
-          '\n',
-        ) || 'nothing to align';
-      if (!opts.apply) return out(txt + (Object.keys(p.changes).length ? '\n(use --apply to save)' : ''), p);
+      const text = p =>
+        [...p.groups.map(show), ...p.skipped.map(g => `${show(g)} (left alone: ${g.why})`)].join('\n') ||
+        'nothing to align';
+      if (!opts.apply) {
+        const p = propose(house().scenario(ctx.scenarioId()));
+        return out(text(p) + (Object.keys(p.changes).length ? '\n(use --apply to save)' : ''), p);
+      }
+      // worked out again under the lock, on the scenario as it is at that moment
+      let p = null;
       const r = change(cc => {
+        p = propose(cc);
         for (const [id, fields] of Object.entries(p.changes)) Object.assign(need(cc, id), fields);
       });
-      out(txt + `\naligned · version ${r.version}`, { ...p, version: r.version });
+      out(text(p) + (r.changed ? `\naligned · version ${r.version}` : ''), { ...p, version: r.version });
     },
   },
 ];

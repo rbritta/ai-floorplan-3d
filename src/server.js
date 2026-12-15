@@ -2,7 +2,8 @@
 // Listens on 127.0.0.1 only, and answers only to the host names it knows (loopback, plus `allowedHosts` in the config),
 // so a web page elsewhere cannot reach it through DNS rebinding. Everything of a house lives under /h/<house>/ with
 // relative URLs, so it works behind a reverse proxy under any prefix.
-// The header `x-floorplan-readonly: 1` (set by the proxy) makes the house view-only.
+// The header `x-floorplan-readonly` (set by the proxy) makes the house view-only: any value but "0" counts, so a proxy
+// that sends it twice ("0, 1") or as "true" never opens writing by mistake.
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -163,7 +164,12 @@ export function createServer({ config = readConfig() } = {}) {
       } catch {
         throw fail('bad address', 400);
       }
-      const readOnly = req.headers['x-floorplan-readonly'] === '1';
+      const ro = req.headers['x-floorplan-readonly'],
+        readOnly =
+          ro !== undefined &&
+          String(ro)
+            .split(',')
+            .some(v => v.trim() !== '0');
       if (p === '/' && req.method === 'GET') {
         const l = current()
           .houses.map(c => `<li><a href="h/${c.id}/">${c.id}</a></li>`)
@@ -241,30 +247,32 @@ export function createServer({ config = readConfig() } = {}) {
         if ((q = rest.match(/^api\/scenarios\/([a-z0-9-]+)\/items\/([A-Za-z0-9_-]+)$/)) && ITEM_ID.test(q[2])) {
           if (req.method === 'POST') throw fail('method not allowed', 405);
           const o = await body(req),
-            iv = Number.isInteger(o.ifVersion) ? o.ifVersion : null,
             id = q[2];
           if (o.base !== undefined && o.base !== null && (typeof o.base !== 'object' || Array.isArray(o.base)))
             throw fail('base is the item as the page last saw it');
           let item = null;
-          const r = H.change(
+          const r = await H.changeAsync(
             q[1],
             c => {
               if (req.method === 'DELETE') {
-                if (c.items.some(x => x.id === id)) removeItem(c, id, o.base || null);
-                else if (o.base) throw fail(`${id} was removed meanwhile`, 409);
+                // the page says which version it removes: one it never saw (changed or new elsewhere) stays
+                if (c.items.some(x => x.id === id)) {
+                  if (!o.base) throw fail(`${id}: say which version you remove (base): reload`, 409);
+                  removeItem(c, id, o.base);
+                } else if (o.base) throw fail(`${id} was removed meanwhile`, 409);
                 return;
               }
               if (!o.item || typeof o.item !== 'object' || Array.isArray(o.item)) throw fail('send { item }');
               // with base, only the fields the page changed are written; without it, the whole item
               item = 'base' in o ? mergeItem(c, id, { ...o.item, id }, o.base) : putItem(c, { ...o.item, id });
             },
-            { ifVersion: iv, origin: 'browser', always: req.method === 'DELETE' },
+            { origin: 'browser', always: req.method === 'DELETE' },
           );
           return reply(res, 200, { ok: true, version: r.version, item });
         }
         if (req.method === 'POST' && rest === 'api/scenarios') {
           const o = await body(req);
-          const c = H.copy(
+          const c = await H.copyAsync(
             String(o.from || H.defaultScenario()),
             String(o.id || ''),
             o.name ? String(o.name).slice(0, 80) : '',

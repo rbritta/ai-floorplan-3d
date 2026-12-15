@@ -14,7 +14,7 @@ A person describing a house says "the kitchen is 4 by 5 and the bathroom is next
 4. Each door and window carves the run of wall cells nearest to its line.
 5. Floor and wall cells are merged into as few rectangles as possible, which the 3D view and the plan draw and the areas count.
 
-A grid is simple to reason about and never leaves a gap or a double wall where two rooms are drawn a little apart, which is exactly what happens when someone traces a house over an aerial photo. The cost is a cap on the size: past three million cells the cell size doubles. A house is a few hundred thousand cells and builds in about 40 ms.
+A grid is simple to reason about and never leaves a gap or a double wall where two rooms are drawn a little apart, which is exactly what happens when someone traces a house over an aerial photo. The cell is about 2.5 cm and always divides half a wall exactly (2.5 cm for a 15 cm wall, 3 cm for 12 cm), so a shared wall comes out as thick as asked. The cost is a cap on the size: past three million cells the cell grows, still dividing half a wall while it can, and `validate` says so, because the areas get less exact. A house is a few hundred thousand cells and builds in about 40 ms.
 
 What the grid does poorly: a room turned by an angle other than 0° or 90° gets walls made of 2.5 cm steps. Good enough to look at, not to measure from; `validate` and `align` leave such rooms alone.
 
@@ -22,7 +22,7 @@ What the grid does poorly: a room turned by an angle other than 0° or 90° gets
 
 An agent works best with short commands that print short answers. `summary` gives the house in about 40 lines; `set kitchen floor=wood` is a few tokens. The same functions run the server for the browser, so the pages and the CLI never disagree. A protocol server for agents could wrap the CLI later; the CLI is what every agent can already run.
 
-Every write goes through one function, `change()`: it takes a lock on the file, checks the version, writes atomically and keeps the previous version in the history. That is why two agents, a CLI and a browser can work on the same house at the same time. A browser save sends the item as it was when the page read it, so the server merges field by field and reports a conflict only when the same field changed on both sides.
+Every write goes through one function, `change()`: it takes a lock on the file, checks the version, writes atomically and keeps the previous version in the history. The CLI waits for a lock blocking, which is fine for one command; the server waits with timers (`changeAsync`), so one write stuck behind a lock left by a crashed process does not stop the other requests. That is why two agents, a CLI and a browser can work on the same house at the same time. A browser save sends the item as it was when the page read it, so the server merges field by field and reports a conflict only when the same field changed on both sides.
 
 ## No bundler, no runtime dependencies
 

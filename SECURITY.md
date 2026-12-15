@@ -8,11 +8,13 @@ It answers only requests whose `Host` is `localhost`, `127.0.0.1`, `::1` or a na
 
 To open it to other people, put it behind a reverse proxy that does the sign-in, and:
 
-- **set `x-floorplan-readonly: 1` yourself** for users who may only look, and remove any `x-floorplan-readonly` header the browser sent. The server trusts this header, so a proxy that passes it through lets a user decide their own permissions;
+- **set `x-floorplan-readonly: 1` yourself** for users who may only look, and remove any `x-floorplan-readonly` header the browser sent. The server trusts this header, so a proxy that passes it through lets a user decide their own permissions. Any value but `0` makes the house read-only (`true`, or `0, 1` from a header sent twice), so a mistake closes writing rather than opening it;
 - forward the original `Host` header and put that name in `allowedHosts`. Writes (`PUT`, `POST`, `DELETE`) are refused when their `Origin` does not match it;
 - mount it under any path you like: everything of a house lives under `/h/<house>/` with relative URLs.
 
-The server only serves the app's own files and, from each house folder, images and models in `photos/`, `base/` and `models/`. Paths with `..`, backslashes or control characters, and paths that resolve outside the house folder, are refused.
+The server only serves the app's own files and, from each house folder, images and models in `photos/`, `base/` and `models/`. Paths with `..`, backslashes or control characters, and paths that resolve outside the house folder, are refused. `export --static` likewise reads only inside the house folder and writes only inside the folder it makes: a `baseImage.file` or a photo `file` that points elsewhere is left out.
+
+A page removes an item only by saying which version of it it saw: a `DELETE` without that is refused, so a stale page cannot remove what someone else just added or changed.
 
 ## Reporting a problem
 
