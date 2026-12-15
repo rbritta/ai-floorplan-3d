@@ -12,9 +12,9 @@ To open it to other people, put it behind a reverse proxy that does the sign-in,
 - forward the original `Host` header and put that name in `allowedHosts`. Writes (`PUT`, `POST`, `DELETE`) are refused when their `Origin` does not match it;
 - mount it under any path you like: everything of a house lives under `/h/<house>/` with relative URLs.
 
-The server only serves the app's own files and, from each house folder, images and models in `photos/`, `base/` and `models/`. Paths with `..`, backslashes or control characters, and paths that resolve outside the house folder, are refused. `export --static` likewise reads only inside the house folder and writes only inside the folder it makes: a `baseImage.file` or a photo `file` that points elsewhere is left out.
+The server only serves the app's own files and, from each house folder, images and models in `photos/`, `base/` and `models/`. Paths with `..`, backslashes or control characters, paths that resolve outside the house folder, and links (symlinks, junctions) that lead out of it are refused. `export --static` likewise reads only inside the house folder and writes only inside the folder it makes: a `baseImage.file` or a photo `file` that points elsewhere is left out. The static copy also leaves out notes, photo sources and photos not shown on any item, unless `--with-notes` and `--all-photos` ask for them: it is meant to be shared.
 
-A page removes an item only by saying which version of it it saw: a `DELETE` without that is refused, so a stale page cannot remove what someone else just added or changed.
+A page changes or removes an item only by saying which version of it it saw (`base`): a `PUT` or `DELETE` without that is refused, so a stale page cannot overwrite or remove what someone else just added or changed.
 
 ## Reporting a problem
 

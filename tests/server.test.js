@@ -128,11 +128,19 @@ test('checks the origin, the read-only header and the body', async () => {
       JSON.stringify(v),
     );
   assert.equal(
-    (await send('PUT', 'api/scenarios/current/items/table', { item: t }, { 'x-floorplan-readonly': '0' })).status,
+    (await send('PUT', 'api/scenarios/current/items/table', { item: t, base: t }, { 'x-floorplan-readonly': '0' }))
+      .status,
     200,
   );
+  // a save says which version of the item it changes (null creates it): without it, nothing is overwritten
+  const blind = await send('PUT', 'api/scenarios/current/items/table', { item: t });
+  assert.equal(blind.status, 409);
+  assert.match((await blind.json()).error, /say which version you change/);
   assert.equal((await send('PUT', 'api/scenarios/current/items/table', [1, 2])).status, 400);
-  assert.equal((await send('PUT', 'api/scenarios/current/items/table', { item: { ...t, w: 'wide' } })).status, 400);
+  assert.equal(
+    (await send('PUT', 'api/scenarios/current/items/table', { item: { ...t, w: 'wide' }, base: t })).status,
+    400,
+  );
   const win = { type: 'window', room: 'nowhere', wall: 'x+' };
   const bad = await send('PUT', 'api/scenarios/current/items/w-x', { item: win, base: null });
   assert.equal(bad.status, 400);
@@ -210,4 +218,28 @@ test('a write waiting for a lock does not stop the other requests', async () => 
   fs.rmSync(lock);
   assert.equal((await put).status, 200);
   assert.equal(item('hall').notes, 'after the lock');
+});
+
+test('a write still waiting for a lock is dropped when the page goes away', async () => {
+  const lock = path.join(dir, 'scenarios', 'current.json.lock');
+  // held by a live process (this one): not stale
+  fs.writeFileSync(lock, JSON.stringify({ pid: process.pid, host: os.hostname(), token: 'held', at: Date.now() }));
+  const t = item('hall'),
+    gone = new AbortController();
+  const put = send('PUT', 'api/scenarios/current/items/hall', { item: { ...t, notes: 'never' }, base: t });
+  const req = fetch(base + 'api/scenarios/current/items/hall', {
+    method: 'PUT',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ item: { ...t, name: 'Left behind' }, base: t }),
+    signal: gone.signal,
+  }).catch(() => 'aborted');
+  await new Promise(ok => setTimeout(ok, 150));
+  gone.abort();
+  assert.equal(await req, 'aborted');
+  await new Promise(ok => setTimeout(ok, 150));
+  fs.rmSync(lock);
+  // the first request was still there and lands; the other one (another field, it would merge) never writes
+  assert.equal((await put).status, 200);
+  await new Promise(ok => setTimeout(ok, 100));
+  assert.deepEqual([item('hall').notes, item('hall').name], ['never', t.name]);
 });

@@ -10,7 +10,7 @@ node bin/cli.js summary          # the whole house in ~40 lines: start here
 ## Before anything else
 
 1. `summary` prints rooms, sizes, doors and windows as short text. Do not read `scenarios/*.json` to understand the house.
-2. `validate` points out nearly aligned walls, doors off any wall (or off its line, or wider than it), windows above the ceiling, rooms with no way in from outside, and walls past the lot line.
+2. `validate` points out nearly aligned walls, doors off any wall (or off its line, or wider than it), windows above the ceiling, rooms with no way in from outside, and walls past the lot line. `--json` gives each a `code` ([FORMAT.md](FORMAT.md#what-validate-reports)); `--strict` makes warnings fail too.
 3. To look at photos, make a single image with `sheet --room X`, `sheet --unassigned` or `compare X`. Opening photos one by one costs far more tokens.
 4. `photos` lists the description of each photo. If a description exists, read the text and do not open the image.
 
@@ -19,7 +19,7 @@ Step-by-step recipes are in [RECIPES.md](RECIPES.md): checking against photos, s
 ## Rules
 
 - **Coordinates:** metres. On the plan (seen from above, street at the top) x runs from the left side of the lot to the right; y runs from the front street to the back. Standing on the street facing the lot, x=0 is on your right. An item stores its centre (x, y), width (w), length (h) and rotation (rot). At 90°, w and h swap axes: use `edge` and `box()`, which handle that.
-- **Walls** are not drawn. They appear where two rooms touch (centred on the shared line), or where a room meets the outside (outside its edge), with the thickness in `defaults.wallThickness` (15 cm if absent). Neighbouring rooms share the same edge (the same coordinate): use `align` (without `--apply` it only shows) or `edge`. After measuring one side, `align --keep <room>` makes the others meet it; otherwise each line goes to its longest edge.
+- **Walls** are not drawn. They appear where two rooms touch (centred on the shared line, straight along the whole side), or where a room meets the outside (outside its edge), with the thickness in `defaults.wallThickness` (15 cm if absent). A measure taken on site with a tape is the *inside* (`summary` shows it): give it with `edge <room> <side> <metres> --inside`. Neighbouring rooms share the same edge (the same coordinate): use `align` (without `--apply` it only shows) or `edge`. After measuring one side, `align --keep <room>` makes the others meet it; otherwise each line goes to its longest edge.
 - **Outdoor areas** (garage, yard, pool) start at the outer face of the wall, one wall thickness beyond the room's edge.
 - **Levels:** `level` is the floor's elevation in metres (`set loft level=3`). Each level gets its own walls; a window takes its room's level. `render --level 3` and the level selector on both pages show one level.
 - **L-shaped room:** overlap a smaller room; the smaller one takes the overlap and a wall runs along its edge. That is on purpose, not an error. Only rooms cut rooms: an outdoor area over a room takes nothing from it.
@@ -28,7 +28,7 @@ Step-by-step recipes are in [RECIPES.md](RECIPES.md): checking against photos, s
 - **Photos:** the photo ↔ room link lives on the item (`photos: [...]`); use `link`, `unlink` and `move-photo`. What a photo shows lives in the catalog; use `describe`. **Always describe a photo you looked at**, so the next agent does not have to open it again.
 - **Scenarios:** to try a renovation, `copy` first and then work with `--scenario <id>`. Never experiment on the default scenario.
 - **House settings** (lot, defaults, materials, fences, surroundings, labels, aerial photo) change with `house-set`, `material`, `fence-add`, `fence-remove` and `base`, never by editing `house.json`. In `house-set`, `surroundings.2.color=...` changes one entry of a list and `labels+={...}` adds one. A value that would make the settings invalid is refused. They keep their own history (`history house`, `restore house <file>`). `--in-scenario` keeps the change in the scenario only.
-- **Versions:** `--note "why"` on any change goes into `history`; `--if-version N` refuses the change if someone wrote after you read version N (exit code 4); `restore v12` brings version 12 back. `scenario-rename` and `scenario-remove` (its history stays; `restore` brings it back) tidy the scenarios.
+- **Versions:** scenarios, `house.json` and the photo catalog each have a version. `--note "why"` on any change goes into `history` (without it, the command line is noted); `--if-version N` refuses the change if someone wrote after you read version N (exit code 4); `restore v12` brings version 12 back. Read commands refuse both options. `scenario-rename` and `scenario-remove` (its history stays; `restore` brings it back) tidy the scenarios.
 - **Exit codes:** 0 done, 1 error (an id that already exists too), 2 `validate` found errors, 3 not found, 4 conflict (someone changed the same thing meanwhile: read it again and redo). With `--json`, errors come out as `{ "ok": false, "error", "status" }`.
 - **Before you say you are done:** run `validate` and a `render`, and look at the image.
 - **Data:** each house's data lives in its own folder (`config.local.json` says where) and never goes into git. The repository holds only code and the example house, which is made up.

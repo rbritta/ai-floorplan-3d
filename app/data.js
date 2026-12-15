@@ -14,7 +14,7 @@ const failed = async r => {
   return e;
 };
 
-export async function connect({ onChange, onStatus = () => {}, text = k => k }) {
+export async function connect({ onChange, onStatus = () => {}, onBack = () => {}, text = k => k }) {
   // 1. the ai-floorplan-3d server. Only "not here" (404, or a page that is not JSON) moves on to the next source;
   //    a server that answers with an error says so, instead of letting the page edit a copy nobody else sees.
   let r = null;
@@ -25,7 +25,7 @@ export async function connect({ onChange, onStatus = () => {}, text = k => k }) 
   }
   if (r) {
     const json = (r.headers.get('content-type') || '').includes('json');
-    if (r.ok && json) return server(await r.json(), onChange, onStatus, text);
+    if (r.ok && json) return server(await r.json(), onChange, onStatus, text, onBack);
     if (r.status !== 404 && (json || r.status >= 500)) throw await failed(r);
   }
   const get = f =>
@@ -50,7 +50,7 @@ export async function connect({ onChange, onStatus = () => {}, text = k => k }) 
   return local(house, onChange, onStatus, text);
 }
 
-function server(info, onChange, onStatus, text) {
+function server(info, onChange, onStatus, text, onBack) {
   const { house, readOnly } = info;
   house._photos = info.photos;
   let scenarios = info.scenarios,
@@ -77,8 +77,12 @@ function server(info, onChange, onStatus, text) {
       onStatus(text('reconnecting'));
     };
     es.onopen = () => {
-      // back after a drop: what changed meanwhile sent no event to this page, so read it again
-      if (lost) later();
+      // back after a drop: saves that failed meanwhile go first, then what changed meanwhile (it sent no event to
+      // this page) is read again
+      if (lost) {
+        onBack();
+        later();
+      }
       lost = false;
       onStatus(text(readOnly ? 'viewOnly' : 'live'));
     };

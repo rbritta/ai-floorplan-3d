@@ -22,10 +22,11 @@ import {
   esc,
   isInnerPath,
 } from './core.js';
-import { ROOT, fail, readJson } from './house.js';
+import { ROOT, fail, readJson, insideFolder } from './house.js';
 import { readCatalog } from './photos.js';
 
-const pickLevel = (items, level) => {
+/** The level asked for (the lowest when none), or an error listing the levels there are. */
+export const pickLevel = (items, level) => {
   const all = levels(items);
   if (level == null) return all[0];
   if (!all.includes(level)) throw fail(`no level ${level}; levels: ${all.join(', ')}`, 404);
@@ -115,11 +116,17 @@ export function toSvg(house, items, { level = null } = {}) {
   );
 }
 
-/** DXF R12 text: ASCII only, anything else as \U+XXXX (which every reader shows as the letter). */
+/**
+ * DXF R12 text: ASCII only, anything else as \U+XXXX (which every reader shows as the letter). \U+ takes exactly four
+ * digits, so a character beyond them (an emoji) becomes "?".
+ */
 const dxfText = t =>
   String(t)
     .replace(/[\r\n]+/g, ' ')
-    .replace(/[^\x20-\x7e]/gu, c => '\\U+' + c.codePointAt(0).toString(16).toUpperCase().padStart(4, '0'));
+    .replace(/[^\x20-\x7e]/gu, c => {
+      const n = c.codePointAt(0);
+      return n > 0xffff ? '?' : '\\U+' + n.toString(16).toUpperCase().padStart(4, '0');
+    });
 
 /**
  * The plan as a DXF (R12, metres, with $INSUNITS saying so): wall outlines, rooms, doors, windows and names on their
@@ -220,17 +227,23 @@ const NEEDS_HTTP =
 /**
  * A folder with the pages, the house and its scenarios, for any static web host (GitHub Pages, a folder served by
  * `npx serve`). It opens read-only; ?edit=1 lets a visitor change their own copy, kept in their browser.
- * Only files inside the house folder are read, and only files inside `dir` are written: a photo or an aerial photo
- * whose path leaves its folder is left out and reported.
+ * Only files inside the house folder are read (a link that leads out of it counts as outside), and only files inside
+ * `dir` are written: a photo or an aerial photo whose path leaves its folder is left out and reported.
+ * It is meant to be shared: by default only the photos shown on some item go, without the ones tagged "discard", and
+ * notes, photo sources and change notes stay out. `allPhotos` and `notes` put them in.
  */
-export function staticCopy(H, dir, { photos = true } = {}) {
-  const to = path.resolve(dir),
-    home = path.resolve(H.folder);
+export function staticCopy(H, dir, { photos = true, allPhotos = false, notes = false } = {}) {
+  const to = path.resolve(dir);
   if (fs.existsSync(to) && fs.readdirSync(to).length) throw fail(`${to} is not empty`, 409);
   const skipped = [];
-  const fromHouse = rel => {
-    const f = isInnerPath(rel) ? path.resolve(home, rel) : null;
-    return f && f.startsWith(home + path.sep) ? f : null;
+  const fromHouse = rel => insideFolder(H.folder, rel);
+  const clean = o => {
+    if (notes || !o || typeof o !== 'object') return o;
+    if (Array.isArray(o)) return o.map(clean);
+    const out = {};
+    for (const [k, v] of Object.entries(o))
+      if (!['notes', 'note', 'origin', 'source', 'sha1', 'removedBecause'].includes(k)) out[k] = clean(v);
+    return out;
   };
   const write = (rel, data) => {
     const f = path.resolve(to, rel);
@@ -251,11 +264,13 @@ export function staticCopy(H, dir, { photos = true } = {}) {
   for (const f of fs.readdirSync(path.join(ROOT, 'app', 'vendor')))
     copy(path.join(ROOT, 'app', 'vendor', f), 'vendor/' + f);
   copy(path.join(ROOT, 'src', 'core.js'), 'core.js');
-  write('house.json', JSON.stringify(H.house, null, 1) + '\n');
-  const list = H.scenarios().filter(s => !s.error);
+  write('house.json', JSON.stringify(clean(H.house), null, 1) + '\n');
+  const list = H.scenarios().filter(s => !s.error),
+    shown = new Set();
   for (const s of list) {
     const c = readJson(path.join(H.folder, 'scenarios', s.id + '.json'));
-    write(`scenarios/${s.id}.json`, JSON.stringify(c, null, 1) + '\n');
+    for (const it of c.items || []) for (const f of it.photos || []) shown.add(f);
+    write(`scenarios/${s.id}.json`, JSON.stringify(clean(c), null, 1) + '\n');
   }
   write(
     'static.json',
@@ -265,11 +280,16 @@ export function staticCopy(H, dir, { photos = true } = {}) {
       1,
     ) + '\n',
   );
-  let n = 0;
+  let n = 0,
+    left = 0;
   if (photos) {
-    const cat = readCatalog(H.folder);
-    write('photos/photos.json', JSON.stringify(cat, null, 1) + '\n');
-    for (const [id, f] of Object.entries(cat.photos)) {
+    const cat = readCatalog(H.folder),
+      out = {};
+    for (const [id, f] of Object.entries(cat.photos))
+      if (allPhotos || (shown.has(id) && !(f.tags || []).includes('discard'))) out[id] = f;
+      else left++;
+    write('photos/photos.json', JSON.stringify(clean({ format: cat.format, photos: out }), null, 1) + '\n');
+    for (const [id, f] of Object.entries(out)) {
       const name = f.file || id + '.jpg',
         big = fromHouse('photos/' + name),
         small = fromHouse(`photos/thumbs/${id}.jpg`);
@@ -294,5 +314,5 @@ export function staticCopy(H, dir, { photos = true } = {}) {
     'index.html',
     `<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=plan.html"><a href="plan.html">Plan</a><p>${esc(NEEDS_HTTP)}</p>\n`,
   );
-  return { dir: to, scenarios: list.length, photos: n, skipped };
+  return { dir: to, scenarios: list.length, photos: n, photosLeftOut: left, notes: !!notes, skipped };
 }

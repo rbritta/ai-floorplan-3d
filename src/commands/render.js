@@ -3,6 +3,7 @@ import path from 'node:path';
 import os from 'node:os';
 import fs from 'node:fs';
 import { byId, need, fail } from '../house.js';
+import { isRoom, levels } from '../core.js';
 import { readCatalog, photoFile, thumbnail, whereShown } from '../photos.js';
 import { render as renderPage, sheet, defaultOut, CORNERS } from '../render.js';
 import { discarded } from './photos.js';
@@ -11,13 +12,13 @@ import { discarded } from './photos.js';
  * The house to render, as the temporary server knows it: the id it has in the config (which may differ from the id
  * inside house.json), or, with --folder, a config of that folder alone.
  */
-export const configFor = (opts, house) => {
+export const configFor = house => {
   const H = house();
   if (H.configId) return { house: H.configId };
   const id = /^[a-z0-9][a-z0-9-]{0,63}$/.test(String(H.house.id)) ? H.house.id : 'house';
   return { house: id, config: { houses: [{ id, folder: H.folder }] } };
 };
-const render = (ctx, more) => renderPage({ ...configFor(ctx.opts, ctx.house), scenario: ctx.scenarioId(), ...more });
+const render = (ctx, more) => renderPage({ ...configFor(ctx.house), scenario: ctx.scenarioId(), ...more });
 
 export default [
   {
@@ -39,7 +40,12 @@ export default [
       out: 'text',
     },
     run: async ctx => {
-      const o = ctx.opts;
+      const o = ctx.opts,
+        c = ctx.house().scenario(ctx.scenarioId());
+      // before the browser starts: a wrong id or level is a quick error
+      for (const k of ['inside', 'highlight']) if (o[k]) need(c, o[k]);
+      if (o.level != null && !levels(c.items).includes(o.level))
+        throw fail(`no level ${o.level}; levels: ${levels(c.items).join(', ')}`, 404);
       const f = await render(ctx, {
         view: o.view || 'open',
         inside: o.inside,
@@ -57,11 +63,24 @@ export default [
   {
     name: 'sheet',
     group: 'See (JPEG image)',
-    usage: 'sheet [photo...] [--room ID] [--unassigned] [--all] [--columns 5] [--large] [--out file.jpg]',
-    help: 'many photos in one image, with id and room',
-    more: '5 columns, or 3 with --large. --unassigned leaves out the photos tagged "discard".',
+    usage:
+      'sheet [photo...] [--room ID] [--unassigned] [--all] [--columns 5] [--large] [--page 1] [--per-page 20] [--out file.jpg]',
+    help: 'many photos in one image, with id and room (20 to an image: --page for the next ones)',
+    more:
+      '5 columns, or 3 with --large. --unassigned leaves out the photos tagged "discard". More than --per-page photos\n' +
+      '(20; 12 with --large) go on several images: --page 2 makes the second, and the answer says how many there are.\n' +
+      'Bigger sheets come out too small for a model to tell rooms apart.',
     args: [0, Infinity],
-    options: { room: 'text', unassigned: 'bool', all: 'bool', columns: 'number', large: 'bool', out: 'text' },
+    options: {
+      room: 'text',
+      unassigned: 'bool',
+      all: 'bool',
+      columns: 'number',
+      large: 'bool',
+      page: 'number',
+      'per-page': 'number',
+      out: 'text',
+    },
     run: async ({ house, scenarioId, args, opts, out }) => {
       const H = house(),
         cat = readCatalog(H.folder),
@@ -76,6 +95,13 @@ export default [
       if (opts.room) ids = ids.filter(f => (where[f] || []).includes(opts.room));
       if (opts.unassigned) ids = ids.filter(f => !(where[f] || []).length && !discarded(cat.photos[f]));
       if (!ids.length) throw fail('no photo matches', 404);
+      const per = opts['per-page'] ?? (opts.large ? 12 : 20),
+        pages = Math.ceil(ids.length / per),
+        page = opts.page ?? 1;
+      if (!(Number.isInteger(per) && per > 0 && per <= 200)) throw fail('--per-page goes from 1 to 200');
+      if (!(Number.isInteger(page) && page >= 1 && page <= pages)) throw fail(`--page goes from 1 to ${pages}`);
+      const all = ids.length;
+      ids = ids.slice((page - 1) * per, page * per);
       const large = !!opts.large,
         small = f => (fs.existsSync(thumbnail(H.folder, f)) ? thumbnail(H.folder, f) : photoFile(H.folder, cat, f));
       const f = await sheet({
@@ -86,9 +112,20 @@ export default [
         })),
         columns: opts.columns || (large ? 3 : 5),
         width: large ? 480 : 240,
-        out: opts.out || defaultOut(H.folder, `sheet-${opts.room || (opts.unassigned ? 'unassigned' : 'photos')}.jpg`),
+        out:
+          opts.out ||
+          defaultOut(
+            H.folder,
+            `sheet-${opts.room || (opts.unassigned ? 'unassigned' : 'photos')}${pages > 1 ? `-${page}` : ''}.jpg`,
+          ),
       });
-      out(`${ids.length} photo(s) in ${f}`, { file: f, photos: ids });
+      out(
+        `${ids.length} photo(s) in ${f}` +
+          (pages > 1
+            ? ` (page ${page} of ${pages}, ${all} in all: --page ${page < pages ? page + 1 : 1} for the next)`
+            : ''),
+        { file: f, photos: ids, page, pages, total: all },
+      );
     },
   },
   {
@@ -101,9 +138,14 @@ export default [
     run: async ctx => {
       const H = ctx.house(),
         r = need(H.scenario(ctx.scenarioId()), ctx.args[0]);
-      const tmp = path.join(os.tmpdir(), `floorplan3d-inside-${process.pid}-${Date.now()}.jpg`),
-        back = tmp.replace('.jpg', '-back.jpg'),
-        top = tmp.replace('.jpg', '-top.jpg'),
+      if (!isRoom(r))
+        throw fail(
+          `${r.id} is ${r.type === 'object' ? 'an object' : `a ${r.type}`}: compare looks at a room from inside`,
+        );
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'floorplan3d-compare-')),
+        tmp = path.join(dir, 'inside.jpg'),
+        back = path.join(dir, 'back.jpg'),
+        top = path.join(dir, 'top.jpg'),
         cat = readCatalog(H.folder);
       try {
         await render(ctx, { inside: r.id, sceneOnly: true, out: tmp, size: { width: 1300, height: 750 } });
@@ -137,7 +179,7 @@ export default [
         });
         ctx.out(f, { file: f });
       } finally {
-        for (const f of [tmp, back, top]) fs.rmSync(f, { force: true });
+        fs.rmSync(dir, { recursive: true, force: true });
       }
     },
   },

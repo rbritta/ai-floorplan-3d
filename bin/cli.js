@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 // CLI of ai-floorplan-3d: the way in for AIs and scripts. Commands live in src/commands/*.js
-// (one file per subject, each exporting a list of { name, group, usage, help, args, options, run }).
+// (one file per subject, each exporting a list of { name, group, usage, help, args, options, run, writes, globals }:
+// `writes` says the command changes something, so it takes --if-version and --note; `globals` lists the options of
+// every command it uses, when it does not use them all).
 // Every change goes through src/house.js: a lock, an atomic write, the scenario version and a copy in the history.
 //
 // Exit codes: 0 done; 1 error (bad arguments, invalid value); 2 validate found errors; 3 not found; 4 conflict.
@@ -10,7 +12,7 @@ import { pathToFileURL } from 'node:url';
 import { openFromConfig, ROOT, fail } from '../src/house.js';
 import { suggest } from '../src/core.js';
 
-/** Options every command takes. --if-version and --note go with every change of a scenario. */
+/** Options every command takes. --if-version and --note go with every command that changes something. */
 export const GLOBAL = {
   house: 'text',
   scenario: 'text',
@@ -21,6 +23,7 @@ export const GLOBAL = {
   note: 'text',
 };
 const EVERY = 'every command: --house ID, --scenario ID, --folder DIR, --json; changes: --if-version N, --note "..."';
+const PLACE = ['house', 'scenario', 'folder'];
 
 export async function loadCommands() {
   const dir = path.join(ROOT, 'src', 'commands'),
@@ -115,18 +118,26 @@ function help(commands) {
       .sort((p, q) => pos(p[0]) - pos(q[0]))
       .map(([g, l]) => `\n${g}\n` + l.map(line).join('\n'))
       .join('\n') +
-    `\n\nhelp <command> shows one command. Changes save a new version of the scenario and keep the previous one in the history;` +
-    `\n--note "..." says why (history shows it) and --if-version N refuses if the scenario is no longer at version N.` +
+    `\n\nhelp <command> shows one command. Changes save a new version of what they change (the scenario, house.json or the` +
+    `\nphoto catalog) and keep the previous one in the history; --note "..." says why (history shows it; without it,` +
+    `\nthe command itself is noted) and --if-version N refuses if that version is no longer N.` +
     `\nExit codes: 0 done, 1 error, 2 validate found errors, 3 not found, 4 conflict. Recipes: RECIPES.md.`
   );
 }
 function helpFor(c) {
   const opts = Object.entries(c.options).map(([k, v]) => `--${k}${v === 'bool' ? '' : ` <${v}>`}`);
+  const takes = c.globals
+    ? c.globals.length
+      ? `also: ${c.globals.map(k => `--${k}`).join(', ')}`
+      : ''
+    : c.writes
+      ? EVERY
+      : 'every command: --house ID, --scenario ID, --folder DIR, --json';
   return (
     `ai-floorplan-3d ${c.usage}\n  ${c.help}` +
     (c.more ? `\n\n${c.more}` : '') +
     (opts.length ? `\n\noptions: ${opts.join(' ')}` : '') +
-    `\n${EVERY}`
+    (takes ? `\n${takes}` : '')
   );
 }
 
@@ -152,6 +163,15 @@ export async function main(argv = process.argv.slice(2), print = console.log) {
     args = all.slice(1);
   if (opts['if-version'] != null && !(Number.isInteger(opts['if-version']) && opts['if-version'] >= 0))
     throw fail('--if-version is a version number (see scenarios)');
+  // an option the command would not use is an error, not something quietly ignored
+  if (!command.writes && (opts['if-version'] != null || opts.note != null))
+    throw fail(`${name} changes nothing: --if-version and --note go with commands that change something`);
+  if (command.globals)
+    for (const k of Object.keys(GLOBAL))
+      if (opts[k] != null && k !== 'help' && !command.globals.includes(k))
+        throw fail(
+          `${name} does not take --${k}${PLACE.includes(k) ? ': it works on the config, not on one house' : ''}`,
+        );
   if (opts.help) {
     print(helpFor(command));
     return 0;
@@ -165,7 +185,16 @@ export async function main(argv = process.argv.slice(2), print = console.log) {
   let opened = null;
   const house = () => opened || (opened = openFromConfig({ folder: opts.folder, house: opts.house }));
   const scenarioId = () => opts.scenario || house().defaultScenario();
-  const out = (text, obj) => print(json ? JSON.stringify(obj === undefined ? text : obj, null, 1) : text);
+  const out = (text, obj) => print(json ? JSON.stringify(obj === undefined ? text : obj) : text);
+  // without --note, a change is noted by the command that made it
+  const own = Object.entries(opts)
+      .filter(([k]) => !(k in GLOBAL))
+      .map(([k, v]) => (v === true ? `--${k}` : `--${k} ${v}`)),
+    autoNote = [name, ...args, ...own].join(' ').slice(0, 200);
+  const guard = ({ auto = true } = {}) => ({
+    ifVersion: opts['if-version'] ?? null,
+    note: opts.note || (auto ? autoNote : null),
+  });
   const ctx = {
     args,
     opts,
@@ -175,8 +204,8 @@ export async function main(argv = process.argv.slice(2), print = console.log) {
     house,
     scenarioId,
     exitCode: 0,
-    change: (fn, origin = 'cli') =>
-      house().change(scenarioId(), fn, { origin, ifVersion: opts['if-version'] ?? null, note: opts.note || null }),
+    guard,
+    change: (fn, origin = 'cli') => house().change(scenarioId(), fn, { origin, ...guard() }),
     done: (msg, result, extra = {}) =>
       out(
         `${msg}${result && result.changed === false ? ' (nothing changed)' : result && result.version ? ` · version ${result.version}` : ''}`,
@@ -210,7 +239,7 @@ if (isThis(process.argv[1]) || isThis(process.env.pm_exec_path))
       const status = e.status || 1,
         code = status === 404 ? 3 : status === 409 ? 4 : 1;
       if (process.argv.some(a => /^--json(=(true|yes|1))?$/i.test(a)))
-        console.log(JSON.stringify({ ok: false, error: e.message, status: e.status || null }, null, 1));
+        console.log(JSON.stringify({ ok: false, error: e.message, status: e.status || null }));
       else console.error('error: ' + e.message);
       if (!e.status && process.env.FLOORPLAN3D_DEBUG) console.error(e.stack);
       process.exitCode = code;

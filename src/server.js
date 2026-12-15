@@ -7,7 +7,8 @@
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
-import { ROOT, open, readConfig, fail, ID, ITEM_ID, putItem, mergeItem, removeItem } from './house.js';
+import { ROOT, open, readConfig, fail, ID, ITEM_ID, mergeItem, removeItem, insideFolder } from './house.js';
+import { esc } from './core.js';
 import { readCatalog } from './photos.js';
 
 const MIME = {
@@ -149,7 +150,16 @@ export function createServer({ config = readConfig() } = {}) {
     return o;
   };
 
+  // writes still waiting for a lock give up when their client goes away or the server closes: nothing is written
+  // after the page was told it failed
+  const pending = new Set();
   const srv = http.createServer(async (req, res) => {
+    const gone = new AbortController();
+    pending.add(gone);
+    res.on('close', () => {
+      pending.delete(gone);
+      if (!res.writableFinished) gone.abort();
+    });
     try {
       if (!allowed().has(hostName(req.headers.host))) {
         req.resume();
@@ -172,7 +182,7 @@ export function createServer({ config = readConfig() } = {}) {
             .some(v => v.trim() !== '0');
       if (p === '/' && req.method === 'GET') {
         const l = current()
-          .houses.map(c => `<li><a href="h/${c.id}/">${c.id}</a></li>`)
+          .houses.map(c => `<li><a href="h/${esc(c.id)}/">${esc(c.id)}</a></li>`)
           .join('');
         return reply(
           res,
@@ -201,9 +211,10 @@ export function createServer({ config = readConfig() } = {}) {
         if (rest === 'house.json') return reply(res, 200, H.house);
         if (rest === 'photos/photos.json') return reply(res, 200, readCatalog(H.folder));
         if (FROM_HOUSE.test(rest) && !rest.split('/').some(s => s === '..' || s === '.')) {
-          const f = path.resolve(H.folder, rest);
-          if (!f.startsWith(path.resolve(H.folder) + path.sep)) throw fail('not found', 404);
-          return file(res, f, 'max-age=86400');
+          const f = insideFolder(H.folder, rest);
+          if (!f) throw fail('not found', 404);
+          // the aerial photo can be replaced under the same name: always asked again; photos keep their names
+          return file(res, f, rest.startsWith('base/') ? 'no-cache' : 'max-age=86400');
         }
         if (rest === 'api/house')
           return reply(res, 200, {
@@ -250,6 +261,9 @@ export function createServer({ config = readConfig() } = {}) {
             id = q[2];
           if (o.base !== undefined && o.base !== null && (typeof o.base !== 'object' || Array.isArray(o.base)))
             throw fail('base is the item as the page last saw it');
+          // the page always says what it saw: null to create, the item as it read it to change or remove
+          if (o.base === undefined)
+            throw fail(`${id}: say which version you change (base: the item as you read it, or null to create)`, 409);
           let item = null;
           const r = await H.changeAsync(
             q[1],
@@ -263,10 +277,10 @@ export function createServer({ config = readConfig() } = {}) {
                 return;
               }
               if (!o.item || typeof o.item !== 'object' || Array.isArray(o.item)) throw fail('send { item }');
-              // with base, only the fields the page changed are written; without it, the whole item
-              item = 'base' in o ? mergeItem(c, id, { ...o.item, id }, o.base) : putItem(c, { ...o.item, id });
+              // only the fields the page changed are written
+              item = mergeItem(c, id, { ...o.item, id }, o.base);
             },
-            { origin: 'browser', always: req.method === 'DELETE' },
+            { origin: 'browser', always: req.method === 'DELETE', signal: gone.signal },
           );
           return reply(res, 200, { ok: true, version: r.version, item });
         }
@@ -276,6 +290,7 @@ export function createServer({ config = readConfig() } = {}) {
             String(o.from || H.defaultScenario()),
             String(o.id || ''),
             o.name ? String(o.name).slice(0, 80) : '',
+            { signal: gone.signal },
           );
           return reply(res, 201, { ok: true, id: c.id, version: c.version });
         }
@@ -291,12 +306,14 @@ export function createServer({ config = readConfig() } = {}) {
   });
   // closing the server releases what keeps the process alive: the fs.watch handles and the live connections
   srv.on('close', () => {
+    for (const g of pending) g.abort();
     for (const w of watching.values()) if (w) w.close();
     watching.clear();
     for (const l of listeners.values()) for (const r of l) r.end();
   });
   const close = srv.close.bind(srv);
   srv.close = cb => {
+    for (const g of pending) g.abort();
     for (const l of listeners.values()) for (const r of l) r.end();
     srv.closeAllConnections?.();
     return close(cb);
@@ -308,7 +325,11 @@ export function serve({ config = readConfig(), port } = {}) {
   const pt = port ?? config.port ?? 3127;
   const s = createServer({ config });
   return new Promise((ok, ko) => {
-    s.on('error', ko);
+    s.on('error', e =>
+      ko(
+        e.code === 'EADDRINUSE' ? fail(`port ${pt} is in use (another serve?): stop it, or serve --port <another>`) : e,
+      ),
+    );
     s.listen(pt, '127.0.0.1', () => {
       console.log(
         `[ai-floorplan-3d] listening on http://127.0.0.1:${s.address().port} (${config.houses.map(c => c.id).join(', ') || 'no houses'})`,

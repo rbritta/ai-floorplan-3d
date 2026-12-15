@@ -23,6 +23,8 @@ import {
   isObject,
   isRoom,
   isOpening,
+  isArea,
+  box,
   windowLine,
   r3,
   fmt,
@@ -494,8 +496,27 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden') sendWaiting();
 });
 addEventListener('beforeunload', e => {
-  if (Object.values(pend).some(Boolean) || Object.values(busy).some(Boolean)) e.preventDefault();
+  if (Object.values(pend).some(Boolean) || Object.values(busy).some(Boolean) || unsent.size) e.preventDefault();
 });
+/**
+ * Saves that did not reach the server (no network, the server restarting): the page keeps them, does not take the
+ * server's copy over them, and sends them again: after 1, 2, 4... s (30 s at most), and at once when the live
+ * connection comes back.
+ */
+const unsent = new Map();
+function keepUnsent(id) {
+  const u = unsent.get(id) || { tries: 0, t: 0 };
+  clearTimeout(u.t);
+  u.tries++;
+  u.t = setTimeout(() => write(id), Math.min(30000, 1000 * 2 ** (u.tries - 1)));
+  unsent.set(id, u);
+}
+function sendUnsent() {
+  for (const [id, u] of unsent) {
+    clearTimeout(u.t);
+    write(id);
+  }
+}
 /** Items to take from the server even while the page is changing them: the ones that clashed. */
 const forced = new Set();
 async function write(id) {
@@ -521,12 +542,19 @@ async function write(id) {
     }
     if (sent) BASE[id] = cp(saved || sent);
     else delete BASE[id];
+    if (unsent.has(id)) clearTimeout(unsent.get(id).t);
+    unsent.delete(id);
   } catch (err) {
-    if (err.status === 409) conflict = true;
-    else {
+    if (err.status === 409) {
+      conflict = true;
+      unsent.delete(id);
+    } else {
       console.error(err);
       failed = true;
       status(T.saveError + err.message);
+      // refused (an invalid field): sending it again would not help; anything else is tried again
+      if (err.status >= 400 && err.status < 500) unsent.delete(id);
+      else keepUnsent(id);
     }
   }
   const again = busy[id] === 'again';
@@ -543,7 +571,7 @@ async function write(id) {
     return;
   }
   if (again) return write(id);
-  if (!failed && !Object.values(busy).some(Boolean) && !Object.values(pend).some(Boolean))
+  if (!failed && !unsent.size && !Object.values(busy).some(Boolean) && !Object.values(pend).some(Boolean))
     status(D.mode === 'local' ? T.thisDeviceOnly : T.saved);
 }
 
@@ -652,12 +680,44 @@ function remove() {
 }
 
 // ---------- dragging ----------
+/**
+ * Where a dragged item lands: on the grid step, and a room or area at 0° or 90° also onto the edge of another one
+ * on the same level when its own edge comes within a few pixels (rooms side by side share that edge: the wall
+ * stands on it).
+ */
 function snapPos(r, x, y) {
   const rot = (((r.rot || 0) % 180) + 180) % 180;
   if (!isDoor(r) && (rot === 0 || rot === 90)) {
     const bw = rot ? r.h : r.w,
       bh = rot ? r.w : r.h;
-    return [r3(snap(x - bw / 2, step) + bw / 2), r3(snap(y - bh / 2, step) + bh / 2)];
+    let sx = r3(snap(x - bw / 2, step) + bw / 2),
+      sy = r3(snap(y - bh / 2, step) + bh / 2);
+    if (isArea(r) && !isObject(r)) {
+      const reach = Math.min(0.3, 10 / pxm()),
+        best = [null, null];
+      for (const o of plan()) {
+        if (o.id === r.id || !isArea(o) || isObject(o) || ![0, 90].includes((((o.rot || 0) % 180) + 180) % 180))
+          continue;
+        const [ox0, oy0, ox1, oy1] = box(o);
+        // only an item beside this one counts: overlapping along the other axis, or close to it
+        const nearY = y - bh / 2 < oy1 + reach && y + bh / 2 > oy0 - reach,
+          nearX = x - bw / 2 < ox1 + reach && x + bw / 2 > ox0 - reach;
+        for (const [k, at, half, lines, near] of [
+          [0, x, bw / 2, [ox0, ox1], nearY],
+          [1, y, bh / 2, [oy0, oy1], nearX],
+        ]) {
+          if (!near) continue;
+          for (const line of lines)
+            for (const side of [-1, 1]) {
+              const d = line - (at + side * half);
+              if (Math.abs(d) <= reach && (best[k] == null || Math.abs(d) < Math.abs(best[k]))) best[k] = d;
+            }
+        }
+      }
+      if (best[0] != null) sx = r3(x + best[0]);
+      if (best[1] != null) sy = r3(y + best[1]);
+    }
+    return [sx, sy];
   }
   return [r3(snap(x, step)), r3(snap(y, step))];
 }
@@ -1111,6 +1171,7 @@ async function boot() {
   try {
     D = await connect({
       onStatus: status,
+      onBack: sendUnsent,
       text: k => T[k],
       onChange: (items, meta) => {
         const seen = new Set(),
@@ -1118,13 +1179,16 @@ async function boot() {
         for (const d of items) {
           seen.add(d.id);
           // what the page is still changing stays as it is: saving it later finds out whether it clashes
-          if (!forced.has(d.id) && (pend[d.id] || busy[d.id] || (drag && drag.id === d.id) || d.id === editing))
+          if (
+            !forced.has(d.id) &&
+            (pend[d.id] || busy[d.id] || unsent.has(d.id) || (drag && drag.id === d.id) || d.id === editing)
+          )
             continue;
           R[d.id] = d;
           BASE[d.id] = cp(d);
         }
         for (const id of Object.keys(R))
-          if (!seen.has(id) && !pend[id] && !busy[id] && id !== editing) {
+          if (!seen.has(id) && !pend[id] && !busy[id] && !unsent.has(id) && id !== editing) {
             delete R[id];
             delete BASE[id];
           }

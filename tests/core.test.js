@@ -305,3 +305,66 @@ test('summary data: version, usable area per room, doors between rooms', () => {
   assert.equal(d.areas.roomsAndGarage, 88.8);
   assert.match(summary(house, items, { name: 'As it is', version: 7 }), /scenario As it is v7/);
 });
+
+test('a side shared with another room has its wall on the edge: the inside measure loses half a wall', () => {
+  const b = build(house, items, 0);
+  assert.deepEqual(b.sides.living, { 'x-': 'outer', 'y-': 'outer', 'x+': 'open', 'y+': 'shared' });
+  // 15 cm walls: the side towards the bedroom loses 7.5 cm
+  assert.deepEqual(b.inside.living, [4.8, 4.925]);
+  // a straight wall along the shared side, even where the room beyond it stops
+  const lot = { lot: { width: 20, depth: 20 }, defaults: { wallThickness: 0.15 } },
+    plan = [room('a', 1, 1, 5, 9), room('b', 5, 1, 9, 5)];
+  const c = build(lot, plan, 0);
+  assert.equal(c.sides.a['x+'], 'shared');
+  for (const y of [2, 4, 6, 8]) assert.ok(wallsAt(c, 4.95, y).length, `wall at y=${y}`);
+});
+
+test('lookups ignore names like constructor; sizes in centimetres are caught', () => {
+  assert.match(checkItem({ id: 'x', type: 'constructor' })[0].msg, /unknown type "constructor"/);
+  assert.deepEqual(
+    checkItem(room('x', 0, 0, 3, 3, { ceilingHeight: 260 })).map(p => p.msg),
+    ['ceilingHeight is in metres, from 1.5 to 20 (got 260): 2.6?'],
+  );
+  assert.equal(parseValue('w', '1,5'), 1.5);
+  assert.equal(parseValue('w', '.5'), 0.5);
+  assert.match(checkHouse({ ...house, fences: [{ from: [0, 0] }] })[0].msg, /fences.0 needs to/);
+  assert.match(checkHouse({ ...house, fences: [{ from: [0, 0], to: [1, 1], type: 'moat' }] })[0].msg, /moat/);
+  assert.match(checkHouse({ ...house, labels: [{ x: 1, y: 1 }] })[0].msg, /labels.0 needs text/);
+});
+
+test('validate: codes, a wall running into a door, storeys', () => {
+  const lot = { lot: { width: 20, depth: 20 }, defaults: { wallThickness: 0.15 } },
+    way = [
+      { id: 'e', type: 'door', x: 3, y: 1, w: 0.9, rot: 0 },
+      { id: 'f', type: 'door', x: 7, y: 1, w: 0.9, rot: 0 },
+    ];
+  const across = validate(lot, [
+    room('a', 1, 1, 5, 5),
+    room('b', 5, 1, 9, 5),
+    { id: 'd', type: 'door', x: 5, y: 5, w: 1.2, rot: 0 },
+    ...way,
+  ]);
+  assert.deepEqual(
+    across.map(p => [p.level, p.id, p.code, p.at]),
+    [['warning', 'd', 'door-across-wall', 5]],
+  );
+  const far = validate(lot, [room('a', 1, 1, 5, 5), way[0], { id: 'x', type: 'door', x: 15, y: 15, w: 0.9 }]);
+  assert.deepEqual(
+    far.map(p => [p.level, p.id, p.code]),
+    [['error', 'x', 'door-not-on-wall']],
+  );
+  const codes = plan => validate(lot, plan).map(p => `${p.id} ${p.code}`);
+  assert.ok(codes([room('a', 1, 1, 5, 5), way[0], room('u', 1, 1, 5, 5, { level: 1 })]).includes('u level-cut'));
+  assert.ok(codes([room('a', 1, 1, 5, 5), way[0], room('u', 5, 1, 9, 5, { level: 0.5 })]).includes('u level-step'));
+  assert.ok(codes([room('a', 1, 1, 5, 5), way[0], room('u', 10, 10, 14, 14, { level: 3 })]).includes('u floating'));
+});
+
+test('a door on another level stays when a room side moves', () => {
+  const before = room('a', 1, 1, 5, 5),
+    after = room('a', 1, 1, 5, 6),
+    doors = [
+      { id: 'd0', type: 'door', x: 3, y: 5, w: 0.9 },
+      { id: 'd1', type: 'door', x: 3, y: 5, w: 0.9, level: 3 },
+    ];
+  assert.deepEqual(carryOpenings(before, after, doors, 0.15), { d0: { y: 6 } });
+});

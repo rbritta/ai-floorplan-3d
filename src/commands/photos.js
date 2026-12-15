@@ -57,6 +57,7 @@ export default [
   {
     name: 'link',
     group: 'Photos',
+    writes: true,
     usage: 'link <item> <photo> [photo...]',
     help: 'says the photos show the item (room, door, window...)',
     args: [2, Infinity],
@@ -76,6 +77,7 @@ export default [
   {
     name: 'unlink',
     group: 'Photos',
+    writes: true,
     usage: 'unlink <item> <photo> [photo...]',
     help: 'removes the photos from the item',
     args: [2, Infinity],
@@ -95,6 +97,7 @@ export default [
   {
     name: 'move-photo',
     group: 'Photos',
+    writes: true,
     usage: 'move-photo <photo> <from> <to>',
     help: 'the photo was on one item and belongs to another',
     args: [3, 3],
@@ -117,63 +120,77 @@ export default [
   {
     name: 'describe',
     group: 'Photos',
+    writes: true,
     usage: 'describe <photo> "text" [--tags a,b] [--clear]',
     help: 'stores what the photo shows (the next AI reads the text instead of opening the image)',
     args: [1, Infinity],
     options: { tags: 'text', clear: 'bool' },
-    run: ({ house, args, opts, done }) => {
+    run: ({ house, args, opts, done, guard }) => {
       const text = args.slice(1).join(' ').trim();
       if (!text && !opts.clear && opts.tags == null)
         throw fail('describe <photo> "text": the text is missing (--clear empties the description)');
       if (text && opts.clear) throw fail('a text or --clear, not both');
-      const r = changeCatalog(house().folder, cat => {
-        const f = cat.photos[args[0]];
-        if (!f) throw fail(`no photo ${args[0]} in the catalog (see photos)`, 404);
-        if (text || opts.clear) f.description = text;
-        if (opts.tags != null)
-          f.tags = String(opts.tags)
-            .split(',')
-            .map(s => s.trim())
-            .filter(Boolean);
-      });
+      const r = changeCatalog(
+        house().folder,
+        cat => {
+          const f = cat.photos[args[0]];
+          if (!f) throw fail(`no photo ${args[0]} in the catalog (see photos)`, 404);
+          if (text || opts.clear) f.description = text;
+          if (opts.tags != null)
+            f.tags = String(opts.tags)
+              .split(',')
+              .map(s => s.trim())
+              .filter(Boolean);
+        },
+        guard(),
+      );
       done(`${args[0]} ${opts.clear ? 'cleared' : 'described'}`, r);
     },
   },
   {
     name: 'import',
     group: 'Photos',
+    writes: true,
     usage: 'import <file|folder>... [--prefix f] [--source "..."]',
     help: 'brings images into the house (JPEG, thumbnail, catalog); prints file → id',
     more: 'An image already in the catalog (same bytes) is left out, and so is one ffmpeg cannot read; the rest go in.',
     args: [1, Infinity],
     options: { prefix: 'text', source: 'text' },
-    run: async ({ house, args, opts, out }) => {
+    run: async ({ house, args, opts, out, guard }) => {
       const r = await importPhotos(
         house().folder,
         args.map(x => path.resolve(x)),
-        { prefix: opts.prefix || 'f', source: opts.source || '' },
+        { prefix: opts.prefix || 'f', source: opts.source || '', guard: guard() },
       );
-      out(report(r), r);
+      out(report(r) + (r.version ? `\ncatalog version ${r.version}` : ''), r);
     },
   },
   {
     name: 'frames',
     group: 'Photos',
+    writes: true,
     usage: 'frames <video> [--scenes 0.3 | --every 2] [--prefix v] [--max 80]',
     help: 'pulls photos from a video (the first frame and each scene change, or every N seconds)',
     args: [1, 1],
     options: { scenes: 'number', every: 'number', prefix: 'text', max: 'number' },
-    run: async ({ house, args, opts, out }) => {
+    run: async ({ house, args, opts, out, guard }) => {
       if (opts.scenes != null && opts.every != null) throw fail('--scenes or --every, not both');
+      if (opts.max != null && !(Number.isInteger(opts.max) && opts.max > 0))
+        throw fail('--max is a whole number above 0');
       const list = await frames(house().folder, path.resolve(args[0]), {
         scenes: opts.scenes ?? null,
         every: opts.every ?? 2,
         prefix: opts.prefix || 'v',
         max: opts.max ?? 80,
+        guard: guard(),
       });
+      const st = list.stopped;
       out(
         `${list.imported.length} frame(s): ${list.imported.map(x => x.id).join(', ') || 'none'}` +
-          (list.skipped.length ? ` (${list.skipped.length} left out: the same image as one already in)` : ''),
+          (list.skipped.length ? ` (${list.skipped.length} left out: the same image as one already in)` : '') +
+          (st
+            ? `\nstopped at --max ${st.max}, at ${st.at} of ${st.of}: the rest of the video is not in (--max higher, or --every longer)`
+            : ''),
         list,
       );
     },

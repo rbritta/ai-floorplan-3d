@@ -8,7 +8,7 @@ There is no AI model inside: the CLI is for the agent you already use (Claude Co
 
 ![The example house in 3D with the roof off: living room, kitchen, bedroom, bathroom, hall, garage and yard, with the legend of floor materials on the side](docs/example-3d.jpg)
 
-[Run it](#run-it) · [What an agent does with it](#what-an-agent-does-with-it) · [When to use it](#when-to-use-it) · [Behind a proxy](#behind-a-proxy) · [For AI agents](AGENTS.md) · [Recipes](RECIPES.md) · [Features](FEATURES.md) · [Format](FORMAT.md) · [Design](DESIGN.md)
+[Quick start](#quick-start) · [What an agent does with it](#what-an-agent-does-with-it) · [When to use it](#when-to-use-it) · [Behind a proxy](#behind-a-proxy) · [For AI agents](AGENTS.md) · [Recipes](RECIPES.md) · [Features](FEATURES.md) · [Format](FORMAT.md) · [Design](DESIGN.md)
 
 ## What is in it
 
@@ -21,7 +21,7 @@ There is no AI model inside: the CLI is for the agent you already use (Claude Co
 
 Node 22 or newer, no runtime dependencies. Three.js r147 is bundled in `app/vendor`. The pages are in English and Brazilian Portuguese.
 
-## Run it
+## Quick start
 
 ```
 git clone https://github.com/rbritta/ai-floorplan-3d && cd ai-floorplan-3d
@@ -31,26 +31,34 @@ node bin/cli.js serve                                        # http://127.0.0.1:
 npm test
 ```
 
-`new-house` writes `config.local.json` (it says where the houses are) and puts the copy in `houses/`, which git ignores, so the example in the repository stays as it is. Without `--example` it makes an empty lot (`--width 12 --depth 30`). The newest house is the one used without `--house`.
+`new-house` writes `config.local.json` (it says where the houses are) and puts the copy in `houses/`, which git ignores, so the example in the repository stays as it is. Without `--example` it makes an empty lot, 10 × 25 m unless you say (`--width 12 --depth 30`). The new house becomes the one used without `--house` (`--keep-default` leaves that as it was; `houses --default <id>` changes it).
 
 `summary` gives the plan as text, short enough to paste into a prompt (`summary --json` gives the same as data):
 
 ```
 Example house · scenario As it is v1 · lot 10 × 20 m · walls 15 cm
-areas: rooms 80.4 m², usable 78.73, built 87.01, rooms + garage 88.8 (reference: built 80.0)
+areas: rooms 80.4 m², usable 78.56, built 86.84, rooms + garage 88.8 (reference: built 80.0)
 rooms:
-  living "Living room" living: x 0.2–5, y 3–8 (4.8 × 5.0 m), 24.0 m² (usable 23.64) open to kitchen floor wood ceiling 2.8
-  bathroom "Bathroom" bathroom: x 5–7.5, y 8.1–10.5 (2.5 × 2.4 m), 6.0 m² (usable 5.64) floor bathroom ceiling 2.6
-  ... 3 more
+  living "Living room" living: x 0.2–5, y 3–8 (4.8 × 5.0 m), 24.0 m² (usable 23.64, inside 4.8 × 4.93) open to kitchen floor wood ceiling 2.8
+  kitchen "Kitchen" living: x 5–9.8, y 3–8 (4.8 × 5.0 m), 24.0 m² (usable 24.0, inside 4.8 × 5.0) floor tile ceiling 2.8
+  bedroom "Bedroom" private: x 0.2–5, y 8–12 (4.8 × 4.0 m), 19.2 m² (usable 18.55, inside 4.72 × 3.93) floor wood ceiling 2.8
+  bathroom "Bathroom" bathroom: x 5–7.5, y 8.1–10.5 (2.5 × 2.4 m), 6.0 m² (usable 5.64, inside 2.42 × 2.33) floor bathroom ceiling 2.6
+  hall "Hall" circulation: x 5–9.8, y 10.5–12 (4.8 × 1.5 m), 7.2 m² (usable 6.73, inside 4.72 × 1.43) floor wood ceiling 2.8
+outdoor:
+  garage "Garage" garage: x 7–10, y 0–2.8 (3.0 × 2.8 m), 8.4 m² floor concrete
+  yard "Yard" outdoor: x 0.2–9.8, y 12.15–19.8 (9.6 × 7.65 m), 73.44 m² floor grass
+objects:
+  table "Table" object: x 6.5–8, y 6.4–7.4 (1.5 × 1.0 m), 1.5 m² height 0.75
 doors:
   d-bedroom "Living ↔ bedroom" swing 0.8 m on line y=8 from 1.6 to 2.4 between living and bedroom
+  d-bathroom "Hall ↔ bathroom" swing 0.7 m on line y=10.5 from 5.85 to 6.55 between bathroom and hall
+  d-back "Back door" swing 0.9 m on line y=12 from 8.15 to 9.05 between hall and outside
   d-entry "Entry" pivot 1.0 m on line y=3 from 2 to 3 between outside and living
-  ... 2 more
 windows:
   w-living "Living room window" in living wall y- 1.5 m center x=1.2 sill 0.9 top 2.2
 ```
 
-*rooms* is the room rectangles; *usable*, their floor without the walls; *built*, floor and walls; *rooms + garage* adds the garages. `validate` finds what a person would see on site: walls drawn twice a few centimetres apart, a door off its wall or wider than it, a room with no way in from outside, an outer wall past the lot line. The example house has a mistake on purpose:
+*rooms* is the room rectangles; *usable*, their floor without the walls; *built*, floor and walls; *rooms + garage* adds the garages. *inside* is what a tape measures from wall face to wall face: where two rooms meet, the wall stands on the line between them, half in each, so a rectangle is its inside plus half a wall on each side it shares with another room (`edge <room> <side> <metres> --inside` takes a tape measure as it is). `validate` finds what a person would see on site: walls drawn twice a few centimetres apart, a door off its wall or wider than it, a room with no way in from outside, an outer wall past the lot line. The example house has a mistake on purpose:
 
 ```
 $ node bin/cli.js validate
@@ -69,7 +77,7 @@ Every change is saved as a new version; `history` lists them with the note of ea
 
 ### Optional tools
 
-`render`, `sheet` and `compare` take pictures with the installed Chrome through `playwright-core`. `import` and `frames` use `ffmpeg`. Each is found through its variable, then `config.local.json`, then the usual lookup (`node_modules`, `PATH`):
+`render`, `sheet`, `compare` and `export --gltf` use the installed Chrome through `playwright-core` (`npm i --no-save playwright-core` in this folder). `import` and `frames` use `ffmpeg`. Each is found through its variable, then `config.local.json`, then the usual lookup (`node_modules`, `PATH`):
 
 | variable | in the config | what it says |
 |---|---|---|
@@ -82,7 +90,7 @@ Every change is saved as a new version; `history` lists them with the note of ea
 
 The loop that built the first real house with this tool:
 
-1. `new-house` from the template with the lot size; put the aerial photo in `base/` and point `baseImage` at it.
+1. `new-house` from the template with the lot size; `base <image>` puts the aerial photo under the plan (`--points` places it from two spots you know on the lot).
 2. `import` the listing photos and `frames` from a walk-through video, then `sheet --unassigned` to look at many photos in one image.
 3. `describe` each photo once and `link` it to its room. The next agent reads the descriptions instead of opening the images again.
 4. `add` and `edge` the rooms, `validate`, `align`.
@@ -104,7 +112,7 @@ The server listens on `127.0.0.1` and has no sign-in. Everything of a house live
 
 ## Your houses stay yours
 
-House data (photos, plans, aerial photos) lives in each house's own folder, outside the repository, listed in `config.local.json`, which git ignores. The repository holds only code and an invented example house. If you contribute, `npm run check:public` (and CI) fails on Portuguese text, drive paths, email addresses and the words in your own private list, such as the names of your houses; it cannot catch everything, so look at what you commit. See [CONTRIBUTING.md](CONTRIBUTING.md).
+House data (photos, plans, aerial photos) lives in each house's own folder, outside the repository, listed in `config.local.json`, which git ignores. The repository holds only code and an invented example house. `export --static` leaves out notes and photo sources, and photos not shown on any item, unless you ask for them. Contributing: [CONTRIBUTING.md](CONTRIBUTING.md) has the guard that keeps private data out of commits.
 
 ## License
 

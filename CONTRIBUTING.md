@@ -22,3 +22,7 @@ npm run check:public     # the publication guard
 - Tests never touch a real house: use the temporary copy the test files already make.
 - Everything committed is in English, except the `pt-BR` strings in `app/strings.js`, and holds no personal data: no real addresses, names, photos or drive paths. `npm run check:public` checks it, and so does CI. Put the names of your own houses in `.local/private-words.txt` (ignored by git) and the guard will fail if one slips in.
 - No runtime dependencies. Three.js is vendored in `app/vendor/` with its license.
+
+## The publication guard
+
+`npm run check:public` (and CI) fails on Portuguese text, drive paths, email addresses and the words in your own private list (`.local/private-words.txt`, ignored by git), such as the names of your houses. It cannot catch everything: look at what you commit. A house folder lives outside the repository; `houses/` and `config.local.json` are ignored for that reason.

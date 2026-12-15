@@ -9,7 +9,7 @@ import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
 import { readConfig, open, fail, pickHouse } from './house.js';
 import { createServer } from './server.js';
-import { esc } from './core.js';
+import { esc, levels } from './core.js';
 
 /** Chrome through playwright-core. */
 export async function browser() {
@@ -119,6 +119,8 @@ export async function render({
       ['highlight', highlight],
     ])
       if (v && !ids.has(v)) throw fail(`--${k} ${v}: no such item in ${sid}`, 404);
+    if (level != null && !levels(c.items).includes(level))
+      throw fail(`no level ${level}; levels: ${levels(c.items).join(', ')}`, 404);
     const q = new URLSearchParams({
       scenario: sid,
       ...(page === '3d' ? { view } : {}),
@@ -135,6 +137,8 @@ export async function render({
     const name = `${H.house.id}-${sid}-${page === 'plan' ? 'plan' : inside ? `inside-${inside}${from && from !== 'x-y-' ? '-from-' + from : ''}` : view}${level != null ? '-level' + level : ''}${phone ? '-phone' : ''}.jpg`;
     const f = path.resolve(out || defaultOut(H.folder, name));
     fs.mkdirSync(path.dirname(f), { recursive: true });
+    // an image for a model to look at: no on-screen help in it
+    if (sceneOnly) await p.addStyleTag({ content: '#hint{display:none!important}' });
     const target = sceneOnly ? p.locator(page === 'plan' ? '#wrap' : '#stage') : p;
     await target.screenshot({ path: f, ...(/\.jpe?g$/i.test(f) ? { type: 'jpeg', quality: 85 } : {}) });
     return f;
@@ -172,7 +176,8 @@ export async function sheet({ items, out, columns = 4, width = 360, title = '' }
   .r{position:absolute;left:0;top:0;background:#000c;color:#fff;padding:2px 7px;border-bottom-right-radius:6px;max-width:100%}
   .n{position:absolute;left:0;bottom:0;right:0;background:#000a;color:#fff;font-weight:500;font-size:12px;padding:2px 6px}
   </style>${title ? `<h1>${esc(title)}</h1>` : ''}<div class="g">${items.map(i => `<div class="c"><img src="${pathToFileURL(i.file).href}"><span class="r">${esc(i.label)}</span>${i.note ? `<span class="n">${esc(i.note)}</span>` : ''}</div>`).join('')}</div>`;
-  const tmp = path.join(os.tmpdir(), `floorplan3d-sheet-${process.pid}-${Date.now()}.html`);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'floorplan3d-sheet-')),
+    tmp = path.join(dir, 'sheet.html');
   fs.writeFileSync(tmp, html);
   let b = null;
   try {
@@ -186,6 +191,6 @@ export async function sheet({ items, out, columns = 4, width = 360, title = '' }
     return f;
   } finally {
     if (b) await b.close();
-    fs.rmSync(tmp, { force: true });
+    fs.rmSync(dir, { recursive: true, force: true });
   }
 }

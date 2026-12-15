@@ -5,8 +5,11 @@
 
 export const FORMAT = 1;
 
+/** A lookup table without Object.prototype, so a key such as "constructor" or "__proto__" finds nothing. */
+const table = o => Object.assign(Object.create(null), o);
+
 // Item types. A room is anything with walls; the rest is drawn in other ways.
-export const TYPES = {
+export const TYPES = table({
   living: { color: '#58a6ff', room: true },
   private: { color: '#bc8cff', room: true },
   bathroom: { color: '#39c5cf', room: true },
@@ -17,7 +20,7 @@ export const TYPES = {
   object: { color: '#e3b341', object: true },
   door: { color: '#f2cc60', opening: true },
   window: { color: '#79c0ff', opening: true },
-};
+});
 export const AREA_TYPES = Object.keys(TYPES).filter(t => !TYPES[t].opening);
 export const DOOR_KINDS = ['swing', 'slide', 'pivot', 'none'];
 export const WALLS = ['x-', 'x+', 'y-', 'y+'];
@@ -50,7 +53,7 @@ export const esc = s =>
 
 /** { id: item } of a list of items. */
 export const index = items => {
-  const byId = {};
+  const byId = Object.create(null);
   for (const item of items) if (item && item.id != null) byId[item.id] = item;
   return byId;
 };
@@ -106,6 +109,10 @@ export const LOCALES = ['en', 'pt-BR'];
 /** Keys of house.json, and the keys inside the ones this version checks one by one. */
 export const HOUSE_KEYS = [
   'format',
+  'version',
+  'updated',
+  'origin',
+  'note',
   'id',
   'name',
   'locale',
@@ -120,14 +127,46 @@ export const HOUSE_KEYS = [
   'labels',
   'north',
 ];
-export const HOUSE_FIELDS = {
+/** Keys the tool writes on every change of house.json: not set by hand. */
+export const HOUSE_STAMP = ['format', 'version', 'updated', 'origin', 'note'];
+export const HOUSE_FIELDS = table({
   lot: ['width', 'depth', 'notes'],
   defaults: ['ceilingHeight', 'wetCeilingHeight', 'wallThickness', 'parapet', 'wall', 'ceiling', 'beam', 'floors'],
   baseImage: ['file', 'x', 'y', 'width', 'height', 'opacity', 'angle', 'notes'],
   north: ['x', 'y', 'angle'],
-};
+});
+// the entries of the lists in house.json: { key: kind }, with required keys marked by "!"
+const FENCE_TYPES = ['wall', 'railing', 'gate', 'feature'];
+const ENTRIES = table({
+  fences: {
+    name: 'text',
+    'from!': 'point',
+    'to!': 'point',
+    type: FENCE_TYPES,
+    height: 'size',
+    wallHeight: 'size',
+    thickness: 'size',
+    material: 'text',
+    color: 'color',
+    gateColor: 'color',
+    notes: 'text',
+  },
+  surroundings: {
+    name: 'text',
+    'x0!': 'number',
+    'x1!': 'number',
+    'y0!': 'number',
+    'y1!': 'number',
+    level: 'number',
+    color: 'color',
+    material: 'text',
+  },
+  labels: { 'text!': 'text', 'x!': 'number', 'y!': 'number', angle: 'number', style: ['street'] },
+  outlines: { name: 'text', points: 'points', rect: 'rect', thin: 'bool' },
+});
+const MATERIAL = { color: 'color', name: 'text', source: 'text', glossy: 'bool', pattern: ['relief'] };
 // [lowest, highest]; a lowest of 0 here means "above 0", except where 0 itself makes sense
-const RANGES = {
+const RANGES = table({
   'lot.width': [0, 1000],
   'lot.depth': [0, 1000],
   'defaults.wallThickness': [0.05, 0.6],
@@ -137,7 +176,7 @@ const RANGES = {
   'baseImage.width': [0, 5000],
   'baseImage.height': [0, 5000],
   'baseImage.opacity': [0, 1, true],
-};
+});
 const isNum = v => typeof v === 'number' && Number.isFinite(v);
 /** A path inside a folder: relative, with no ".." and no drive. */
 export const isInnerPath = f =>
@@ -146,9 +185,53 @@ export const isInnerPath = f =>
   !/^([A-Za-z]:|[\\/])/.test(f) &&
   !f.split(/[\\/]/).some(s => s === '..' || s === '.' || s === '');
 
+/** Problems of one entry of a list in house.json (a fence, a surrounding, a label, an outline): [[path, msg]]. */
+function checkEntry(at, o, spec) {
+  if (!isPlain(o)) return [[at, `${at} is an object`]];
+  const out = [],
+    keys = Object.keys(spec).map(k => k.replace('!', ''));
+  for (const k of Object.keys(o))
+    if (!keys.includes(k)) out.push([`${at}.${k}`, `${at} has no "${k}"${hint(k, keys)}; it has ${keys.join(', ')}`]);
+  for (const [k0, kind] of Object.entries(spec)) {
+    const k = k0.replace('!', ''),
+      v = o[k],
+      p = `${at}.${k}`;
+    if (v === undefined) {
+      if (k0.endsWith('!')) out.push([p, `${at} needs ${k}`]);
+      continue;
+    }
+    const bad = Array.isArray(kind)
+      ? !kind.includes(v) && `one of ${kind.join(', ')}`
+      : kind === 'text'
+        ? typeof v !== 'string' && 'text'
+        : kind === 'bool'
+          ? typeof v !== 'boolean' && 'true or false'
+          : kind === 'number'
+            ? !isNum(v) && 'a number'
+            : kind === 'size'
+              ? !(isNum(v) && v > 0 && v <= 50) && 'metres, above 0 and at most 50'
+              : kind === 'color'
+                ? !(typeof v === 'string' && COLOR.test(v)) && 'a colour like #8a5a35'
+                : kind === 'point'
+                  ? !(Array.isArray(v) && v.length === 2 && v.every(isNum)) && '[x, y] in metres'
+                  : kind === 'rect'
+                    ? !(Array.isArray(v) && v.length === 4 && v.every(isNum)) && '[x0, y0, x1, y1] in metres'
+                    : kind === 'points'
+                      ? !(
+                          Array.isArray(v) &&
+                          v.length >= 3 &&
+                          v.every(q => Array.isArray(q) && q.length === 2 && q.every(isNum))
+                        ) && 'a list of at least 3 [x, y]'
+                      : false;
+    if (bad) out.push([p, `${p} must be ${bad} (got ${JSON.stringify(v)})`]);
+  }
+  return out;
+}
+
 /**
  * Problems of the house settings (house.json, or it with a scenario's own settings on top), as [{ level, path, msg }]:
- * the lot, the defaults and their ranges, the aerial photo, and keys this version does not know.
+ * the lot, the defaults and their ranges, the aerial photo, the materials, fences, surroundings, labels and reference
+ * outlines, and keys this version does not know.
  */
 export function checkHouse(h) {
   const out = [];
@@ -204,12 +287,50 @@ export function checkHouse(h) {
       if (img[k] === undefined) add('error', `baseImage.${k}`, `baseImage needs ${k}`);
   }
   if (h.locale != null && !LOCALES.includes(h.locale)) add('error', 'locale', `locale: ${LOCALES.join(' or ')}`);
+  for (const k of ['name', 'id', 'defaultScenario'])
+    if (h[k] != null && typeof h[k] !== 'string') add('error', k, `${k} is text (got ${JSON.stringify(h[k])})`);
+  for (const k of ['fences', 'surroundings', 'labels']) {
+    if (h[k] == null) continue;
+    if (!Array.isArray(h[k])) {
+      add('error', k, `${k} is a list`);
+      continue;
+    }
+    h[k].forEach((o, i) => checkEntry(`${k}.${i}`, o, ENTRIES[k]).forEach(([at, msg]) => add('error', at, msg)));
+  }
+  if (h.materials != null) {
+    if (!isPlain(h.materials)) add('error', 'materials', 'materials is { key: { color, name, ... } }');
+    else
+      for (const [key, m] of Object.entries(h.materials))
+        checkEntry(`materials.${key}`, m, MATERIAL).forEach(([at, msg]) => add('error', at, msg));
+  }
+  const ref = h.references;
+  if (ref != null) {
+    if (!isPlain(ref)) add('error', 'references', 'references is { areas, outlines }');
+    else {
+      for (const k of Object.keys(ref))
+        if (!['areas', 'outlines'].includes(k))
+          add('error', `references.${k}`, `references has no "${k}"; it has areas, outlines`);
+      if (ref.areas != null)
+        checkEntry('references.areas', ref.areas, { source: 'text', usable: 'number', built: 'number' }).forEach(
+          ([at, msg]) => add('error', at, msg),
+        );
+      if (ref.outlines != null) {
+        if (!Array.isArray(ref.outlines)) add('error', 'references.outlines', 'references.outlines is a list');
+        else
+          ref.outlines.forEach((o, i) => {
+            const at = `references.outlines.${i}`;
+            checkEntry(at, o, ENTRIES.outlines).forEach(([p, msg]) => add('error', p, msg));
+            if (isPlain(o) && !o.points && !o.rect) add('error', at, `${at} needs points or rect`);
+          });
+      }
+    }
+  }
   return out;
 }
 
 // ---------- item fields ----------
 
-const KIND = {
+const KIND = table({
   id: 'id',
   name: 'text',
   type: 'type',
@@ -240,26 +361,26 @@ const KIND = {
   top: 'number',
   full: 'bool',
   open: 'bool',
-};
+});
 const COMMON = ['id', 'name', 'type', 'onPlan', 'photos', 'notes', 'order'];
 const PLACED = ['level', 'x', 'y', 'w', 'h', 'rot', 'floor', 'label'];
 /** Fields each kind of item may have. */
-export const FIELDS = {
+export const FIELDS = table({
   room: [...COMMON, ...PLACED, 'ceilingHeight', 'ceilingFinish', 'openTo'],
   outdoor: [...COMMON, ...PLACED],
   object: [...COMMON, ...PLACED, 'height', 'color'],
   door: [...COMMON, 'level', 'x', 'y', 'w', 'rot', 'opens', 'side', 'flip', 'height', 'color'],
   window: [...COMMON, 'room', 'wall', 'w', 'center', 'sill', 'top', 'full', 'open'],
-};
-const REQUIRED = {
+});
+const REQUIRED = table({
   room: ['x', 'y', 'w', 'h'],
   outdoor: ['x', 'y', 'w', 'h'],
   object: ['x', 'y', 'w', 'h'],
   door: ['x', 'y', 'w'],
   window: ['room'],
-};
+});
 // fields older versions wrote and that mean nothing now: stored items lose them
-const OBSOLETE = { door: ['h'] };
+const OBSOLETE = table({ door: ['h'] });
 
 /** room, outdoor, object, door, window (or null for an unknown type). */
 export const groupOf = type => {
@@ -270,7 +391,34 @@ export const fieldsOf = type => FIELDS[groupOf(type)] || [];
 /** Largest width or length of an item, in metres: a bigger number is almost always millimetres or centimetres. */
 export const MAX_SIZE = 500;
 // words people use for a field that has another name here
-const ALIASES = { width: 'w', length: 'h', depth: 'h', height: 'ceilingHeight', colour: 'color', rotation: 'rot' };
+const ALIASES = table({
+  width: 'w',
+  length: 'h',
+  depth: 'h',
+  height: 'ceilingHeight',
+  colour: 'color',
+  rotation: 'rot',
+});
+/**
+ * [lowest, highest] of a field, per kind of item ("*" for all). Values a little out of range are usually centimetres
+ * typed as metres: the message says so.
+ */
+const ITEM_RANGES = table({
+  ceilingHeight: { '*': [1.5, 20] },
+  level: { '*': [-10, 100] },
+  height: { door: [0.5, 10], object: [0.01, 50] },
+  sill: { '*': [0, 20] },
+  top: { '*': [-20, 20] },
+  w: { door: [0.1, 10], window: [0.1, 30] },
+  x: { '*': [-2000, 2000] },
+  y: { '*': [-2000, 2000] },
+});
+/** Text that is a number: 2, -1.5, 2,5 (comma), .5, 2e-1. Not hex, not "Infinity". */
+const NUMBER_TEXT = /^[-+]?(\d+([.,]\d*)?|[.,]\d+)(e[-+]?\d+)?$/i;
+export const toNumber = text => {
+  const t = String(text ?? '').trim();
+  return NUMBER_TEXT.test(t) ? Number(t.replace(',', '.')) : NaN;
+};
 
 /** Closest word within a small edit distance, for "did you mean". */
 export function suggest(word, options) {
@@ -310,8 +458,8 @@ export function parseValue(field, text) {
     kind === 'size' ||
     (Array.isArray(kind) && typeof kind[0] === 'number')
   ) {
-    const v = Number(t.replace(',', '.'));
-    return Number.isFinite(v) && t !== '' ? v : t;
+    const v = toNumber(t);
+    return Number.isFinite(v) ? v : t;
   }
   if (kind === 'bool') {
     if (/^(true|yes|1)$/i.test(t)) return true;
@@ -400,6 +548,16 @@ export function checkItem(item) {
     }
     const p = checkValue(k, v);
     if (p) out.push({ field: k, msg: p });
+    else if (typeof v === 'number' && ITEM_RANGES[k]) {
+      const r = ITEM_RANGES[k][group] || ITEM_RANGES[k][item.type] || ITEM_RANGES[k]['*'];
+      if (r && !(v >= r[0] && v <= r[1])) {
+        const cmHint = Math.abs(v) > r[1] && Math.abs(v / 100) >= r[0] && Math.abs(v / 100) <= r[1];
+        out.push({
+          field: k,
+          msg: `${k} is in metres, from ${r[0]} to ${r[1]} (got ${v})${cmHint ? `: ${r3(v / 100)}?` : ''}`,
+        });
+      }
+    }
   }
   for (const k of REQUIRED[group]) if (item[k] === undefined) out.push({ field: k, msg: `a ${item.type} needs ${k}` });
   if (group === 'window' && typeof item.sill === 'number' && typeof item.top === 'number' && item.top >= 0) {
@@ -448,7 +606,9 @@ export function box(item) {
 
 /** Fields that put an item in the box [x0,y0,x1,y1], keeping its rotation (0 or 90). */
 export function fromBox(item, [x0, y0, x1, y1]) {
-  const out = { x: r3((x0 + x1) / 2), y: r3((y0 + y1) / 2) };
+  // edges in mm put the centre on a half mm: keep it, or the fixed edge would move by one
+  const half = v => Math.round(v * 1e4) / 1e4,
+    out = { x: half((x0 + x1) / 2), y: half((y0 + y1) / 2) };
   if (rot180(item) === 90) {
     out.h = r3(x1 - x0);
     out.w = r3(y1 - y0);
@@ -651,9 +811,12 @@ export function windowLine(win, room) {
 // Each level becomes a grid of 2.5 cm cells (DESIGN.md, "Walls"):
 //  - a room owns the cells inside its rectangle (the smaller one wins where two overlap: L shapes);
 //  - where two rooms touch, the wall is centred on the shared line, half in each (none if they are open to each other);
-//  - free cells within one wall thickness of a room are wall: the outer walls stand outside the rectangle,
-//    so a room's rectangle is its clear inside, and a gap of one wall thickness between two rooms is the wall between them;
+//    a side that touches another room anywhere is a shared side: its wall is centred on the edge all along it, so a
+//    straight wall stays straight where it goes on past the neighbour;
+//  - free cells within one wall thickness of a room are wall: the other (outer) walls stand outside the rectangle,
+//    and a gap of one wall thickness between two rooms is the wall between them;
 //  - doors and windows cut their opening through the wall cells next to their line.
+// So a room's inside measure is its rectangle less half a wall on each shared side.
 
 export const STEP = 0.025;
 const MAX_CELLS = 3e6;
@@ -709,26 +872,30 @@ export function grid(rooms, thickness = 0.15) {
   };
 }
 
-/** Calls fn(cell) for each cell whose centre lies inside the item grown by `pad` (in the item's own frame). */
+/**
+ * Calls fn(cell) for each cell whose centre lies inside the item grown by `pad` (in the item's own frame). For a
+ * room at 0° or 90°, `pad` may be [x-, y-, x+, y+]: how far it grows on each side.
+ */
 function forCells(g, item, pad, fn) {
-  const [a, b, c, e] = box(item);
-  const i0 = Math.max(0, Math.floor((a - pad - g.X0) / g.S)),
-    i1 = Math.min(g.NX, Math.ceil((c + pad - g.X0) / g.S));
-  const j0 = Math.max(0, Math.floor((b - pad - g.Y0) / g.S)),
-    j1 = Math.min(g.NY, Math.ceil((e + pad - g.Y0) / g.S));
-  const flat = straight(item),
-    t = ((item.rot || 0) * Math.PI) / 180,
+  const [a, b, c, e] = box(item),
+    flat = straight(item);
+  const [pl, pb, pr, pt] = Array.isArray(pad) ? (flat ? pad : Array(4).fill(Math.max(...pad))) : [pad, pad, pad, pad];
+  const i0 = Math.max(0, Math.floor((a - pl - g.X0) / g.S)),
+    i1 = Math.min(g.NX, Math.ceil((c + pr - g.X0) / g.S));
+  const j0 = Math.max(0, Math.floor((b - pb - g.Y0) / g.S)),
+    j1 = Math.min(g.NY, Math.ceil((e + pt - g.Y0) / g.S));
+  const t = ((item.rot || 0) * Math.PI) / 180,
     cos = Math.cos(t),
     sin = Math.sin(t),
-    hw = item.w / 2 + pad,
-    hh = item.h / 2 + pad,
+    hw = item.w / 2 + pl,
+    hh = item.h / 2 + pl,
     eps = 1e-9;
   for (let j = j0; j < j1; j++) {
     const y = g.Y0 + (j + 0.5) * g.S;
     for (let i = i0; i < i1; i++) {
       const x = g.X0 + (i + 0.5) * g.S;
       if (flat) {
-        if (x > a - pad + eps && x < c + pad - eps && y > b - pad + eps && y < e + pad - eps) fn(j * g.NX + i);
+        if (x > a - pl + eps && x < c + pr - eps && y > b - pb + eps && y < e + pt - eps) fn(j * g.NX + i);
       } else {
         const dx = x - item.x,
           dy = y - item.y;
@@ -775,7 +942,9 @@ function merge2d(g, keep, same) {
  * Builds one level: cell owners, floors and walls with their openings.
  * Returns { level, g, rooms, own, kind, op, ops, floors: [{ o, x0, x1, y0, y1 }], walls: [{ x0, x1, y0, y1, h, op }],
  * doors: { id: { ok, cover, rooms } }, windows: { id: { ok, cover } }, cells: { floor, wall },
- * usable: { roomId: m² of floor without walls }, occupied(x, y) }. `cover` is the share of the opening that has a wall.
+ * usable: { roomId: m² of floor without walls }, sides: { roomId: { 'x-': 'shared'|'open'|'outer', ... } },
+ * inside: { roomId: [along x, along y] between the inner faces }, occupied(x, y) }. `cover` is the share of the opening
+ * that has a wall.
  * `op` is null or { kind: 'door'|'window', bot, top, glass, clere }.
  */
 export function build(house, items, level = 0) {
@@ -806,10 +975,19 @@ export function build(house, items, level = 0) {
       const d = sizeOf(rooms[b]) - sizeOf(rooms[a]);
       return Math.abs(d) > 1e-9 ? d : String(rooms[a].id).localeCompare(String(rooms[b].id));
     });
+  // the cells of each room's whole rectangle, before the L cuts: [i0, j0, i1, j1], inclusive
+  const ext = rooms.map(() => [Infinity, Infinity, -Infinity, -Infinity]);
   for (const i of order)
     forCells(g, rooms[i], 0, p => {
       own[p] = i;
       kind[p] = FLOOR;
+      const x = p % NX,
+        y = (p - x) / NX,
+        e = ext[i];
+      if (x < e[0]) e[0] = x;
+      if (y < e[1]) e[1] = y;
+      if (x > e[2]) e[2] = x;
+      if (y > e[3]) e[3] = y;
     });
 
   // 2. a wall centred on every line where two rooms touch
@@ -841,12 +1019,56 @@ export function build(house, items, level = 0) {
       if (own[p] !== own[p + NX]) shared(p, p + NX, NX, { back: j, ahead: NY - 2 - j });
     }
 
+  // 2b. each side of a room at 0° or 90°: shared (it touches another room somewhere, with a wall), open (it touches
+  // only rooms it is open to) or outer. Along the free stretches of a shared side the wall stays centred on the edge:
+  // half of it inside the room here, the other half outside in step 3.
+  const SIDES = ['x-', 'y-', 'x+', 'y+'];
+  const sides = rooms.map((r, i) => {
+    const out = { 'x-': 'outer', 'y-': 'outer', 'x+': 'outer', 'y+': 'outer' };
+    if (!straight(r) || !(ext[i][2] >= ext[i][0])) return out;
+    const [i0, j0, i1, j1] = ext[i];
+    SIDES.forEach((side, n) => {
+      const v = side[0] === 'x',
+        at = n < 2 ? (v ? i0 : j0) : v ? i1 : j1,
+        step = n < 2 ? -1 : 1,
+        from = v ? j0 : i0,
+        to = v ? j1 : i1;
+      if (v ? at + step < 0 || at + step >= NX : at + step < 0 || at + step >= NY) return;
+      let wall = 0,
+        opened = 0;
+      for (let t = from; t <= to; t++) {
+        const p = v ? t * NX + at : at * NX + t,
+          q = v ? p + step : p + step * NX;
+        if (own[p] !== i || own[q] < 0 || own[q] === i) continue;
+        if (isOpen(i, own[q])) opened++;
+        else wall++;
+      }
+      if (wall >= 2) {
+        out[side] = 'shared';
+        const h = ceilings[i] + parapet;
+        for (let t = from; t <= to; t++) {
+          const p = v ? t * NX + at : at * NX + t,
+            q = v ? p + step : p + step * NX;
+          if (own[p] !== i || own[q] >= 0) continue;
+          for (let d = 0, k = p; d < half && own[k] === i; d++, k -= v ? step : step * NX) wallAt(k, h);
+        }
+      } else if (opened >= 2) out[side] = 'open';
+    });
+    return out;
+  });
+
   // 3. free cells within a wall thickness of a room: between two rooms, an inner wall; otherwise an outer one
+  // (half a wall beyond a shared side, whose other half is inside the room)
   const near = new Float32Array(N);
   rooms.forEach((r, i) =>
-    forCells(g, r, T, p => {
-      if (own[p] < 0 && ceilings[i] > near[p]) near[p] = ceilings[i];
-    }),
+    forCells(
+      g,
+      r,
+      SIDES.map(side => (sides[i][side] === 'shared' ? half * S : T)),
+      p => {
+        if (own[p] < 0 && ceilings[i] > near[p]) near[p] = ceilings[i];
+      },
+    ),
   );
   const pairA = new Int16Array(N).fill(-1),
     pairB = new Int16Array(N).fill(-1);
@@ -1013,6 +1235,16 @@ export function build(house, items, level = 0) {
     windows,
     cells: { floor: floorCells, wall: wallCells },
     usable: Object.fromEntries(rooms.map((r, i) => [r.id, r6(mine[i] * S * S)])),
+    sides: Object.fromEntries(rooms.map((r, i) => [r.id, sides[i]])),
+    // the measure a tape gives between the inner faces of the walls, along x and along y (rooms at 0° or 90°)
+    inside: Object.fromEntries(
+      rooms.map((r, i) => {
+        if (!straight(r)) return [r.id, null];
+        const [a, b, c, e] = box(r),
+          cut = s2 => (sides[i][s2] === 'shared' ? T / 2 : 0);
+        return [r.id, [r3(c - a - cut('x-') - cut('x+')), r3(e - b - cut('y-') - cut('y+'))]];
+      }),
+    ),
     occupied: (x, y) => {
       const p = cellAt(x, y);
       return p >= 0 && kind[p] !== EMPTY;
@@ -1122,6 +1354,8 @@ export function carryOpenings(before, after, openings, thickness = 0.15) {
   const reach = thickness + 0.05;
   for (const item of openings) {
     if (isDoor(item)) {
+      // a door on another storey stands on another wall, even right above this one
+      if ((Number(item.level) || 0) !== (Number(before.level) || 0)) continue;
       const l = doorLine(item),
         v = l.o === 'v';
       if (!(l.b > (v ? B[1] : B[0]) && l.a < (v ? B[3] : B[2]))) continue;
@@ -1252,33 +1486,42 @@ export function proposeAlignment(items, { tol = 0.25, house = null, keep = null 
 
 // ---------- checks ----------
 
-/** Plan problems: [{ level: 'error'|'warning', id, msg }]. Each pair of rooms gets one warning per kind. */
+/**
+ * Plan problems: [{ level: 'error'|'warning', id, code, msg, ...numbers }]. `code` names the kind of problem (stable,
+ * for scripts); the numbers, where there are some, are in metres. Each pair of rooms gets one warning per kind.
+ */
 export function validate(house, items) {
   const out = [],
     seen = new Set(),
-    byId = {};
-  const add = (level, id, msg) => out.push({ level, id, msg });
+    byId = Object.create(null);
+  const add = (level, id, msg, code = 'other', data = {}) => out.push({ level, id, code, msg, ...data });
   const T = wallThickness(house),
     lot = (house && house.lot) || {},
     materials = (house && house.materials) || null;
-  for (const p of checkHouse(house || {})) add(p.level, null, 'house.json: ' + p.msg);
+  for (const p of checkHouse(house || {})) add(p.level, null, 'house.json: ' + p.msg, 'house', { path: p.path });
   for (const k of ['wall', 'ceiling', 'beam'])
-    if (materials && house.defaults && house.defaults[k] && !materials[house.defaults[k]])
-      add('warning', null, `house.json: defaults.${k} is "${house.defaults[k]}", which is not in materials`);
+    if (materials && house.defaults && house.defaults[k] && !Object.hasOwn(materials, house.defaults[k]))
+      add(
+        'warning',
+        null,
+        `house.json: defaults.${k} is "${house.defaults[k]}", which is not in materials`,
+        'material',
+      );
 
   for (const r of items) {
     if (!r || typeof r !== 'object') {
-      add('error', null, 'an item is not an object');
+      add('error', null, 'an item is not an object', 'item');
       continue;
     }
     if (r.id == null || r.id === '') {
-      add('error', null, 'item without id');
+      add('error', null, 'item without id', 'item');
       continue;
     }
-    if (seen.has(r.id)) add('error', r.id, 'duplicate id');
+    if (seen.has(r.id)) add('error', r.id, 'duplicate id', 'duplicate-id');
     seen.add(r.id);
     byId[r.id] = r;
-    for (const p of checkItem(r)) add(p.unknown ? 'warning' : 'error', r.id, p.msg);
+    for (const p of checkItem(r))
+      add(p.unknown ? 'warning' : 'error', r.id, p.msg, p.unknown ? 'unknown-field' : 'field', { field: p.field });
   }
   const good = items.filter(r => r && byId[r.id] === r && TYPES[r.type]);
   const numeric = r => ['x', 'y', 'w'].every(k => Number.isFinite(r[k])) && (isOpening(r) || Number.isFinite(r.h));
@@ -1287,25 +1530,33 @@ export function validate(house, items) {
   for (const r of placed) {
     if (!onPlan(r) || isOpening(r)) continue;
     const [a, b, c, e] = box(r);
-    if (isRoom(r) && lot.width > 0 && (a < -0.01 || b < -0.01 || c > lot.width + 0.01 || e > lot.depth + 0.01))
-      add('warning', r.id, 'room goes outside the lot');
-    if (materials && (isRoom(r) || isOutdoor(r) || r.floor) && !materials[floorOf(r, house)])
-      add('warning', r.id, `floor "${floorOf(r, house)}" is not in the house materials`);
-    if (materials && r.ceilingFinish && !materials[r.ceilingFinish])
-      add('warning', r.id, `ceilingFinish "${r.ceilingFinish}" is not in the house materials`);
+    if (lot.width > 0 && lot.depth > 0 && (c - a > lot.width + 0.01 || e - b > lot.depth + 0.01))
+      add(
+        'error',
+        r.id,
+        `${r3(c - a)} × ${r3(e - b)} m: bigger than the lot (${lot.width} × ${lot.depth} m). Sizes are in metres`,
+        'bigger-than-lot',
+      );
+    else if (isRoom(r) && lot.width > 0 && (a < -0.01 || b < -0.01 || c > lot.width + 0.01 || e > lot.depth + 0.01))
+      add('warning', r.id, 'room goes outside the lot', 'outside-lot');
+    if (materials && (isRoom(r) || isOutdoor(r) || r.floor) && !Object.hasOwn(materials, floorOf(r, house)))
+      add('warning', r.id, `floor "${floorOf(r, house)}" is not in the house materials`, 'material');
+    if (materials && r.ceilingFinish && !Object.hasOwn(materials, r.ceilingFinish))
+      add('warning', r.id, `ceilingFinish "${r.ceilingFinish}" is not in the house materials`, 'material');
     for (const o of Array.isArray(r.openTo) ? r.openTo : []) {
-      if (!byId[o]) add('warning', r.id, `open to ${o}, which does not exist`);
-      else if (!isRoom(byId[o])) add('warning', r.id, `open to ${o}, which is not a room (only rooms have walls)`);
-      else if (!sameLevel(r, byId[o], byId)) add('warning', r.id, `open to ${o}, which is on another level`);
+      if (!byId[o]) add('warning', r.id, `open to ${o}, which does not exist`, 'open-to');
+      else if (!isRoom(byId[o]))
+        add('warning', r.id, `open to ${o}, which is not a room (only rooms have walls)`, 'open-to');
+      else if (!sameLevel(r, byId[o], byId)) add('warning', r.id, `open to ${o}, which is on another level`, 'open-to');
     }
   }
 
   // rooms against each other
   const rooms = placed.filter(r => isRoom(r) && straight(r) && r.w > 0 && r.h > 0);
   const pairWarn = new Map();
-  const warnPair = (a, b, kind, text) => {
+  const warnPair = (a, b, kind, text, dist = null) => {
     const k = [a, b].sort().join('|') + '|' + kind;
-    if (!pairWarn.has(k)) pairWarn.set(k, { id: a, texts: [] });
+    if (!pairWarn.has(k)) pairWarn.set(k, { id: a, other: b, texts: [], dist });
     pairWarn.get(k).texts.push(text);
   };
   for (const p of edgePairs(rooms, { thickness: T })) {
@@ -1315,6 +1566,7 @@ export function validate(house, items) {
         p.b,
         'step',
         `edge ${p.sideA} (${p.ca}) is ${cm(p.dist)} cm from edge ${p.sideB} of ${p.b} (${p.cb})`,
+        r3(p.dist),
       );
     else if (p.dist > 0)
       warnPair(
@@ -1322,6 +1574,7 @@ export function validate(house, items) {
         p.b,
         'gap',
         `${cm(p.dist)} cm between its ${p.sideA} (${p.ca}) and the ${p.sideB} of ${p.b} (${p.cb})`,
+        r3(p.dist),
       );
   }
   for (let i = 0; i < rooms.length; i++)
@@ -1334,7 +1587,13 @@ export function validate(house, items) {
       const ox = Math.min(a[2], b[2]) - Math.max(a[0], b[0]),
         oy = Math.min(a[3], b[3]) - Math.max(a[1], b[1]);
       if (ox > 0.01 && oy > 0.01 && Math.min(ox, oy) < T + 0.05)
-        warnPair(A.id, B.id, 'overlap', `overlaps ${B.id} by ${cm(Math.min(ox, oy))} cm along ${ox < oy ? 'x' : 'y'}`);
+        warnPair(
+          A.id,
+          B.id,
+          'overlap',
+          `overlaps ${B.id} by ${cm(Math.min(ox, oy))} cm along ${ox < oy ? 'x' : 'y'}`,
+          r3(Math.min(ox, oy)),
+        );
       // a strip with no floor: facing edges further apart than a thick wall, but close
       for (const [p, q, axis] of [
         [a[2], b[0], 'x'],
@@ -1365,7 +1624,13 @@ export function validate(house, items) {
             .filter(c => c[2] > c[0] && c[3] > c[1]),
         );
         if (filled < 0.5 * (strip[2] - strip[0]) * (strip[3] - strip[1]))
-          warnPair(A.id, B.id, 'strip', `${cm(gap)} cm between it and ${B.id} along ${axis}: thicker than two walls`);
+          warnPair(
+            A.id,
+            B.id,
+            'strip',
+            `${cm(gap)} cm between it and ${B.id} along ${axis}: thicker than two walls`,
+            r3(gap),
+          );
       }
     }
   const advice = {
@@ -1374,7 +1639,13 @@ export function validate(house, items) {
     overlap: 'if they share a wall, make the edges touch (align fixes small ones)',
     strip: 'there is a strip with no floor and no wall between them',
   };
-  for (const [k, w] of pairWarn) add('warning', w.id, `${w.texts.join('; ')}: ${advice[k.split('|')[2]]}`);
+  for (const [k, w] of pairWarn) {
+    const kind = k.split('|')[2];
+    add('warning', w.id, `${w.texts.join('; ')}: ${advice[kind]}`, kind, {
+      other: w.other,
+      ...(w.dist != null ? { dist: w.dist } : {}),
+    });
+  }
 
   // doors and windows, with the same walls the 3D view uses
   const builds = buildLevels(house, placed);
@@ -1396,10 +1667,16 @@ export function validate(house, items) {
     return out;
   };
   const doors = placed.filter(r => isDoor(r) && onPlan(r));
+  const buildOf = item => builds.find(b => b.level === levelOf(item, byId));
+  const kindNear = (b, x, y) => {
+    const i = Math.floor((x - b.g.X0) / b.g.S),
+      j = Math.floor((y - b.g.Y0) / b.g.S);
+    return i >= 0 && j >= 0 && i < b.g.NX && j < b.g.NY ? b.kind[j * b.g.NX + i] : EMPTY;
+  };
   for (const d of doors) {
     const r = result(d.id, 'doors');
     if (!r || !r.ok) {
-      add('warning', d.id, 'door is not on any wall');
+      add('error', d.id, 'door is not on any wall', 'door-not-on-wall');
       continue;
     }
     if (r.cover < 0.95)
@@ -1407,6 +1684,8 @@ export function validate(house, items) {
         'warning',
         d.id,
         `only ${Math.round(r.cover * 100)}% of its ${fmt(d.w)} m has a wall: it is wider than its wall`,
+        'door-wider',
+        { cover: r3(r.cover) },
       );
     const l = doorLine(d),
       off = Math.min(...wallLines(l.o, levelOf(d, byId), l.a, l.b).map(c => Math.abs(c - l.c)));
@@ -1415,31 +1694,70 @@ export function validate(house, items) {
         'warning',
         d.id,
         `${cm(off)} cm off the wall line (${l.o === 'v' ? 'x' : 'y'}=${r3(l.c)}): put it on the line`,
+        'door-off-line',
+        { dist: r3(off) },
       );
+    // a wall that runs into the opening from either side: the door would cut a piece out of it
+    const b = buildOf(d);
+    if (b) {
+      const reach = T + 2 * b.g.S,
+        v = l.o === 'v',
+        hits = [];
+      for (let t = l.a + T / 2 + 0.05; t <= l.b - T / 2 - 0.05; t += b.g.S) {
+        const at = side => (v ? kindNear(b, l.c + side, t) : kindNear(b, t, l.c + side));
+        if (at(reach) === WALL || at(-reach) === WALL) hits.push(r3(t));
+      }
+      if (hits.length)
+        add(
+          'warning',
+          d.id,
+          `a wall runs into it at ${v ? 'y' : 'x'}=${hits[Math.floor(hits.length / 2)]}: the opening would cut it; move the door or make it narrower`,
+          'door-across-wall',
+          { at: hits[Math.floor(hits.length / 2)] },
+        );
+    }
   }
   for (const j of good.filter(r => isWindow(r) && onPlan(r))) {
     const room = byId[j.room];
     if (!room) {
-      add('warning', j.id, `window of a room that does not exist: ${j.room}`);
+      add('warning', j.id, `window of a room that does not exist: ${j.room}`, 'window-room');
       continue;
     }
     if (!isRoom(room)) {
-      add('warning', j.id, `window of ${j.room}, which is not a room on the plan`);
+      add('warning', j.id, `window of ${j.room}, which is not a room on the plan`, 'window-room');
       continue;
     }
     if (j.wall != null && !WALLS.includes(j.wall)) continue; // checkItem already said it
     const side = sideLine(room, j.wall || 'x+');
-    if (j.center != null && (j.center < side.a - 0.001 || j.center > side.b + 0.001))
-      add('warning', j.id, `center ${j.center} is outside its wall (${r3(side.a)} to ${r3(side.b)})`);
-    else if (!j.full && (j.w || 1.2) > side.b - side.a + 0.001)
-      add('warning', j.id, `${j.w} m wide on a wall of ${fmt(side.b - side.a)} m`);
+    let placedOk = true;
+    if (j.center != null && (j.center < side.a - 0.001 || j.center > side.b + 0.001)) {
+      placedOk = false;
+      add(
+        'warning',
+        j.id,
+        `center ${j.center} is outside its wall (${r3(side.a)} to ${r3(side.b)})`,
+        'window-off-wall',
+      );
+    } else if (!j.full && (j.w || 1.2) > side.b - side.a + 0.001)
+      add('warning', j.id, `${j.w} m wide on a wall of ${fmt(side.b - side.a)} m`, 'window-wider');
     const r = result(j.id, 'windows');
-    if (r && !r.ok) add('warning', j.id, 'no wall there: the window is on a side open to another room');
+    if (r && !r.ok && placedOk) {
+      const b = buildOf(room),
+        open = b && b.sides[room.id] && b.sides[room.id][j.wall || 'x+'] === 'open';
+      add(
+        'warning',
+        j.id,
+        open
+          ? 'no wall there: the window is on a side open to another room'
+          : 'no wall there: another room covers that stretch of the side',
+        'window-no-wall',
+      );
+    }
     const ceiling = ceilingOf(room, house),
       top = j.top ?? 2.2,
       topAt = top < 0 ? ceiling + top : top;
     if (topAt > ceiling + 0.001)
-      add('warning', j.id, `top ${r3(topAt)} m is above the ceiling of ${room.id} (${ceiling} m)`);
+      add('warning', j.id, `top ${r3(topAt)} m is above the ceiling of ${room.id} (${ceiling} m)`, 'window-top');
   }
 
   // doors and windows drawn over each other on one wall
@@ -1467,7 +1785,8 @@ export function validate(house, items) {
       if (p.level !== q.level || p.line.o !== q.line.o || Math.abs(p.line.c - q.line.c) > T) continue;
       const along = Math.min(p.line.b, q.line.b) - Math.max(p.line.a, q.line.a),
         up = Math.min(p.top, q.top) - Math.max(p.bot, q.bot);
-      if (along > 0.01 && up > 0.01) add('warning', q.id, `overlaps ${p.id} on the same wall`);
+      if (along > 0.01 && up > 0.01)
+        add('warning', q.id, `overlaps ${p.id} on the same wall`, 'openings-overlap', { other: p.id });
     }
 
   // every room has a way in: doors and open walls from outside (on the lowest level), or at least one door elsewhere
@@ -1492,8 +1811,55 @@ export function validate(house, items) {
   for (const r of rooms) {
     if (levelOf(r, byId) === ground) {
       if (!reached.has(r.id))
-        add('warning', r.id, 'no way in: no chain of doors or open walls reaches it from outside');
-    } else if (!links.has(r.id)) add('warning', r.id, 'no door and no open wall: nothing leads into it');
+        add('warning', r.id, 'no way in: no chain of doors or open walls reaches it from outside', 'no-way-in');
+    } else if (!links.has(r.id)) add('warning', r.id, 'no door and no open wall: nothing leads into it', 'no-way-in');
+  }
+
+  // storeys: a floor inside the height of the room below it, a step inside one storey, a room with nothing under it
+  const areaItems = placed.filter(r => isArea(r) && !isObject(r) && straight(r) && r.w > 0 && r.h > 0);
+  for (const B of rooms) {
+    const lb = levelOf(B, byId);
+    if (lb <= ground) continue;
+    const bb = box(B),
+      below = areaItems.filter(r => levelOf(r, byId) < lb);
+    for (const A of below.filter(isRoom)) {
+      const la = levelOf(A, byId),
+        top = la + ceilingOf(A, house),
+        ab = box(A);
+      if (lb >= top - 0.001) continue;
+      const ox = Math.min(ab[2], bb[2]) - Math.max(ab[0], bb[0]),
+        oy = Math.min(ab[3], bb[3]) - Math.max(ab[1], bb[1]);
+      if (ox > 0.01 && oy > 0.01)
+        add(
+          'warning',
+          B.id,
+          `its floor (level ${lb}) is inside the height of ${A.id} below it, whose ceiling is at ${r3(top)}: raise ${B.id} or lower that ceiling`,
+          'level-cut',
+          { other: A.id },
+        );
+      else if ((ox > -T - 0.01 && oy > 0.3) || (oy > -T - 0.01 && ox > 0.3))
+        add(
+          'warning',
+          B.id,
+          `it is ${cm(lb - la)} cm above ${A.id} next to it, inside one storey: each level builds its own walls, so the wall between them comes out twice and the areas count it twice. A step inside a storey is not modelled yet: put both on one level`,
+          'level-step',
+          { other: A.id },
+        );
+    }
+    const clip = r => {
+      const c = box(r);
+      return [Math.max(c[0], bb[0]), Math.max(c[1], bb[1]), Math.min(c[2], bb[2]), Math.min(c[3], bb[3])];
+    };
+    const under = rectUnion(below.map(clip).filter(c => c[2] > c[0] && c[3] > c[1])),
+      share = under / ((bb[2] - bb[0]) * (bb[3] - bb[1]));
+    if (share < 0.5)
+      add(
+        'warning',
+        B.id,
+        `nothing under ${Math.round((1 - share) * 100)}% of it: a balcony or an overhang is fine; otherwise check its level and place`,
+        'floating',
+        { share: r3(share) },
+      );
   }
 
   // outer walls stand outside the room: one at the lot line goes past it
@@ -1538,19 +1904,27 @@ export function validate(house, items) {
             'warning',
             r.id,
             `its outer wall goes past the lot line (${past.join(', ')}): walls stand outside the room's rectangle`,
+            'past-lot',
           );
       }
     }
 
   // a plan spread far apart is worked out on a coarser grid
-  for (const b of builds)
-    if (b.g.coarse)
-      add(
-        'warning',
-        null,
-        `the rooms${builds.length > 1 ? ` of level ${b.level}` : ''} spread so far that walls are worked out every ${r3(b.g.S * 100)} cm instead of about ${STEP * 100}: areas are less exact (is a room far from the others?)`,
-      );
+  for (const b of builds) if (b.g.coarse) add('warning', null, coarseNote(b, builds.length > 1), 'coarse-grid');
   return out;
+}
+
+/** The warning for a level whose rooms spread so far that the grid got coarser, naming the room furthest out. */
+function coarseNote(b, multi) {
+  const c = b.rooms.map(box),
+    mid = [0, 1].map(k => c.reduce((s, x) => s + (x[k] + x[k + 2]) / 2, 0) / Math.max(1, c.length));
+  const far = b.rooms
+    .map((r, i) => ({ id: r.id, d: Math.hypot((c[i][0] + c[i][2]) / 2 - mid[0], (c[i][1] + c[i][3]) / 2 - mid[1]) }))
+    .sort((p, q) => q.d - p.d)[0];
+  return (
+    `the rooms${multi ? ` of level ${b.level}` : ''} spread so far that walls are worked out every ${r3(b.g.S * 100)} cm instead of about ${STEP * 100}: areas are less exact` +
+    (far ? ` (${far.id} is the furthest out)` : '')
+  );
 }
 
 /**
@@ -1565,7 +1939,8 @@ export function summaryData(house, items, scenario = null) {
     for (const b of builds) if (b[what][id]) return b[what][id];
     return null;
   };
-  const usable = Object.assign({}, ...builds.map(b => b.usable));
+  const usable = Object.assign({}, ...builds.map(b => b.usable)),
+    inside = Object.assign({}, ...builds.map(b => b.inside));
   const placed = r => {
     const [a, b, c, e] = box(r),
       cut = holes(r, items);
@@ -1590,11 +1965,13 @@ export function summaryData(house, items, scenario = null) {
     lot: { width: lot.width ?? null, depth: lot.depth ?? null },
     wallThickness: wallThickness(house),
     levels: builds.map(b => b.level),
+    notes: builds.filter(b => b.g.coarse).map(b => coarseNote(b, builds.length > 1)),
     areas: areas(items, house, builds),
     reference: (house.references && house.references.areas) || null,
     rooms: items.filter(isRoom).map(r => ({
       ...placed(r),
       usable: usable[r.id] ?? null,
+      inside: inside[r.id] ?? null,
       openTo: r.openTo || [],
       floor: floorOf(r, house),
       ceiling: ceilingOf(r, house),
@@ -1648,6 +2025,7 @@ export function summary(house, items, scenario) {
     `${d.house.name} · scenario ${d.scenario ? `${d.scenario.name} v${d.scenario.version}` : '?'} · lot ${d.lot.width} × ${d.lot.depth} m · walls ${cm(d.wallThickness)} cm` +
       (multi ? ` · levels ${d.levels.join(', ')} m` : ''),
   );
+  for (const n of d.notes) lines.push(`note: ${n}`);
   const ref = d.reference;
   lines.push(
     `areas: rooms ${fmt(ar.rooms)} m², usable ${fmt(ar.usable)}, built ${fmt(ar.built)}, rooms + garage ${fmt(ar.roomsAndGarage)}` +
@@ -1662,7 +2040,9 @@ export function summary(house, items, scenario) {
   const line = r =>
     `${r.id} "${r.name}" ${r.type}: x ${r.x[0]}–${r.x[1]}, y ${r.y[0]}–${r.y[1]} (${fmt(r.size[0])} × ${fmt(r.size[1])} m${r.rot ? `, rotated ${r.rot}°` : ''})` +
     (r.cutBy ? `, L-shaped: cut by ${r.cutBy.join(', ')}, net ${fmt(r.area)} m²` : `, ${fmt(r.area)} m²`) +
-    (r.usable != null ? ` (usable ${fmt(r.usable)})` : '') +
+    (r.usable != null
+      ? ` (usable ${fmt(r.usable)}${r.inside ? `, inside ${fmt(r.inside[0])} × ${fmt(r.inside[1])}` : ''})`
+      : '') +
     at(r);
   const sec = (title, list, fn) => {
     if (!list.length) return;

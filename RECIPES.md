@@ -1,6 +1,6 @@
 # Recipes
 
-Ready-made flows for the tasks that come up again and again. Every command is `node bin/cli.js <command>`. Use `--house <id>` when there is more than one house and no default (the newest `new-house` is the default), and `--scenario <id>` to work outside the default scenario. `--note "why"` on a change shows up in `history`.
+Ready-made flows for the tasks that come up again and again. Every command is `node bin/cli.js <command>`. Use `--house <id>` when there is more than one house and no default (`new-house` makes the new house the default; `houses --default <id>` picks another), and `--scenario <id>` to work outside the default scenario. `--note "why"` on a change shows up in `history`.
 
 ## Check the model against the photos
 
@@ -31,7 +31,7 @@ Ready-made flows for the tasks that come up again and again. Every command is `n
 
 ## Import loose photos
 
-`import <folder or files> --prefix f --source "agent's WhatsApp, 15 Dec"`. The photos become JPEGs with thumbnails and enter the catalog. A file already imported (the same bytes) or one that is not an image is left out and listed, and the rest go in. Then follow "Sort the photos by room".
+`import <folder or files> --prefix f --source "agent's WhatsApp, 15 Dec"`. The photos become JPEGs with thumbnails and enter the catalog. A file already imported (the same bytes), one that is not an image and a video in the folder are left out and listed, each with why (a video goes through `frames`), and the rest go in. Then follow "Sort the photos by room".
 
 ## Try a renovation
 
@@ -46,7 +46,7 @@ Ready-made flows for the tasks that come up again and again. Every command is `n
 ## Adjust a measurement the owner sent
 
 1. `show <id>` prints the item as it is; `summary` shows the neighbours.
-2. A measurement of one side ("the kitchen is 4.10 deep") is a wall that moves: `edge <id> <side> <value>` moves that side to the coordinate and keeps the opposite one. Doors on the moved side come along. `set <id> w=.. h=..` changes the size around the centre, which moves both sides: use it only when the measurement was taken around the middle.
+2. A measurement of one side ("the kitchen is 4.10 deep") is a wall that moves. A tape measures from wall face to wall face: `edge kitchen y+ 4.10 --inside` moves the y+ side until the inside is 4.10 and keeps the opposite side (a side shared with another room has half the wall inside the rectangle, and `--inside` counts it). `edge <id> <side> <value>` without `--inside` moves the side to that coordinate. Doors on the moved side come along. `set <id> w=.. h=..` changes the size around the centre, which moves both sides: use it only when the measurement was taken around the middle.
 3. Run `align --keep <id>`: if the neighbouring rooms are now a few centimetres off, it shows how they would meet the side you just measured (without `--keep`, every line goes to its longest edge, which may undo the measurement). Save it with `align --keep <id> --apply` when it makes sense.
 4. `validate`, then `render`.
 
@@ -66,11 +66,11 @@ Ready-made flows for the tasks that come up again and again. Every command is `n
 ## A new house
 
 1. `new-house <id> "<folder>" --name "..." --width 12 --depth 30 --locale en` creates the folder, adds the house to the config and makes it the default.
-2. The aerial photo: `base <image>` copies it into `base/` and spans the lot plus 4 m each side. Move it until the lot lines sit on it: `base --x -3.5 --y -4.2 --width 23 --angle 1.5`. On the plan, x=0 is the left of the lot as seen from above with the street at the top (standing on the street facing the lot, x=0 is on your right).
+2. The aerial photo: `base <image>` copies it into `base/` and spans the lot plus 4 m each side. The quickest way to place it is from two spots you can find on the image and on the lot, such as two corners of the lot: `base --points "212,96=0,0;988,120=12,0"` (pixel x,y of each spot = where it is on the lot, in metres) works out the position, size and angle. By hand: `base --x -3.5 --y -4.2 --width 23 --angle 1.5`, until the lot lines sit on it. On the plan, x=0 is the left of the lot as seen from above with the street at the top (standing on the street facing the lot, x=0 is on your right).
 3. Streets, fences and labels:
    - `fence-add side --from 0,0 --to 0,30 --type wall` (a gate: `--type gate`);
    - `house-set 'surroundings+={"name":"Street","x0":-30,"x1":42,"y0":-12,"y1":0,"level":-0.02,"color":"#55585c"}'` adds a rectangle on the ground;
-   - `house-set 'labels+={"text":"Main St","x":6,"y":-6,"style":"street"}'` writes on the plan;
+   - `house-set 'labels+={"text":"Main St","x":6,"y":-6,"style":"street"}'` writes on the plan (y=-6: in the street, in front of the lot);
    - `house-set surroundings.2.color=#606366` changes one entry; `house-set surroundings.2=` removes it.
 4. Rooms: `add living living-room x=.. y=.. w=.. h=..`, or draw them in the browser (`serve`, then `/h/<id>/`). `validate` says when a room has no way in from outside.
 5. Photos: follow "Import loose photos" and "Pull photos from a video".

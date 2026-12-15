@@ -9,11 +9,13 @@ import { fileURLToPath } from 'node:url';
 import { main, parse, GLOBAL } from '../bin/cli.js';
 import { readConfig, openFromConfig } from '../src/house.js';
 import { configFor } from '../src/commands/render.js';
-import { imageSize } from '../src/commands/settings.js';
+import { imageSize, fromPoints } from '../src/commands/settings.js';
+import { insideFolder, withLock } from '../src/house.js';
 
 const CLI = fileURLToPath(new URL('../bin/cli.js', import.meta.url));
 const EXAMPLE = fileURLToPath(new URL('../examples/example-house', import.meta.url));
-let tmp, dir, oldConfig;
+let tmp, dir;
+const oldEnv = {};
 const copyOf = name => {
   const d = path.join(tmp, name);
   fs.cpSync(EXAMPLE, d, { recursive: true });
@@ -37,13 +39,17 @@ const spawn = (args, env = {}) =>
 before(() => {
   tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'floorplan3d-test-'));
   dir = copyOf('house');
-  // every command that reads the config reads this one
-  oldConfig = process.env.FLOORPLAN3D_CONFIG;
+  // nothing from the machine running the tests: every command that reads the config reads this one, and no other
+  // FLOORPLAN3D_ variable picks a house for them
+  for (const k of Object.keys(process.env).filter(k => k.startsWith('FLOORPLAN3D_'))) {
+    oldEnv[k] = process.env[k];
+    delete process.env[k];
+  }
   process.env.FLOORPLAN3D_CONFIG = path.join(tmp, 'config.json');
 });
 after(() => {
-  if (oldConfig === undefined) delete process.env.FLOORPLAN3D_CONFIG;
-  else process.env.FLOORPLAN3D_CONFIG = oldConfig;
+  delete process.env.FLOORPLAN3D_CONFIG;
+  Object.assign(process.env, oldEnv);
   fs.rmSync(tmp, { recursive: true, force: true });
 });
 
@@ -256,7 +262,7 @@ test('export --static reads only inside the house folder and writes only inside 
     JSON.stringify({ format: 1, photos: { 'f-01': { file: '../../secret.txt' } } }),
   );
   const lines = [];
-  await main(['export', '--static', site, '--folder', d], t => lines.push(t));
+  await main(['export', '--static', site, '--all-photos', '--folder', d], t => lines.push(t));
   assert.match(lines.join('\n'), /left out .*photo f-01.*baseImage/);
   const all = fs.readdirSync(tmp, { recursive: true }).filter(f => /secret/.test(f));
   assert.deepEqual(all, ['secret.txt'], 'no copy of the secret anywhere');
@@ -339,10 +345,10 @@ test('with several houses and no default, the CLI asks which; render uses the id
   // the house.json of both says "example": the temporary server must be told "second"
   const H = openFromConfig({ config, house: 'second' });
   assert.deepEqual(
-    configFor({}, () => H),
+    configFor(() => H),
     { house: 'second' },
   );
-  assert.equal(configFor({ folder: a }, () => openFromConfig({ folder: a })).house, 'example');
+  assert.equal(configFor(() => openFromConfig({ folder: a })).house, 'example');
 });
 
 test('as a program: exit codes and JSON errors', async () => {
@@ -381,4 +387,197 @@ test('a relative folder in the config is relative to the config file', () => {
   const f = path.join(tmp, 'config.relative.json');
   fs.writeFileSync(f, JSON.stringify({ houses: [{ id: 'x', folder: '.' }] }));
   assert.equal(readConfig(f).houses[0].folder, path.resolve(tmp));
+});
+
+/** A command in a folder of its own: its output and exit code. */
+const runIn = async (d, ...a) => {
+  const lines = [];
+  const code = await main([...a, '--folder', d], t => lines.push(t));
+  return { out: lines.join('\n'), code };
+};
+const jsonIn = async (d, ...a) => JSON.parse((await runIn(d, ...a, '--json')).out);
+
+test('edge --inside takes a tape measure; add, open and validate --strict say what is left', async () => {
+  const d = copyOf('tape');
+  // the bedroom shares its y- side with the living room: inside it loses half a wall there
+  assert.match(
+    (await runIn(d, 'edge', 'bedroom', 'y+', '3.5', '--inside')).out,
+    /at 11\.575 \(inside 3\.5 m along y\)/,
+  );
+  assert.deepEqual((await jsonIn(d, 'summary')).rooms.find(r => r.id === 'bedroom').inside, [4.725, 3.5]);
+  assert.equal((await jsonIn(d, 'show', 'bedroom')).y - 3.575 / 2, 8, 'the other side stays');
+  await assert.rejects(runIn(d, 'edge', 'yard', 'y+', '5', '--inside'), /between its walls/);
+  assert.match((await runIn(d, 'add', 'door', 'd-far', 'x=50', 'y=50')).out, /no room edge within 30 cm: rot 0 kept/);
+  assert.match((await runIn(d, 'validate')).out, /d-far .*not on any wall/);
+  await runIn(d, 'remove', 'd-far');
+  assert.match((await runIn(d, 'open', 'living', 'bedroom')).out, /d-bedroom stood on it/);
+  assert.equal((await runIn(d, 'validate')).code, 2);
+  await runIn(d, 'close', 'living', 'bedroom');
+  assert.equal((await runIn(d, 'validate')).code, 0);
+  assert.equal((await runIn(d, 'validate', '--strict')).code, 2, 'the example has warnings');
+  assert.match((await runIn(d, 'move', 'bedroom', '0.5', '0')).out, /bathroom now cuts bedroom/);
+  assert.match((await runIn(d, 'show', 'bedroom')).out, /^\{"id":"bedroom"/);
+});
+
+test('--if-version and --note on every kind of change; names like constructor find nothing', async () => {
+  const d = copyOf('guards');
+  await assert.rejects(runIn(d, 'summary', '--note', 'x'), /changes nothing/);
+  await assert.rejects(
+    runIn(d, 'house-set', 'name=X', '--if-version', '5'),
+    /house.json changed \(version 0, you had 5\)/,
+  );
+  assert.equal((await jsonIn(d, 'house-set', 'name=X', '--if-version', '0', '--note', 'new name')).version, 1);
+  const hh = await jsonIn(d, 'history', 'house');
+  assert.deepEqual([hh.now.version, hh.now.note, hh.now.origin], [1, 'new name', 'cli']);
+  await assert.rejects(runIn(d, 'house-set', 'version=3'), /written by the tool/);
+  await assert.rejects(runIn(d, 'house-set', '__proto__.x=1'), /invalid path/);
+  await assert.rejects(runIn(d, 'house-set', 'constructor=1'), /invalid path/);
+  await assert.rejects(runIn(d, 'set', 'bedroom', 'constructor=1'), /no field "constructor"/);
+  await assert.rejects(runIn(d, 'set', 'living', 'ceilingHeight=260'), /in metres.*2\.6\?/);
+  // restore and remove check the version too, and keep the note
+  await runIn(d, 'set', 'table', 'notes=a');
+  await assert.rejects(runIn(d, 'restore', 'v1', '--if-version', '1'), /changed \(version 2, you had 1\)/);
+  await runIn(d, 'restore', 'v1', '--if-version', '2', '--note', 'undo the note');
+  const h = await jsonIn(d, 'history');
+  assert.match(h.now.note, /^back to version 1: undo the note/);
+  // newest first; without --note, the note is the command line
+  assert.equal(h.versions[0].note, 'set table notes=a');
+  // a removed scenario: its history still answers, and a copy to its id goes on after its last version
+  await runIn(d, 'copy', 'reno', 'Reno');
+  await assert.rejects(runIn(d, 'scenario-remove', 'reno', '--if-version', '7'), /version 1, you had 7/);
+  await runIn(d, 'scenario-remove', 'reno', '--note', 'not this one');
+  assert.deepEqual(
+    (await jsonIn(d, 'scenarios', '--removed')).map(x => x.id),
+    ['reno'],
+  );
+  const gone = await jsonIn(d, 'history', '--scenario', 'reno');
+  assert.equal(gone.removed, true);
+  const again = await jsonIn(d, 'copy', 'reno', 'Reno again');
+  assert.equal(again.version, 2);
+  assert.match(again.msg, /used before, so it goes on after version 1/);
+  // the photo catalog has versions and notes as well
+  fs.writeFileSync(
+    path.join(d, 'photos', 'photos.json'),
+    JSON.stringify({ format: 1, photos: { 'f-01': { file: 'f-01.jpg' } } }),
+  );
+  await runIn(d, 'describe', 'f-01', 'a sofa', '--note', 'seen on site');
+  const ph = await jsonIn(d, 'history', 'photos');
+  assert.deepEqual([ph.now.version, ph.now.note], [1, 'seen on site']);
+  await assert.rejects(runIn(d, 'describe', 'f-01', 'b', '--if-version', '0'), /version 1, you had 0/);
+});
+
+test('the static copy takes only the photos on show and leaves the notes out', async () => {
+  const d = copyOf('static-photos'),
+    site = path.join(tmp, 'site-photos');
+  for (const f of ['f-01', 'f-02', 'f-03']) fs.writeFileSync(path.join(d, 'photos', f + '.jpg'), 'jpeg');
+  fs.writeFileSync(
+    path.join(d, 'photos', 'photos.json'),
+    JSON.stringify({
+      format: 1,
+      photos: {
+        'f-01': { file: 'f-01.jpg', source: 'phone' },
+        'f-02': { file: 'f-02.jpg' },
+        'f-03': { file: 'f-03.jpg', tags: ['discard'] },
+      },
+    }),
+  );
+  await runIn(d, 'link', 'living', 'f-01');
+  await runIn(d, 'link', 'kitchen', 'f-03');
+  await runIn(d, 'set', 'kitchen', 'notes=the price we offered');
+  const r = await jsonIn(d, 'export', '--static', site);
+  assert.deepEqual(fs.readdirSync(path.join(site, 'photos')).sort(), ['f-01.jpg', 'photos.json']);
+  assert.equal(r.photosLeftOut, 2);
+  const c = fs.readFileSync(path.join(site, 'scenarios', 'current.json'), 'utf8');
+  assert.doesNotMatch(c, /price we offered/);
+  assert.doesNotMatch(fs.readFileSync(path.join(site, 'photos', 'photos.json'), 'utf8'), /phone/);
+  await runIn(d, 'export', '--static', path.join(tmp, 'site-all'), '--all-photos', '--with-notes');
+  assert.match(fs.readFileSync(path.join(tmp, 'site-all', 'scenarios', 'current.json'), 'utf8'), /price we offered/);
+  assert.equal(fs.readdirSync(path.join(tmp, 'site-all', 'photos')).length, 4);
+});
+
+test('a link that leads out of the house folder counts as outside', t => {
+  const d = copyOf('links'),
+    out = path.join(tmp, 'outside');
+  fs.mkdirSync(out);
+  fs.writeFileSync(path.join(out, 'secret.jpg'), 'x');
+  try {
+    fs.symlinkSync(out, path.join(d, 'photos', 'away'), 'junction');
+  } catch {
+    return t.skip('no links here');
+  }
+  assert.equal(insideFolder(d, 'photos/away/secret.jpg'), null);
+  assert.equal(insideFolder(d, '../outside/secret.jpg'), null);
+  assert.equal(insideFolder(d, 'photos/none.jpg'), path.join(d, 'photos', 'none.jpg'));
+});
+
+test('base --points places the image from two pixels', async () => {
+  assert.deepEqual(fromPoints('0,0=0,0;400,0=20,0', { width: 400, height: 200 }), {
+    x: 0,
+    y: 0,
+    width: 20,
+    height: 10,
+    angle: 0,
+  });
+  // the image's x runs down the lot: turned 90°, around its centre
+  assert.deepEqual(fromPoints('0,0=0,0;400,0=0,20', { width: 400, height: 200 }), {
+    x: -15,
+    y: 5,
+    width: 20,
+    height: 10,
+    angle: 90,
+  });
+  assert.throws(() => fromPoints('1,2=3', { width: 1, height: 1 }), /two pixels/);
+});
+
+test('a lock left by a process that died is taken over at once', () => {
+  const d = copyOf('stale'),
+    f = path.join(d, 'scenarios', 'current.json');
+  fs.writeFileSync(f + '.lock', JSON.stringify({ pid: 2 ** 22 + 7, host: os.hostname(), token: 'x', at: Date.now() }));
+  const t0 = Date.now();
+  assert.equal(
+    withLock(f, () => 'done'),
+    'done',
+  );
+  assert.ok(Date.now() - t0 < 2000);
+  assert.ok(!fs.existsSync(f + '.lock'));
+});
+
+test('a broken file is named in the error; render and compare refuse what is not there', async () => {
+  const d = copyOf('broken');
+  await assert.rejects(runIn(d, 'render', '--level', '7', '--out', path.join(tmp, 'x.jpg')), /no level 7/);
+  await assert.rejects(runIn(d, 'compare', 'd-entry', '--out', path.join(tmp, 'y.jpg')), /is a door/);
+  await assert.rejects(runIn(d, 'render', '--inside', 'nope'), /nope does not exist/);
+  fs.writeFileSync(
+    path.join(d, 'photos', 'photos.json'),
+    JSON.stringify({ format: 1, photos: { a: { file: 'a.jpg' }, b: { file: 'b.jpg' }, c: { file: 'c.jpg' } } }),
+  );
+  await assert.rejects(runIn(d, 'sheet', '--all', '--per-page', '2', '--page', '3'), /--page goes from 1 to 2/);
+  fs.writeFileSync(path.join(d, 'house.json'), '{ "id": ');
+  await assert.rejects(runIn(d, 'summary'), /house\.json is not valid JSON/);
+});
+
+test('houses: --default, --remove and new-house --keep-default work on the config only', async () => {
+  const cfg = path.join(tmp, 'config.houses.json'),
+    was = process.env.FLOORPLAN3D_CONFIG;
+  process.env.FLOORPLAN3D_CONFIG = cfg;
+  try {
+    const say = async (...a) => {
+      const l = [];
+      await main(a, t => l.push(t));
+      return l.join('\n');
+    };
+    await say('new-house', 'one', path.join(tmp, 'h-one'), '--example');
+    await say('new-house', 'two', path.join(tmp, 'h-two'), '--keep-default');
+    assert.equal(JSON.parse(fs.readFileSync(cfg, 'utf8')).default, 'one');
+    await say('houses', '--default', 'two');
+    assert.equal(JSON.parse(fs.readFileSync(cfg, 'utf8')).default, 'two');
+    await say('houses', '--remove', 'two');
+    const raw = JSON.parse(fs.readFileSync(cfg, 'utf8'));
+    assert.deepEqual([raw.houses.map(h => h.id), raw.default], [['one'], undefined]);
+    assert.ok(fs.existsSync(path.join(tmp, 'h-two', 'house.json')), 'the folder stays');
+    await assert.rejects(say('houses', '--house', 'one'), /works on the config/);
+    await assert.rejects(say('houses', '--remove', 'nope'), /not in/);
+  } finally {
+    process.env.FLOORPLAN3D_CONFIG = was;
+  }
 });

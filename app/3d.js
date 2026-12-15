@@ -442,12 +442,23 @@ function enter(id, from = 'x-y-') {
   for (const x of document.querySelectorAll('[data-v]')) x.setAttribute('aria-pressed', 'false');
   build();
   const cx = (a + c) / 2,
-    cz = (b + e) / 2,
-    dx = ((c - a) / 2) * 0.7,
-    dz = ((e - b) / 2) * 0.7;
+    cz = (b + e) / 2;
   lamp.position.set(cx, z + ceilingOf(r, H) - 0.4, cz);
   lamp.intensity = 0.9;
-  pos([cx + sx * dx, z + 1.6, cz + sz * dz], [cx - sx * dx * 0.25, z + 1.35, cz - sz * dz * 0.25]);
+  // from the corner, unless something stands right in front of the eye there (a door leaf, a wardrobe):
+  // then a little further in, towards the middle
+  const look = new THREE.Raycaster();
+  look.far = 0.9;
+  for (const k of [0.7, 0.5, 0.3, 0.05]) {
+    const dx = ((c - a) / 2) * k,
+      dz = ((e - b) / 2) * k,
+      eye = new THREE.Vector3(cx + sx * dx, z + 1.6, cz + sz * dz),
+      at = new THREE.Vector3(cx - sx * dx * 0.25, z + 1.35, cz - sz * dz * 0.25);
+    look.set(eye, at.clone().sub(eye).normalize());
+    if (k > 0.05 && look.intersectObjects(G.children, true).length) continue;
+    pos(eye.toArray(), at.toArray());
+    break;
+  }
   ctl.minDistance = 0.3;
   ctl.maxDistance = 60;
 }

@@ -87,6 +87,23 @@ test(
       }),
     );
     await assert.rejects(sheet({ items: [], out: path.join(tmp, 'none.jpg') }), /no image/);
+    // more photos than a page holds: one image per page, and the answer says which
+    const ex = path.join(tmp, 'example');
+    for (const f of ['f-01', 'f-02', 'f-03']) fs.copyFileSync(plan, path.join(ex, 'photos', f + '.jpg'));
+    fs.writeFileSync(
+      path.join(ex, 'photos', 'photos.json'),
+      JSON.stringify({
+        format: 1,
+        photos: Object.fromEntries(['f-01', 'f-02', 'f-03'].map(f => [f, { file: f + '.jpg' }])),
+      }),
+    );
+    const said = [];
+    const second = path.join(tmp, 'sheet-2.jpg');
+    await main(['sheet', '--all', '--per-page', '2', '--page', '2', '--folder', ex, '--out', second], l =>
+      said.push(l),
+    );
+    assert.match(said.join('\n'), /^1 photo\(s\) in .*\(page 2 of 2, 3 in all/);
+    assert.equal(fs.readFileSync(second).readUInt16BE(0), 0xffd8, 'a JPEG');
     if (noWebgl) return;
     const out = path.join(tmp, 'compare.jpg');
     await main(['compare', 'living', '--folder', path.join(tmp, 'example'), '--out', out], () => {});

@@ -28,9 +28,41 @@ function edit(ctx, fn) {
     const was = copy(h);
     fn(h, h);
     checkHouseChange(was, h);
-  });
+  }, ctx.guard());
 }
 const where = ctx => (ctx.opts['in-scenario'] ? ` in scenario ${ctx.scenarioId()}` : '');
+/**
+ * Placement of an image from two of its pixels whose place on the lot is known ("120,340=0,0;980,350=12,0"):
+ * scale, turn and position, as baseImage fields (turned around the image's centre).
+ */
+export function fromPoints(text, size) {
+  const pairs = String(text || '')
+    .split(';')
+    .map(p => p.split('=').map(q => q.split(',').map(v => Number(v.trim()))));
+  const ok =
+    pairs.length === 2 && pairs.every(p => p.length === 2 && p.every(q => q.length === 2 && q.every(Number.isFinite)));
+  if (!ok)
+    throw fail('--points is "px,py=x,y;px,py=x,y": two pixels of the image and where each is on the lot, in metres');
+  const [[p1, w1], [p2, w2]] = pairs;
+  const du = [p2[0] - p1[0], p2[1] - p1[1]],
+    dw = [w2[0] - w1[0], w2[1] - w1[1]],
+    lu = Math.hypot(...du),
+    lw = Math.hypot(...dw);
+  if (lu < 5 || lw < 0.5) throw fail('--points: take two points far apart (at least 5 pixels and 0.5 m)');
+  const s = lw / lu,
+    t = Math.atan2(dw[1], dw[0]) - Math.atan2(du[1], du[0]),
+    cos = Math.cos(t),
+    sin = Math.sin(t);
+  const c = [size.width / 2 - p1[0], size.height / 2 - p1[1]],
+    cx = w1[0] + s * (c[0] * cos - c[1] * sin),
+    cy = w1[1] + s * (c[0] * sin + c[1] * cos),
+    width = size.width * s,
+    height = size.height * s;
+  let deg = (t * 180) / Math.PI;
+  deg = ((((deg + 180) % 360) + 360) % 360) - 180;
+  const r = v => Math.round(v * 1000) / 1000;
+  return { x: r(cx - width / 2), y: r(cy - height / 2), width: r(width), height: r(height), angle: r(deg) };
+}
 const point = (text, name) => {
   const p = String(text || '')
     .split(',')
@@ -82,7 +114,7 @@ export default [
         mats = eff.materials || {};
       const used = new Set(c.items.filter(isArea).map(r => floorOf(r, eff)));
       const lines = [
-        `${eff.name} (${eff.id}) · locale ${eff.locale || 'en'} · default scenario ${eff.defaultScenario || 'current'}`,
+        `${eff.name} (${eff.id}) · house.json v${h.version || 0} · locale ${eff.locale || 'en'} · default scenario ${eff.defaultScenario || 'current'}`,
         `lot ${eff.lot?.width} × ${eff.lot?.depth} m`,
         `defaults: ${JSON.stringify(eff.defaults || {})}`,
         `materials: ${Object.entries(mats)
@@ -92,6 +124,9 @@ export default [
           )
           .join(', ')}  (* = a floor in use)`,
         `fences: ${(eff.fences || []).map((f, i) => `${i} ${f.name || f.type} (${f.type || 'railing'})`).join(', ') || 'none'}`,
+        `surroundings: ${(eff.surroundings || []).map((x, i) => `${i} ${x.name || '?'} ${x.color || x.material || ''}`.trim()).join(', ') || 'none'}`,
+        `labels: ${(eff.labels || []).map((x, i) => `${i} "${x.text}"${x.style ? ` (${x.style})` : ''}`).join(', ') || 'none'}`,
+        `references: ${eff.references ? Object.keys(eff.references).join(', ') : 'none'}${eff.north ? ` · north arrow at ${eff.north.x},${eff.north.y}` : ''}`,
         `aerial photo: ${eff.baseImage ? `${eff.baseImage.file} at ${eff.baseImage.x},${eff.baseImage.y} ${fmt(eff.baseImage.width)} × ${fmt(eff.baseImage.height)} m` : 'none'}`,
       ];
       if (c.house) lines.push(`scenario ${c.id} changes: ${JSON.stringify(c.house)}`);
@@ -101,12 +136,14 @@ export default [
   {
     name: 'house-set',
     group: 'House',
+    writes: true,
     usage: 'house-set <path>=<value> ... [--in-scenario]',
     help: 'e.g. house-set defaults.ceilingHeight=2.7 lot.width=12 name="Beach house" (empty value removes)',
     more:
       'Numbers, true/false and JSON ([..], {..}) are parsed; anything else is text. Paths: FORMAT.md, "House".\n' +
-      'A number in the path is a position in a list (surroundings.2.color=#777777); path+=value adds to a list\n' +
-      '(labels+=\'{"text":"Main St","x":5,"y":-2,"style":"street"}\'); surroundings.2= removes that entry.',
+      'A number in the path is a position in a list (surroundings.2.color=#777777: house lists them with their\n' +
+      'positions); path+=value adds to a list (labels+=\'{"text":"Main St","x":5,"y":-2,"style":"street"}\');\n' +
+      'surroundings.2= removes that entry. Names, notes, colours and other text keys stay text (name=2024).',
     args: [1, Infinity],
     options: { 'in-scenario': 'bool' },
     run: ctx => {
@@ -114,7 +151,8 @@ export default [
         const i = p.indexOf('='),
           append = i > 1 && p[i - 1] === '+';
         if (i < 1) throw fail(`expected path=value, got "${p}"`);
-        return [p.slice(0, append ? i - 1 : i), looseValue(p.slice(i + 1)), append];
+        const key = p.slice(0, append ? i - 1 : i);
+        return [key, looseValue(p.slice(i + 1), key), append];
       });
       if (sets.some(([k]) => /^(format|id)$/.test(k))) throw fail('format and id cannot change');
       if (ctx.opts['in-scenario'] && sets.some(([k]) => /^(name|locale|defaultScenario)$/.test(k)))
@@ -144,6 +182,7 @@ export default [
   {
     name: 'material',
     group: 'House',
+    writes: true,
     usage:
       'material <key> [--color #rrggbb] [--name "..."] [--source "..."] [--glossy] [--pattern relief|none] [--in-scenario]',
     help: 'creates or changes a finish (floors use it by key: set <room> floor=<key>)',
@@ -175,6 +214,7 @@ export default [
   {
     name: 'material-remove',
     group: 'House',
+    writes: true,
     usage: 'material-remove <key> [--in-scenario]',
     help: 'removes a finish nothing uses',
     args: [1, 1],
@@ -207,6 +247,7 @@ export default [
   {
     name: 'fence-add',
     group: 'House',
+    writes: true,
     usage:
       'fence-add <name> --from x,y --to x,y [--type wall|railing|gate|feature] [--height m] [--thickness m] [--material key] [--color #hex] [--in-scenario]',
     help: 'a wall, railing or gate on the lot (the house wall does the job where it touches)',
@@ -239,6 +280,7 @@ export default [
   {
     name: 'fence-remove',
     group: 'House',
+    writes: true,
     usage: 'fence-remove <name|index> [--in-scenario]',
     help: 'removes a fence (see house for names and indexes)',
     args: [1, 1],
@@ -259,9 +301,16 @@ export default [
   {
     name: 'base',
     group: 'House',
-    usage: 'base <image> [--x -4] [--y -4] [--width m] [--height m] [--opacity 0.85] [--angle deg]',
+    writes: true,
+    usage:
+      'base <image> [--points "px,py=x,y;px,py=x,y"] [--x -4] [--y -4] [--width m] [--height m] [--opacity 0.85] [--angle deg]',
     help: 'puts an aerial photo or a scanned plan under the editor, in metres',
-    more: 'The image is copied into base/ with a plain name. Without --width, it spans the lot plus 4 m each side;\nwithout --height, it keeps its proportions. Change the numbers until the walls sit on the photo.\nbase --remove takes it away (the file stays in base/).',
+    more:
+      'The image is copied into base/ with a plain name. --points places it from two pixels whose spot on the lot you\n' +
+      'know (two corners of the lot, say: "120,340=0,0;980,350=12,0"): scale, turn and position come out of them.\n' +
+      "Without --points and --width, it starts 4 m left of the lot and is the lot's width plus 8 m wide; its height\n" +
+      'follows the image. Change the numbers until the walls sit on the photo. base --remove takes it away\n' +
+      '(the file stays in base/).',
     args: [0, 1],
     options: {
       x: 'number',
@@ -271,6 +320,7 @@ export default [
       opacity: 'number',
       angle: 'number',
       remove: 'bool',
+      points: 'text',
     },
     run: ctx => {
       const o = ctx.opts,
@@ -280,9 +330,11 @@ export default [
         if (ctx.args.length) throw fail('base --remove takes no image');
         return ctx.done(
           'aerial photo removed',
-          H.changeHouse(h => void delete h.baseImage),
+          H.changeHouse(h => void delete h.baseImage, ctx.guard()),
         );
       }
+      if (o.points != null && ['x', 'y', 'width', 'height', 'angle'].some(k => o[k] != null))
+        throw fail('--points works out x, y, width, height and angle: give one or the other');
       const cur = H.house.baseImage || null;
       if (!ctx.args.length && !cur) throw fail('base <image>: no aerial photo yet');
       if (o.opacity != null && !(o.opacity >= 0 && o.opacity <= 1)) throw fail('--opacity goes from 0 to 1');
@@ -299,8 +351,9 @@ export default [
         fs.copyFileSync(src, path.join(H.folder, 'base', name));
         file = 'base/' + name;
         size = imageSize(src);
-      }
-      const next = { ...(cur || {}), file };
+      } else if (o.points != null) size = imageSize(path.join(H.folder, file));
+      if (o.points != null && !size) throw fail('--points: the size of the image could not be read (a JPEG or PNG)');
+      const next = { ...(cur || {}), file, ...(o.points != null ? fromPoints(o.points, size) : {}) };
       next.x = o.x ?? next.x ?? -4;
       next.y = o.y ?? next.y ?? -4;
       next.width = o.width ?? (ctx.args.length ? null : next.width) ?? lot.width + 8;
@@ -314,10 +367,12 @@ export default [
       if (next.angle === 0) delete next.angle;
       const r = H.changeHouse(h => {
         h.baseImage = next;
-      });
-      ctx.done(`aerial photo ${file} at ${next.x},${next.y}, ${fmt(next.width)} × ${fmt(next.height)} m`, r, {
-        baseImage: next,
-      });
+      }, ctx.guard());
+      ctx.done(
+        `aerial photo ${file} at ${next.x},${next.y}, ${fmt(next.width)} × ${fmt(next.height)} m${next.angle ? `, turned ${next.angle}°` : ''}`,
+        r,
+        { baseImage: next },
+      );
     },
   },
 ];

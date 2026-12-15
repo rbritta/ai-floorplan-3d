@@ -17,12 +17,13 @@ Each feature has a fixed number. A new feature goes at the end of its group with
 | F1.7 | Outdoor areas (garage, yard, pool, lawn) | `add outdoor` | ✅ |
 | F1.8 | Object as a box with height and colour (furniture placeholder) | `add object` | ✅ |
 | F1.9 | Items kept off the plan | `onPlan=false`, editor list | ✅ |
-| F1.10 | Aerial photo or scanned plan as background, to scale | `baseImage` | ✅ |
+| F1.10 | Aerial photo or scanned plan as background, to scale; placed from two known spots | `base`, `base --points` | ✅ |
 | F1.11 | Reference outlines (roof seen from above, area on the deed) | `references` | ✅ |
 | F1.12 | Levels: rooms on several floors, each with its own walls | `level`, level selector, `--level` | ✅ |
 | F1.13 | Wall thickness and parapet height for the house or a scenario | `defaults.wallThickness`, `defaults.parapet` | ✅ |
 | F1.14 | Doors and windows follow the room side they are on when it moves | `edge`, `set`, `align`, editor | ✅ |
-| F1.15 | A door added without `rot` takes it from the nearest wall | `add door` | ✅ |
+| F1.15 | A door added without `rot` takes it from the nearest wall (and says when no wall is near) | `add door` | ✅ |
+| F1.16 | Straight walls: a side shared with another room keeps its wall on the line for its whole length; the inside measure of each room | `core.build`, `summary`, `edge --inside` | ✅ |
 
 ## F2 Measuring and checking
 
@@ -37,6 +38,10 @@ Each feature has a fixed number. A new feature goes at the end of its group with
 | F2.7 | Plan walls layer: the walls the 3D view builds, drawn on the plan | `plan.html`, "Walls" | ✅ |
 | F2.8 | Every room has a way in from outside; a door on its wall line, no wider than the wall; openings not drawn over each other; window top under the ceiling; outer walls inside the lot | `validate` | ✅ |
 | F2.9 | The plan as data | `summary --json` | ✅ |
+| F2.10 | Each problem with a code and its numbers; warnings that fail a script | `validate --json`, `validate --strict` | ✅ |
+| F2.11 | Storeys: a floor inside the room below, a step inside one storey, an upper room over nothing | `validate` | ✅ |
+| F2.12 | A dragged room snaps to the edges of the rooms beside it | `plan.html` | ✅ |
+| F2.13 | Who cuts whom: a change that makes or ends an L shape says so | `set`, `move`, `edge` | ✅ |
 
 ## F3 3D
 
@@ -66,7 +71,8 @@ Each feature has a fixed number. A new feature goes at the end of its group with
 | F4.7 | Two people changing the same item: the second is told, nobody loses work silently | three-way merge, exit code 4, the page reloads | ✅ |
 | F4.8 | A note on each change, shown in the history; a version by its number | `--note`, `history`, `restore v12` | ✅ |
 | F4.9 | Rename and remove a scenario (its history stays, and it comes back) | `scenario-rename`, `scenario-remove`, `restore` | ✅ |
-| F4.10 | Refuse a change when the scenario moved on since it was read | `--if-version` | ✅ |
+| F4.10 | Refuse a change when the scenario, `house.json` or the photo catalog moved on since it was read | `--if-version` | ✅ |
+| F4.11 | Removed scenarios: listed, with their history, and an id used again goes on after its last version | `scenarios --removed`, `history` | ✅ |
 
 ## F5 Photos
 
@@ -89,6 +95,7 @@ Each feature has a fixed number. A new feature goes at the end of its group with
 | F6.1 | JPEG render of the 3D view or the plan, without opening a browser | `render` | ✅ |
 | F6.2 | 3D from inside (from two opposite corners) and from above next to the room's photos | `compare`, `render --inside --from` | ✅ |
 | F6.3 | Render at phone size | `render --phone` | ✅ |
+| F6.4 | Contact sheets in pages, small enough for a model to read | `sheet --page`, `--per-page` | ✅ |
 
 ## F7 Use
 
@@ -98,11 +105,13 @@ Each feature has a fixed number. A new feature goes at the end of its group with
 | F7.2 | Read-only mode | header `x-floorplan-readonly` | ✅ |
 | F7.3 | Works behind a reverse proxy under any path prefix | relative URLs under `/h/<house>/` | ✅ |
 | F7.4 | New house from the template | `new-house` | ✅ |
-| F7.5 | Pages also run as a claude.ai artifact, as a static site or on their own in the browser | `app/data.js`, `export --static` | ✅ |
+| F7.5 | Pages also run as a static site or on their own in the browser; as a claude.ai artifact, the data layer reads one scenario from the artifact's database, but no command publishes one yet | `app/data.js`, `export --static` | 🔶 |
 | F7.6 | Pages in English and Brazilian Portuguese | `app/strings.js`, `locale` | ✅ |
 | F7.7 | Only known host names are answered (DNS rebinding) | `allowedHosts` | ✅ |
 | F7.8 | House settings from the CLI: lot, defaults, materials, fences, surroundings, labels, aerial photo, checked on every change | `house-set` (with list positions and `+=`), `material`, `fence-add`, `base` | ✅ |
-| F7.9 | Which house a command uses: `--house`, the config's `default`, or the only one; never a guess between several | `pickHouse`, `new-house` | ✅ |
+| F7.9 | Which house a command uses: `--house`, the config's `default`, or the only one; never a guess between several | `pickHouse`, `new-house`, `houses --default` | ✅ |
+| F7.10 | Take a house out of the config (its folder stays) | `houses --remove` | ✅ |
+| F7.11 | A save that does not reach the server stays on the page and is sent again when the server is back | `plan.html` | ✅ |
 
 ## F8 For AI agents
 
@@ -121,4 +130,4 @@ Each feature has a fixed number. A new feature goes at the end of its group with
 | F9.1 | Plan as SVG | `export --svg` | ✅ |
 | F9.2 | Plan as DXF (R12, metres with `$INSUNITS`, one layer per kind, one level above the other, accents as `\U+XXXX`) | `export --dxf` | ✅ |
 | F9.3 | 3D model as glTF (.glb), with named nodes | `export --gltf` | ✅ |
-| F9.4 | Static site of the pages, read-only, with an editable copy in the visitor's browser | `export --static` | ✅ |
+| F9.4 | Static site of the pages, read-only, with an editable copy in the visitor's browser; notes and photos not on show left out unless asked | `export --static [--with-notes] [--all-photos]` | ✅ |

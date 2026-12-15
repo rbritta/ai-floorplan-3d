@@ -11,7 +11,8 @@ import { fail, readConfig, readJson, writeJson, withLock, historyOf } from './ho
 import { isInnerPath } from './core.js';
 
 export const PHOTO_ID = /^[a-z0-9][a-z0-9-]{0,40}$/;
-const IMAGE = /\.(jpe?g|png|webp|bmp|tiff?|heic|avif)$/i;
+const IMAGE = /\.(jpe?g|png|webp|bmp|tiff?|heic|heif|avif)$/i,
+  VIDEO = /\.(mp4|mov|m4v|avi|mkv|webm|3gp)$/i;
 
 const photoDir = folder => path.join(folder, 'photos');
 const catalogFile = folder => path.join(photoDir(folder), 'photos.json');
@@ -32,26 +33,43 @@ export function readCatalog(folder) {
   return { format: 1, photos };
 }
 
-/** Changes the catalog in a synchronous function, keeping the previous one in history/_photos/. */
-export function changeCatalog(folder, change) {
+/**
+ * Changes the catalog in a synchronous function, keeping the previous one in history/_photos/. The catalog has a
+ * version like a scenario: `ifVersion` refuses if it moved on (409), `note` says why.
+ */
+export function changeCatalog(folder, change, { ifVersion = null, note = null, origin = 'cli' } = {}) {
   return withLock(catalogFile(folder), () => {
     const cat = readCatalog(folder),
-      before = JSON.stringify(cat);
+      before = JSON.stringify(cat),
+      version = cat.version || 0;
+    if (ifVersion != null && version !== ifVersion)
+      throw fail(`the photo catalog changed (version ${version}, you had ${ifVersion})`, 409);
     const r = change(cat);
-    if (JSON.stringify(cat) === before) return { changed: false, r };
-    if (fs.existsSync(catalogFile(folder))) history(folder).keep(JSON.parse(before), { always: true });
+    if (JSON.stringify(cat) === before) return { version, changed: false, r };
+    const old = JSON.parse(before);
+    if (fs.existsSync(catalogFile(folder)))
+      history(folder).keep(old, { origin: old.origin, always: true, version: old.version || 0 });
+    cat.version = version + 1;
+    cat.updated = new Date().toISOString();
+    cat.origin = origin;
+    if (note) cat.note = String(note).slice(0, 200);
+    else delete cat.note;
     writeJson(catalogFile(folder), cat);
-    return { changed: true, r };
+    return { version: cat.version, changed: true, r };
   });
 }
 export const catalogHistory = folder => history(folder).list();
 export const catalogHistoryEntries = (folder, limit) => history(folder).entries(limit);
-export function restoreCatalog(folder, file) {
-  if (!file) throw fail('restore photos <file>: say which version (see history photos)');
+export function restoreCatalog(folder, file, { ifVersion = null, note = null } = {}) {
+  if (!file) throw fail('restore photos <version>: a file name or v<number> (see history photos)');
   const old = history(folder).read(file);
-  return changeCatalog(folder, cat => {
-    cat.photos = old.photos;
-  });
+  return changeCatalog(
+    folder,
+    cat => {
+      cat.photos = old.photos;
+    },
+    { ifVersion, origin: 'restore', note: `back to version ${old.version ?? '?'}` + (note ? `: ${note}` : '') },
+  );
 }
 
 /** The image of a photo. A `file` that would leave photos/ is refused. */
@@ -84,7 +102,15 @@ export function ffmpeg(args, { stderr = false } = {}) {
       err += d;
     });
     p.on('error', e => ko(fail(`ffmpeg did not run (${e.message}); install it or set FLOORPLAN3D_FFMPEG`, 500)));
-    p.on('close', c => (c === 0 ? ok(err) : ko(fail(`ffmpeg exited with ${c}: ${err.slice(-400)}`, 500))));
+    p.on('close', c => {
+      if (c === 0) return ok(err);
+      // Windows gives the exit code unsigned (3199971767 is -1094995529, "invalid data"); the message is in the
+      // last lines, and the lines that say "Error" are the ones that matter
+      const code = c > 0x7fffffff ? c - 2 ** 32 : c,
+        lines = err.split(/\r?\n/).filter(Boolean),
+        said = lines.filter(l => /error|invalid|no such|not found|unknown/i.test(l));
+      ko(fail(`ffmpeg failed (${code}): ${(said.length ? said : lines).slice(-3).join(' / ') || 'no message'}`, 500));
+    });
   });
 }
 const toJpeg = (from, to, side) =>
@@ -119,23 +145,29 @@ const sha1 = file => createHash('sha1').update(fs.readFileSync(file)).digest('he
  * Conversion happens under temporary names; ids are given under the catalog lock, so two imports never collide.
  * Returns { imported: [{ id, from }], skipped: [{ from, why, id? }] }.
  */
-export async function importPhotos(folder, sources, { prefix = 'f', source = '', sourceOf = null } = {}) {
+export async function importPhotos(folder, sources, { prefix = 'f', source = '', sourceOf = null, guard = {} } = {}) {
   if (!PHOTO_ID.test(prefix)) throw fail('prefix: lowercase letters, digits and hyphens');
-  const files = [];
+  const files = [],
+    skipped = [];
   for (const f of sources) {
     if (!fs.existsSync(f)) throw fail(`${f} does not exist`, 404);
     if (fs.statSync(f).isDirectory())
       for (const g of fs.readdirSync(f).sort()) {
-        if (IMAGE.test(g)) files.push(path.join(f, g));
+        const full = path.join(f, g);
+        if (IMAGE.test(g)) files.push(full);
+        else if (fs.statSync(full).isFile())
+          skipped.push({ from: full, why: VIDEO.test(g) ? 'a video: frames pulls photos from it' : 'not an image' });
       }
     else files.push(f);
   }
-  if (!files.length) throw fail('no image to import');
+  if (!files.length) {
+    if (skipped.length) return { imported: [], skipped };
+    throw fail('no image to import');
+  }
   const dir = photoDir(folder);
   fs.mkdirSync(path.join(dir, 'thumbs'), { recursive: true });
   const work = fs.mkdtempSync(path.join(folder, 'photos-import-')),
-    ready = [],
-    skipped = [];
+    ready = [];
   try {
     const known = new Map(Object.entries(readCatalog(folder).photos).map(([id, p]) => [p.sha1, id]));
     for (const [i, f] of files.entries()) {
@@ -165,18 +197,22 @@ export async function importPhotos(folder, sources, { prefix = 'f', source = '',
       ready.push({ from: f, big, small, note, hash });
     }
     if (!ready.length) return { imported: [], skipped };
-    const { r } = changeCatalog(folder, cat => {
-      const next = nextId(cat, prefix);
-      return ready.map(x => {
-        let id = next();
-        while (cat.photos[id] || fs.existsSync(path.join(dir, id + '.jpg'))) id = next();
-        fs.renameSync(x.big, path.join(dir, id + '.jpg'));
-        fs.renameSync(x.small, thumbnail(folder, id));
-        cat.photos[id] = { file: id + '.jpg', source: x.note, description: '', tags: [], sha1: x.hash };
-        return { id, from: x.from };
-      });
-    });
-    return { imported: r, skipped };
+    const { r, version } = changeCatalog(
+      folder,
+      cat => {
+        const next = nextId(cat, prefix);
+        return ready.map(x => {
+          let id = next();
+          while (cat.photos[id] || fs.existsSync(path.join(dir, id + '.jpg'))) id = next();
+          fs.renameSync(x.big, path.join(dir, id + '.jpg'));
+          fs.renameSync(x.small, thumbnail(folder, id));
+          cat.photos[id] = { file: id + '.jpg', source: x.note, description: '', tags: [], sha1: x.hash };
+          return { id, from: x.from };
+        });
+      },
+      guard,
+    );
+    return { imported: r, skipped, version };
   } finally {
     fs.rmSync(work, { recursive: true, force: true });
   }
@@ -186,7 +222,7 @@ export async function importPhotos(folder, sources, { prefix = 'f', source = '',
  * Frames of a video. `scenes` (0 to 1) takes the first frame and one per scene change; otherwise one every `every` seconds.
  * Each frame becomes a photo with the source "video <name> mm:ss". Returns what importPhotos returns.
  */
-export async function frames(folder, video, { every = 2, scenes = null, prefix = 'v', max = 80 } = {}) {
+export async function frames(folder, video, { every = 2, scenes = null, prefix = 'v', max = 80, guard = {} } = {}) {
   if (!fs.existsSync(video)) throw fail(`${video} does not exist`, 404);
   if (scenes != null && !(scenes > 0 && scenes < 1)) throw fail('--scenes goes from 0 to 1 (e.g. 0.3)');
   if (scenes == null && !(every > 0)) throw fail('--every is a number of seconds above 0');
@@ -198,7 +234,9 @@ export async function frames(folder, video, { every = 2, scenes = null, prefix =
       ['-i', video, '-vf', vf, '-fps_mode', 'vfr', '-frames:v', String(max), '-q:v', '3', path.join(tmp, 'q%04d.jpg')],
       { stderr: true },
     );
-    const times = [...log.matchAll(/pts_time:([\d.]+)/g)].map(m => Number(m[1]));
+    const times = [...log.matchAll(/pts_time:([\d.]+)/g)].map(m => Number(m[1])),
+      d = log.match(/Duration: (\d+):(\d+):([\d.]+)/),
+      duration = d ? Number(d[1]) * 3600 + Number(d[2]) * 60 + Number(d[3]) : null;
     const files = fs
       .readdirSync(tmp)
       .filter(f => f.endsWith('.jpg'))
@@ -206,10 +244,16 @@ export async function frames(folder, video, { every = 2, scenes = null, prefix =
       .map(f => path.join(tmp, f));
     if (!files.length) throw fail('no frame came out of the video');
     const mmss = t => `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
-    return await importPhotos(folder, files, {
+    const r = await importPhotos(folder, files, {
       prefix,
+      guard,
       sourceOf: (_f, i) => `video ${path.basename(video)} ${times[i] != null ? mmss(times[i]) : ''}`.trim(),
     });
+    // stopped by --max with video left: say where, so the rest is not lost without anyone knowing
+    const last = times.length ? times[times.length - 1] : null;
+    if (files.length >= max && duration != null && last != null && duration - last > (scenes != null ? 1 : every))
+      r.stopped = { at: mmss(last), of: mmss(duration), max };
+    return r;
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }

@@ -60,7 +60,7 @@ A history file is `<date>-<time>[-v<version>][-<origin>].json`: the version and 
 
 **Areas** (`area`, `summary`, the plan header): *rooms* is the room rectangles, an overlap counted once; *usable* is their floor without the walls (per room in `summary`); *built* is floor plus walls; *rooms + garage* adds the garages to *rooms*.
 
-**Walls** are worked out from the rooms of each level: where two rooms touch, one wall of `defaults.wallThickness` centred on the shared line; where a room meets the outside, a wall that thickness outside its edge. Two rooms closer than two wall thicknesses get one wall filling the gap. An outdoor area drawn up to the outer face of the wall (a wall's thickness beyond the room's edge) meets it without a gap.
+**Walls** are worked out from the rooms of each level: where two rooms touch, one wall of `defaults.wallThickness` centred on the shared line; where a room meets the outside, a wall that thickness outside its edge. A side that touches another room anywhere along it is a shared side, and its wall stays on the line for the whole side, also where the other room stops: a straight wall, as built, not one with a half-wall step. So a room's *inside* (wall face to wall face, what a tape measures; `summary` shows it) is its rectangle less half a wall on each shared side. Two rooms closer than two wall thicknesses get one wall filling the gap. An outdoor area drawn up to the outer face of the wall (a wall's thickness beyond the room's edge) meets it without a gap.
 
 ### Door
 
@@ -76,7 +76,7 @@ A history file is `<date>-<time>[-v<version>][-<origin>].json`: the version and 
 | `color` | colour of the leaf, like `#8a5a35` |
 | `level` | the level of the wall it is in |
 
-A door has no `h`: the wall gives the depth of the opening. An older file with `h` on a door still opens, and the next write drops it.
+A door has no `h`: the wall gives the depth of the opening. An older file with `h` on a door still opens, and `h` is dropped when that door is next saved.
 
 ### Window
 
@@ -95,6 +95,7 @@ A door has no `h`: the wall gives the depth of the opening. An older file with `
 | field | meaning |
 |---|---|
 | `format` | 1 |
+| `version`, `updated`, `origin`, `note` | written by the tool on every change, as in a scenario (`house-set` refuses them); a file without `version` is version 0 |
 | `id`, `name` | the id matches the config |
 | `locale` | language of the pages: `en` or `pt-BR` |
 | `defaultScenario` | usually `current` |
@@ -124,7 +125,29 @@ The CLI changes these with `house-set`, `material`, `fence-add`, `fence-remove` 
 ## Photo catalog (`photos/photos.json`)
 
 ```json
-{ "format": 1, "photos": { "f-14": { "file": "f-14.jpg", "source": "listing", "description": "Closet: onyx counter...", "tags": [] } } }
+{ "format": 1, "version": 3, "photos": { "f-14": { "file": "f-14.jpg", "source": "listing", "description": "Closet: onyx counter...", "tags": [] } } }
 ```
 
+`version`, `updated`, `origin` and `note` work as in a scenario: every change goes up one version and `history photos` lists the earlier ones.
+
 `source` says where the photo came from. For a video frame it is `video <file> mm:ss`. `description` is what the photo shows, in one sentence, written by whoever looked at it. `sha1` is the hash of the original file, so importing it again does nothing. The tag `discard` keeps a photo in the catalog and out of the lists of photos still to sort (`photos --unassigned`, `--undescribed`, `sheet --unassigned`).
+
+## What `validate` reports
+
+Each problem has a level (`error`: broken; `warning`: probably wrong), the item and, with `--json`, a `code` and its numbers. Exit code 2 on errors, and on warnings too with `--strict`.
+
+| code | level | what |
+|---|---|---|
+| `house`, `material` | error | a house setting or a finish is invalid (`path` says which) |
+| `item`, `field`, `unknown-field`, `duplicate-id` | error | an item is invalid (`field` says which) |
+| `bigger-than-lot` | error | a room bigger than the lot: sizes are metres |
+| `door-not-on-wall` | error | a door with no wall under at least half of it |
+| `outside-lot`, `past-lot` | warning | an item, or an outer wall, past the lot line |
+| `gap`, `step`, `overlap`, `strip` | warning | edges a few cm apart, rooms drawn over each other, a sliver between them (`dist`); `align` fixes most |
+| `door-off-line`, `door-wider`, `door-across-wall` | warning | a door off its wall line (`dist`), wider than the wall (`cover`), or with a wall running into it (`at`) |
+| `window-room`, `window-off-wall`, `window-no-wall`, `window-wider`, `window-top` | warning | a window without its room or wall, wider than it, or above the ceiling |
+| `openings-overlap` | warning | two openings over each other |
+| `no-way-in` | warning | no chain of doors or open walls from outside |
+| `open-to` | warning | `openTo` names a room that does not touch |
+| `level-cut`, `level-step`, `floating` | warning | a floor inside the height of a room below, a step inside one storey, or nothing under most of an upper room (`share`) |
+| `coarse-grid`, `base-image` | warning | the grid is coarse for a far room; the aerial photo is missing |

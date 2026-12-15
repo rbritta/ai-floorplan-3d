@@ -1,9 +1,12 @@
 // Commands that read and change the plan of the open scenario.
 import fs from 'node:fs';
 import path from 'node:path';
-import { byId, need, putItem, removeItem, setFields, openBetween, fail, valueOf } from '../house.js';
+import { byId, need, putItem, removeItem, setFields, openBetween, fail } from '../house.js';
 import {
   TYPES,
+  parseValue,
+  build,
+  holes,
   WALLS,
   box,
   fromBox,
@@ -11,7 +14,6 @@ import {
   validate,
   summary,
   summaryData,
-  areas,
   proposeAlignment,
   carryOpenings,
   isArea,
@@ -26,6 +28,7 @@ import {
   isInnerPath,
   r3,
   fmt,
+  toNumber,
 } from '../core.js';
 
 /** field=value words as an object. */
@@ -35,7 +38,7 @@ export const pairs = list =>
       const i = p.indexOf('=');
       if (i < 1) throw fail(`expected field=value, got "${p}"`);
       const k = p.slice(0, i);
-      return [k, valueOf(k, p.slice(i + 1))];
+      return [k, parseValue(k, p.slice(i + 1))];
     }),
   );
 const itemLine = r => {
@@ -43,8 +46,11 @@ const itemLine = r => {
   const [a, b, c, e] = box(r);
   return `${r.id.padEnd(18)} ${r.type.padEnd(11)} x ${r3(a)}–${r3(c)} y ${r3(b)}–${r3(e)} (${fmt(c - a)} × ${fmt(e - b)})  ${r.name}${r.onPlan === false ? '  [off the plan]' : ''}`;
 };
-/** Rotation of a door at (x, y): 90 when the nearest room edge on its level runs along y, otherwise 0. */
-function nearestWallRot(items, { x, y, level = 0 }) {
+/**
+ * Rotation of a door at (x, y): 90 when the nearest room edge on its level runs along y, otherwise 0; with the
+ * distance to that edge. { rot, d }, or null with no room on its level.
+ */
+function nearestWall(items, { x, y, level = 0 }) {
   const byId = index(items);
   let best = null;
   for (const r of items.filter(r => isRoom(r) && [0, 90].includes(rot180(r)) && levelOf(r, byId) === (level || 0))) {
@@ -59,7 +65,22 @@ function nearestWallRot(items, { x, y, level = 0 }) {
     ])
       if (!best || d < best.d) best = { d, rot };
   }
-  return best ? best.rot : 0;
+  return best;
+}
+/** "a>b" for each room or area that cuts another (an L shape): who takes the overlap. */
+const cutters = items => {
+  const out = new Set();
+  for (const r of items.filter(isArea)) for (const h of holes(r, items)) out.add(`${h.id}>${r.id}`);
+  return out;
+};
+/** What changed in who cuts whom, as text for the answer ("" when nothing did). */
+function lShapes(before, after) {
+  const was = cutters(before),
+    now = cutters(after),
+    say = [];
+  for (const k of now) if (!was.has(k)) say.push(`${k.replace('>', ' now cuts ')} (an L: it takes the overlap)`);
+  for (const k of was) if (!now.has(k)) say.push(`${k.replace('>', ' no longer cuts ')}`);
+  return say.length ? `; ${say.join('; ')}` : '';
 }
 /** Moves the doors and windows of a room that changed, as the plan editor does. Returns their ids. */
 export function carry(c, before, house) {
@@ -108,8 +129,7 @@ export default [
     usage: 'show <id>',
     help: 'one item as JSON',
     args: [1, 1],
-    run: ({ house, scenarioId, args, print }) =>
-      print(JSON.stringify(need(house().scenario(scenarioId()), args[0]), null, 1)),
+    run: ({ house, scenarioId, args, print }) => print(JSON.stringify(need(house().scenario(scenarioId()), args[0]))),
   },
   {
     name: 'area',
@@ -119,10 +139,12 @@ export default [
     more: 'rooms: the room rectangles (an overlap counted once); usable: their floor without the walls;\nbuilt: floor and walls; rooms + garage: the room rectangles and the garages.',
     run: ctx => {
       const { c, h } = scenarioHouse(ctx),
-        ar = areas(c.items, h),
+        d = summaryData(h, c.items, c),
+        ar = d.areas,
         ref = (h.references || {}).areas;
       ctx.out(
-        `rooms ${fmt(ar.rooms)} m² · usable ${fmt(ar.usable)} · built ${fmt(ar.built)} · rooms + garage ${fmt(ar.roomsAndGarage)}` +
+        d.notes.map(n => `note: ${n}\n`).join('') +
+          `rooms ${fmt(ar.rooms)} m² · usable ${fmt(ar.usable)} · built ${fmt(ar.built)} · rooms + garage ${fmt(ar.roomsAndGarage)}` +
           (ref
             ? ` · ${ref.source || 'reference'}: ` +
               [
@@ -133,22 +155,27 @@ export default [
                 .map(([k, v]) => `${k} ${fmt(v)}`)
                 .join(', ')
             : ''),
-        { ...ar, reference: ref || null },
+        { ...ar, reference: ref || null, notes: d.notes },
       );
     },
   },
   {
     name: 'validate',
     group: 'Read',
-    usage: 'validate',
+    usage: 'validate [--strict]',
     help: 'problems: invalid fields, walls drawn twice, doors off walls, rooms off the lot... (exit code 2 on errors)',
+    more:
+      'Errors: what is broken (an invalid field, a door on no wall, a room bigger than the lot). Warnings: what is\n' +
+      'probably wrong (edges a few cm apart, a room with no way in). Exit code 2 on errors; with --strict, on warnings\n' +
+      'too. With --json each problem has a code (gap, step, door-not-on-wall, no-way-in...) and its numbers.',
+    options: { strict: 'bool' },
     run: ctx => {
       const { c, h } = scenarioHouse(ctx),
         p = validate(h, c.items);
       const img = h.baseImage && h.baseImage.file;
       if (img && isInnerPath(img) && !fs.existsSync(path.join(ctx.house().folder, img)))
-        p.push({ level: 'warning', id: null, msg: `baseImage ${img} is not in the house folder` });
-      if (p.some(x => x.level === 'error')) ctx.exitCode = 2;
+        p.push({ level: 'warning', id: null, code: 'base-image', msg: `baseImage ${img} is not in the house folder` });
+      if (p.some(x => x.level === 'error' || (ctx.opts.strict && x.level === 'warning'))) ctx.exitCode = 2;
       ctx.out(
         p.length
           ? p.map(x => `${x.level.padEnd(7)} ${String(x.id ?? '-').padEnd(18)} ${x.msg}`).join('\n')
@@ -161,24 +188,29 @@ export default [
   {
     name: 'set',
     group: 'Change',
+    writes: true,
     usage: 'set <id> field=value ...',
     help: 'e.g. set suite floor=wood notes="..." (an empty value removes the field)',
     more: 'Changing x, y, w, h of a room moves its doors and windows along. To move one side of a room, use edge.\nFields per type: FORMAT.md.',
     args: [2, Infinity],
     run: ({ args, change, done, house }) => {
       const fields = pairs(args.slice(1));
-      let moved = [];
+      let moved = [],
+        ls = '';
       const r = change(c => {
-        const before = { ...need(c, args[0]) };
+        const before = { ...need(c, args[0]) },
+          all = c.items.map(x => ({ ...x }));
         setFields(c, args[0], fields);
         moved = carry(c, before, house().house);
+        ls = lShapes(all, c.items);
       });
-      done(`${args[0]} changed${carried(moved)}`, r, { carried: moved });
+      done(`${args[0]} changed${carried(moved)}${ls}`, r, { carried: moved });
     },
   },
   {
     name: 'move',
     group: 'Change',
+    writes: true,
     usage: 'move <id> <dx> <dy>',
     help: 'shifts by metres (a window slides along its wall)',
     args: [3, 3],
@@ -186,9 +218,11 @@ export default [
       const dx = Number(String(args[1]).replace(',', '.')),
         dy = Number(String(args[2]).replace(',', '.'));
       if (!Number.isFinite(dx) || !Number.isFinite(dy)) throw fail('move <id> <dx> <dy>: two numbers in metres');
-      let moved = [];
+      let moved = [],
+        ls = '';
       const r = change(c => {
-        const item = need(c, args[0]);
+        const item = need(c, args[0]),
+          all = c.items.map(x => ({ ...x }));
         if (isWindow(item)) {
           const l = windowLine(item, byId(c, item.room));
           if (!l) throw fail(`${item.id} is on ${item.room}, which does not exist`, 404);
@@ -202,40 +236,75 @@ export default [
         item.x = r3(item.x + dx);
         item.y = r3(item.y + dy);
         moved = carry(c, before, house().house);
+        ls = lShapes(all, c.items);
       });
-      done(`${args[0]} moved${carried(moved)}`, r, { carried: moved });
+      done(`${args[0]} moved${carried(moved)}${ls}`, r, { carried: moved });
     },
   },
   {
     name: 'edge',
     group: 'Change',
-    usage: 'edge <id> <x-|x+|y-|y+> <value>',
-    help: 'moves one side of a room to the coordinate, keeping the opposite side',
+    writes: true,
+    usage: 'edge <id> <x-|x+|y-|y+> <value> [--inside]',
+    help: 'moves one side of a room to the coordinate, keeping the opposite side; --inside: to a tape measure',
+    more:
+      'With --inside the value is the measure inside the room, wall face to wall face, as a tape gives it (the\n' +
+      'kitchen is 4.10 deep: edge kitchen y+ 4.10 --inside). The side moves until summary shows that inside measure.\n' +
+      "A room's rectangle is its inside where its wall is outer, and the middle of the wall where it touches another\n" +
+      'room (half the wall is in each): the inside measure is the rectangle less half a wall per such side.',
     args: [3, 3],
-    run: ({ args, change, done, house }) => {
+    options: { inside: 'bool' },
+    run: ({ args, change, done, house, opts }) => {
       const [id, side] = args,
-        v = Number(String(args[2]).replace(',', '.')),
+        v = toNumber(args[2]),
         i = { 'x-': 0, 'y-': 1, 'x+': 2, 'y+': 3 }[side];
       if (i === undefined) throw fail(`side: ${WALLS.join(', ')}`);
-      if (!Number.isFinite(v)) throw fail('edge <id> <side> <value>: the value is a coordinate in metres');
-      let moved = [];
+      if (!Number.isFinite(v)) throw fail('edge <id> <side> <value>: the value is in metres');
+      if (opts.inside && !(v >= 0.3)) throw fail('--inside: the measure inside the room, in metres');
+      let moved = [],
+        ls = '',
+        at = v,
+        inner = null;
       const r = change(c => {
-        const item = need(c, id);
+        const item = need(c, id),
+          all = c.items.map(x => ({ ...x }));
         if (!isArea(item)) throw fail(`${id} is not a room or area`);
         if (![0, 90].includes(rot180(item))) throw fail(`${id} is rotated ${item.rot}°: edge works at 0° and 90°`);
+        if (opts.inside && !isRoom(item)) throw fail('--inside measures a room between its walls');
         const before = { ...item },
-          b = box(item);
-        b[i] = v;
+          h = houseFor(house().house, c),
+          axis = i % 2,
+          sign = i >= 2 ? 1 : -1;
+        const insideNow = () => build(h, c.items, levelOf(item, index(c.items))).inside[id][axis];
+        const b = box(item);
+        if (!opts.inside) b[i] = v;
+        else b[i] = r3(b[i] + sign * (v - insideNow()));
         if (b[2] - b[0] < 0.3 || b[3] - b[1] < 0.3) throw fail('it would be smaller than 30 cm');
         Object.assign(item, fromBox(item, b));
+        // moving the side can change which walls it shares: measure again, at most twice more
+        for (let k = 0; opts.inside && k < 2; k++) {
+          const gap = v - insideNow();
+          if (Math.abs(gap) < 0.0005) break;
+          const n = box(item);
+          n[i] = r3(n[i] + sign * gap);
+          Object.assign(item, fromBox(item, n));
+        }
+        at = r3(box(item)[i]);
+        if (opts.inside) inner = insideNow();
         moved = carry(c, before, house().house);
+        ls = lShapes(all, c.items);
       });
-      done(`edge ${side} of ${id} at ${v}${carried(moved)}`, r, { carried: moved });
+      done(
+        `edge ${side} of ${id} at ${at}${inner != null ? ` (inside ${fmt(inner)} m along ${'xy'[i % 2]})` : ''}${carried(moved)}${ls}`,
+        r,
+        { carried: moved, at, ...(inner != null ? { inside: inner } : {}) },
+      );
     },
   },
   {
     name: 'add',
     group: 'Change',
+    writes: true,
     usage: 'add <type> <id> field=value ...',
     help: `creates an item (${Object.keys(TYPES).join(', ')})`,
     more:
@@ -247,7 +316,8 @@ export default [
       if (!TYPES[type]) throw fail(`unknown type: ${type}; types: ${Object.keys(TYPES).join(', ')}`);
       const fields = pairs(rest);
       if ('id' in fields) throw fail(`the id is the second word (add ${type} ${id} ...), not id=`);
-      let rot = null;
+      let rot = null,
+        far = false;
       const r = change(c => {
         if (byId(c, id)) throw fail(`${id} already exists (set changes it, remove takes it out)`);
         const base =
@@ -257,17 +327,29 @@ export default [
               ? { wall: 'x+', w: 1.2, sill: 0.9, top: 2.2 }
               : { rot: 0 };
         if (type === 'window' && !fields.room) throw fail('a window needs room=<room id>');
-        if (type === 'door' && fields.rot === undefined && Number.isFinite(fields.x) && Number.isFinite(fields.y))
-          base.rot = rot = nearestWallRot(c.items, fields);
+        if (type === 'door' && fields.rot === undefined && Number.isFinite(fields.x) && Number.isFinite(fields.y)) {
+          const w = nearestWall(c.items, fields);
+          far = !w || w.d > 0.3;
+          base.rot = rot = far ? 0 : w.rot;
+        }
         const order = Math.max(0, ...c.items.map(x => x.order || 0)) + 1;
         putItem(c, { name: id, type, onPlan: true, photos: [], notes: '', order, ...base, ...fields, id });
       });
-      done(`${id} created${rot === 90 ? ' (rot 90: on a wall along y)' : ''}`, r);
+      done(
+        `${id} created` +
+          (far
+            ? ' (no room edge within 30 cm: rot 0 kept; validate says whether it stands on a wall)'
+            : rot === 90
+              ? ' (rot 90: on a wall along y)'
+              : ''),
+        r,
+      );
     },
   },
   {
     name: 'remove',
     group: 'Change',
+    writes: true,
     usage: 'remove <id>',
     help: 'takes the item out of the scenario (a room takes its windows with it)',
     args: [1, 1],
@@ -284,18 +366,33 @@ export default [
   {
     name: 'open',
     group: 'Change',
+    writes: true,
     usage: 'open <a> <b>',
     help: 'removes the whole wall between two rooms',
     args: [2, 2],
-    run: ({ args, change, done }) =>
+    run: ({ args, change, done, house }) => {
+      let left = [];
+      const r = change(c => {
+        // doors on the wall that goes away would stand in the air: say so
+        const a = need(c, args[0]),
+          b = build(houseFor(house().house, c), c.items, levelOf(a, index(c.items)));
+        left = Object.entries(b.doors)
+          .filter(([, d]) => d.ok && d.rooms.includes(args[0]) && d.rooms.includes(args[1]))
+          .map(([id]) => id);
+        openBetween(c, args[0], args[1], true);
+      });
       done(
-        `wall between ${args[0]} and ${args[1]} removed`,
-        change(c => openBetween(c, args[0], args[1], true)),
-      ),
+        `wall between ${args[0]} and ${args[1]} removed` +
+          (left.length ? `; ${left.join(', ')} stood on it and now has no wall (remove ${left.join(' and ')})` : ''),
+        r,
+        { doorsLeft: left },
+      );
+    },
   },
   {
     name: 'close',
     group: 'Change',
+    writes: true,
     usage: 'close <a> <b>',
     help: 'puts the wall between two rooms back',
     args: [2, 2],
@@ -308,6 +405,7 @@ export default [
   {
     name: 'align',
     group: 'Change',
+    writes: true,
     usage: 'align [--tol 0.25] [--keep <room>] [--apply]',
     help: 'puts edges drawn a few cm apart on one line (without --apply it only shows)',
     more:

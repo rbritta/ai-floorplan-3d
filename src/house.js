@@ -2,7 +2,9 @@
 // Every write holds a lock on the file, is atomic (tmp + rename) and keeps the previous version in history/.
 // Used by the CLI and the server; nothing here knows about HTTP.
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
+import { randomBytes } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import {
   FORMAT,
@@ -10,14 +12,16 @@ import {
   COLOR,
   TYPES,
   HOUSE_KEYS,
+  HOUSE_STAMP,
   LOCALES,
+  toNumber,
+  isInnerPath,
   isRoom,
   levelOf,
   index,
   checkItem,
   checkHouse,
   cleanItem,
-  parseValue,
   fieldsOf,
   fieldHint,
   suggest,
@@ -40,6 +44,19 @@ export function readConfig(file = process.env.FLOORPLAN3D_CONFIG || path.join(RO
   if (!fs.existsSync(file)) return { port: 3127, houses: [], file };
   const raw = readJson(file),
     dir = path.dirname(path.resolve(file));
+  const bad = msg => fail(`${file}: ${msg}`);
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw bad('the config is an object { houses: [...] }');
+  if (raw.houses != null && !Array.isArray(raw.houses)) throw bad('houses is a list of { id, folder }');
+  const seen = new Set();
+  for (const [i, x] of (raw.houses || []).entries()) {
+    if (!x || typeof x !== 'object') throw bad(`houses.${i} is { id, folder }`);
+    if (!isId(x.id)) throw bad(`houses.${i}: the id ${JSON.stringify(x.id)} is lowercase letters, digits and hyphens`);
+    if (typeof x.folder !== 'string' || !x.folder) throw bad(`house ${x.id} needs a folder`);
+    if (seen.has(x.id)) throw bad(`house ${x.id} is in it twice`);
+    seen.add(x.id);
+  }
+  if (raw.default != null && !seen.has(raw.default))
+    throw bad(`default is ${JSON.stringify(raw.default)}, which is not one of its houses (${[...seen].join(', ')})`);
   // a relative folder is relative to the config file itself
   const houses = (raw.houses || []).map(x => ({ ...x, folder: path.resolve(dir, x.folder) }));
   return { port: 3127, ...raw, houses, file };
@@ -47,20 +64,54 @@ export function readConfig(file = process.env.FLOORPLAN3D_CONFIG || path.join(RO
 
 // ---------- files ----------
 
+/**
+ * The file at a relative path inside a folder, or null when it is not inside: no "..", no drive, and a link
+ * (junction, symlink) that leads out of the folder counts as outside. A file that does not exist comes back as its
+ * path, for the caller to say "not found".
+ */
+export function insideFolder(folder, rel) {
+  if (!isInnerPath(rel)) return null;
+  const f = path.resolve(folder, rel);
+  let root;
+  try {
+    root = fs.realpathSync(folder);
+  } catch {
+    return null;
+  }
+  try {
+    const real = fs.realpathSync(f);
+    return real.startsWith(root + path.sep) ? real : null;
+  } catch {
+    return f.startsWith(path.resolve(folder) + path.sep) ? f : null;
+  }
+}
+
 const BUSY = new Set(['EPERM', 'EBUSY', 'EACCES']);
 const pause = ms => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
-/** Windows refuses a rename or a read for a moment while another process has the file open: try again. */
+/**
+ * Windows refuses a rename or a read for a moment while another process (an antivirus, a backup) has the file open:
+ * try again, for about a second at most. It blocks, so it stays short.
+ */
 function retry(fn) {
   for (let i = 0; ; i++) {
     try {
       return fn();
     } catch (e) {
-      if (!BUSY.has(e.code) || i >= 60) throw e;
-      pause(10 + i * 5);
+      if (!BUSY.has(e.code) || i >= 20) throw e;
+      pause(5 + i * 4);
     }
   }
 }
-export const readJson = file => retry(() => JSON.parse(fs.readFileSync(file, 'utf8')));
+/** A JSON file; one that does not parse is an error that names the file. */
+export const readJson = file =>
+  retry(() => {
+    const text = fs.readFileSync(file, 'utf8');
+    try {
+      return JSON.parse(text);
+    } catch (e) {
+      throw fail(`${file} is not valid JSON: ${e.message}`, 500);
+    }
+  });
 export function writeJson(file, data) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 8)}.tmp`;
@@ -73,25 +124,73 @@ export function writeJson(file, data) {
   }
 }
 
-const LOCK_STALE = 10000,
-  LOCK_WAIT = 20000;
-/** One try at taking `<file>.lock`: true when taken. A lock older than 10 s is left over from a process that died. */
+const LOCK_WAIT = 20000,
+  // a lock written on another machine (a shared folder), whose process cannot be asked, is left over after this
+  LOCK_STALE_ELSEWHERE = 120000;
+const HOST = os.hostname();
+const alive = pid => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    return e.code === 'EPERM'; // it exists, it is just not ours to signal
+  }
+};
+const readLock = lock => {
+  try {
+    return JSON.parse(fs.readFileSync(lock, 'utf8'));
+  } catch {
+    return null; // being written, or an old empty lock
+  }
+};
+/** A lock left by a process that is gone: on this machine its pid no longer runs; elsewhere, it is 2 minutes old. */
+function stale(lock, held) {
+  if (held && held.host === HOST && Number.isInteger(held.pid)) return held.pid !== process.pid && !alive(held.pid);
+  const age = Date.now() - fs.statSync(lock).mtimeMs;
+  return held ? age > LOCK_STALE_ELSEWHERE : age > 10000; // no owner written: give the writer 10 s
+}
+/**
+ * One try at taking `<file>.lock`; returns the token written in it when taken. The lock says which process holds it,
+ * so a slow writer that is alive keeps it however long it takes. A stale lock is moved aside under a name of its own
+ * before it is taken over, and only if it is still the one found stale: two takers never both get it.
+ */
 function takeLock(lock) {
+  const token = randomBytes(8).toString('hex');
   for (let i = 0; i < 3; i++) {
     try {
-      fs.closeSync(fs.openSync(lock, 'wx'));
-      return true;
+      fs.writeFileSync(lock, JSON.stringify({ pid: process.pid, host: HOST, token, at: new Date().toISOString() }), {
+        flag: 'wx',
+      });
+      return token;
     } catch (e) {
       if (e.code !== 'EEXIST' && !BUSY.has(e.code)) throw e;
       try {
-        if (Date.now() - fs.statSync(lock).mtimeMs <= LOCK_STALE) return false;
-        fs.rmSync(lock, { force: true });
+        const held = readLock(lock);
+        if (!stale(lock, held)) return null;
+        const aside = `${lock}.${token}.stale`;
+        fs.renameSync(lock, aside);
+        const moved = readLock(aside);
+        if (held && moved && moved.token !== held.token) {
+          // someone else took it over in between: give it back
+          try {
+            fs.linkSync(aside, lock);
+          } catch {
+            // it was taken again meanwhile; that holder keeps it
+          }
+        }
+        fs.rmSync(aside, { force: true });
       } catch {
-        // released between the two calls: try again
+        // released or taken over between the calls: try again
       }
     }
   }
-  return false;
+  return null;
+}
+/** Takes the lock away, if it is still ours. */
+function dropLock(lock, token) {
+  const held = readLock(lock);
+  if (held && held.token !== token) return;
+  retry(() => fs.rmSync(lock, { force: true }));
 }
 const locked = (file, lock) => fail(`${file} is locked by another process (${lock})`, 409);
 
@@ -104,28 +203,35 @@ export function withLock(file, fn) {
   const lock = file + '.lock',
     started = Date.now();
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  while (!takeLock(lock)) {
+  let token;
+  while (!(token = takeLock(lock))) {
     if (Date.now() - started > LOCK_WAIT) throw locked(file, lock);
     pause(5 + Math.random() * 20);
   }
   try {
     return fn();
   } finally {
-    retry(() => fs.rmSync(lock, { force: true }));
+    dropLock(lock, token);
   }
 }
-export async function withLockAsync(file, fn) {
+/** The same, waiting with timers. `signal` (an AbortSignal) gives up before the lock is taken: nothing is written. */
+export async function withLockAsync(file, fn, { signal = null } = {}) {
   const lock = file + '.lock',
     started = Date.now();
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  while (!takeLock(lock)) {
+  const gaveUp = () => signal && signal.aborted && fail('the request went away before it could be saved', 499);
+  let token;
+  for (;;) {
+    if (gaveUp()) throw gaveUp();
+    if ((token = takeLock(lock))) break;
     if (Date.now() - started > LOCK_WAIT) throw locked(file, lock);
     await new Promise(ok => setTimeout(ok, 10 + Math.random() * 30));
   }
   try {
+    if (gaveUp()) throw gaveUp();
     return await fn();
   } finally {
-    retry(() => fs.rmSync(lock, { force: true }));
+    dropLock(lock, token);
   }
 }
 
@@ -167,28 +273,39 @@ export function historyOf(dir) {
       if (!fs.existsSync(f)) throw fail(`no ${which} in the history (see history)`, 404);
       return readJson(f);
     },
-    /** [{ file, at, version, origin, note }] of the newest `limit` versions. */
+    /**
+     * [{ file, version, origin, note, written, replaced }] of the newest `limit` versions: `written` is when that
+     * version was saved and `replaced` when the next one took its place, both ISO times in UTC (with the Z).
+     */
     entries(limit = Infinity) {
       return list()
         .slice(0, limit)
         .map(file => {
-          const m = file.match(/^(\d{8})-(\d{6})\d*(?:-v(\d+))?(?:-([a-z]+))?\.json$/);
-          let note = null;
+          const m = file.match(/^(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})(\d{3})?(?:-v(\d+))?(?:-([a-z]+))?\.json$/);
+          let data = null;
           try {
-            note = readJson(path.join(dir, file)).note || null;
+            data = readJson(path.join(dir, file));
           } catch {
-            note = null;
+            data = null;
           }
           return {
             file,
-            at: m
-              ? `${m[1].slice(0, 4)}-${m[1].slice(4, 6)}-${m[1].slice(6)} ${m[2].slice(0, 2)}:${m[2].slice(2, 4)}`
-              : null,
-            version: m && m[3] ? Number(m[3]) : null,
-            origin: (m && m[4]) || null,
-            note,
+            version: m && m[8] ? Number(m[8]) : null,
+            origin: (m && m[9]) || null,
+            note: (data && data.note) || null,
+            written: (data && data.updated) || null,
+            replaced: m ? `${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}:${m[6]}.${m[7] || '000'}Z` : null,
           };
         });
+    },
+    /** The highest version number in the history (0 when there is none). */
+    maxVersion() {
+      let n = 0;
+      for (const f of list()) {
+        const m = f.match(/-v(\d+)(?:-[a-z]+)?\.json$/);
+        if (m) n = Math.max(n, Number(m[1]));
+      }
+      return n;
     },
     /**
      * Keeps a version before it is replaced. `origin` is who wrote that version, `writer` who replaces it:
@@ -280,23 +397,44 @@ export function open(folder) {
      * what this change was, and `history` shows it.
      */
     change: (id, change, opts = {}) => withLock(fileS(id), () => changeNow(id, change, opts)),
-    /** The same, waiting for the lock without blocking (for the server). */
-    changeAsync: (id, change, opts = {}) => withLockAsync(fileS(id), () => changeNow(id, change, opts)),
+    /** The same, waiting for the lock without blocking (for the server); `signal` gives up before writing. */
+    changeAsync: (id, change, opts = {}) => withLockAsync(fileS(id), () => changeNow(id, change, opts), opts),
     history: (id = api.defaultScenario()) => scenarioHistory(id).list(),
+    /** Scenarios that were removed and whose history is still there: [{ id, version }]. */
+    removedScenarios() {
+      if (!fs.existsSync(dirH)) return [];
+      return fs
+        .readdirSync(dirH)
+        .filter(id => isId(id) && !fs.existsSync(fileS(id)))
+        .map(id => ({ id, version: scenarioHistory(id).maxVersion() }))
+        .filter(x => x.version > 0);
+    },
     /** The newest stored versions, with when, who and the note: [{ file, at, version, origin, note }]. */
     historyEntries: (id = api.defaultScenario(), limit = Infinity) => scenarioHistory(id).entries(limit),
     /**
-     * Brings the items back from a version in the history (a file name, or v20). Photo links come back too, unless
-     * keepPhotos: the answer says how many items had their links changed. A removed scenario comes back whole.
+     * Brings the items back from a version in the history (a file name, or v20). Photo links stay as they are now,
+     * unless withPhotos: then they come back too, and the answer says how many items had them changed.
+     * A removed scenario comes back whole, under a version number it never had.
      */
-    restore(id, file, { keepPhotos = false } = {}) {
+    restore(id, file, { withPhotos = false, ifVersion = null, note = null, origin = 'restore' } = {}) {
       if (!file) throw fail('restore <version>: say which, a file name or v<number> (see history)');
-      const old = scenarioHistory(id).read(file);
+      const H = scenarioHistory(id),
+        old = H.read(file),
+        why = `back to version ${old.version ?? '?'}` + (note ? `: ${note}` : '');
       if (!fs.existsSync(fileS(id)))
         return withLock(fileS(id), () => {
           if (fs.existsSync(fileS(id))) throw fail(`scenario ${id} came back meanwhile: try again`, 409);
-          const version = (old.version || 0) + 1;
-          writeJson(fileS(id), { ...old, version, updated: new Date().toISOString(), origin: 'restore' });
+          const last = H.maxVersion();
+          if (ifVersion != null && ifVersion !== last)
+            throw fail(`scenario ${id} was removed at version ${last}, not ${ifVersion}`, 409);
+          const version = last + 1;
+          writeJson(fileS(id), {
+            ...old,
+            version,
+            updated: new Date().toISOString(),
+            origin,
+            note: why.slice(0, 200),
+          });
           return { version, changed: true, relinked: 0 };
         });
       let relinked = 0;
@@ -308,64 +446,90 @@ export function open(folder) {
             const cur = now[item.id];
             const same = JSON.stringify((cur && cur.photos) || []) === JSON.stringify(item.photos || []);
             if (cur && !same) {
-              if (keepPhotos) return { ...item, photos: cur.photos };
+              if (!withPhotos) return { ...item, photos: cur.photos };
               relinked++;
             }
             return item;
           });
-          c.items = items;
+          c.items = items.map(item => {
+            if (item.photos && !item.photos.length) delete item.photos;
+            return item;
+          });
           if (old.house) c.house = old.house;
           else delete c.house;
         },
-        { origin: 'restore', always: true, note: `back to version ${old.version ?? '?'}` },
+        { origin, always: true, note: why, ifVersion },
       );
       return { ...r, relinked };
     },
     /** Copy of a scenario, to try a renovation without touching the original. */
-    copy: (from, to, name) => withLock(fileS(checkNew(to)), () => copyNow(from, to, name)),
-    copyAsync: (from, to, name) => withLockAsync(fileS(checkNew(to)), () => copyNow(from, to, name)),
+    copy: (from, to, name, opts = {}) => withLock(fileS(checkNew(to)), () => copyNow(from, to, name, opts)),
+    copyAsync: (from, to, name, opts = {}) =>
+      withLockAsync(fileS(checkNew(to)), () => copyNow(from, to, name, opts), opts),
     /** Changes the name the pages show for a scenario. */
-    renameScenario(id, name) {
+    renameScenario(id, name, opts = {}) {
       const t = String(name || '').trim();
       if (!t || t.length > 80) throw fail('the name: some text, up to 80 characters');
-      return api.change(id, c => void (c.name = t));
+      return api.change(id, c => void (c.name = t), opts);
     },
     /** Takes a scenario away; it stays in its history, and `restore --scenario <id> v<n>` brings it back. */
-    removeScenario(id) {
+    removeScenario(id, { ifVersion = null, note = null } = {}) {
       if (id === api.defaultScenario())
         throw fail(
           `${id} is the default scenario: make another one the default first (house-set defaultScenario=<id>)`,
         );
       return withLock(fileS(id), () => {
         const { id: _id, ...data } = api.scenario(id);
-        scenarioHistory(id).keep(data, { origin: data.origin, always: true, version: data.version });
+        if (ifVersion != null && data.version !== ifVersion)
+          throw fail(`the scenario changed (version ${data.version}, you had ${ifVersion})`, 409);
+        scenarioHistory(id).keep(note ? { ...data, removedBecause: String(note).slice(0, 200) } : data, {
+          origin: data.origin,
+          always: true,
+          version: data.version,
+        });
         fs.rmSync(fileS(id));
         return { version: data.version, changed: true };
       });
     },
-    /** Changes house.json in a synchronous function, with the same lock and history as a scenario. */
-    changeHouse(change) {
+    /**
+     * Changes house.json in a synchronous function, with the same lock, version and history as a scenario.
+     * `ifVersion` and `note` work as in change().
+     */
+    changeHouse(change, { ifVersion = null, note = null, origin = 'cli' } = {}) {
       return withLock(houseFile, () => {
         const h = readHouse(),
-          before = JSON.stringify(h);
+          before = JSON.stringify(h),
+          version = h.version || 0;
+        if (ifVersion != null && version !== ifVersion)
+          throw fail(`house.json changed (version ${version}, you had ${ifVersion})`, 409);
         const r = change(h);
-        if (JSON.stringify(h) === before) return { changed: false, r };
+        if (JSON.stringify(h) === before) return { version, changed: false, r };
         if (h.format !== FORMAT) throw fail('format cannot change');
-        houseHistory.keep(JSON.parse(before), { always: true });
+        const old = JSON.parse(before);
+        houseHistory.keep(old, { origin: old.origin, always: true, version: old.version || 0 });
+        h.version = version + 1;
+        h.updated = new Date().toISOString();
+        h.origin = origin;
+        if (note) h.note = String(note).slice(0, 200);
+        else delete h.note;
         writeJson(houseFile, h);
         api.house = h;
-        return { changed: true, r };
+        return { version: h.version, changed: true, r };
       });
     },
     houseHistory: () => houseHistory.list(),
     houseHistoryEntries: (limit = Infinity) => houseHistory.entries(limit),
-    restoreHouse(file) {
-      if (!file) throw fail('restore house <file>: say which version (see history house)');
-      const old = houseHistory.read(file);
-      return api.changeHouse(h => {
-        for (const k of Object.keys(h)) delete h[k];
-        Object.assign(h, old);
-      });
+    restoreHouse(file, { ifVersion = null, note = null } = {}) {
+      if (!file) throw fail('restore house <version>: a file name or v<number> (see history house)');
+      const old = houseHistory.read(file),
+        stamp = new Set(HOUSE_STAMP.filter(k => k !== 'format'));
+      return api.changeHouse(
+        h => {
+          for (const k of Object.keys(h)) if (!stamp.has(k)) delete h[k];
+          for (const [k, v] of Object.entries(old)) if (!stamp.has(k)) h[k] = v;
+        },
+        { ifVersion, origin: 'restore', note: `back to version ${old.version ?? '?'}` + (note ? `: ${note}` : '') },
+      );
     },
   };
   function changeNow(id, change, { ifVersion = null, origin = 'cli', always = false, note = null } = {}) {
@@ -390,18 +554,23 @@ export function open(folder) {
     if (!isId(to)) throw fail('the new scenario id: lowercase letters, digits and hyphens');
     return to;
   }
-  function copyNow(from, to, name) {
+  // a scenario id used before (and removed) keeps its history: the copy goes on from its last version number,
+  // so a version number never means two different things
+  function copyNow(from, to, name, { note = null } = {}) {
     if (fs.existsSync(fileS(to))) throw fail(`scenario ${to} already exists`);
-    const c = api.scenario(from);
+    const c = api.scenario(from),
+      before = scenarioHistory(to).maxVersion();
     writeJson(fileS(to), {
       name: name || to,
       base: from,
       copiedAt: new Date().toISOString(),
-      version: 1,
+      version: before + 1,
+      origin: 'copy',
+      note: (`copy of ${from} v${c.version}` + (note ? `: ${note}` : '')).slice(0, 200),
       ...(c.house ? { house: c.house } : {}),
       items: c.items,
     });
-    return api.scenario(to);
+    return Object.assign(api.scenario(to), { reused: before > 0 ? before : null });
   }
   return api;
 }
@@ -433,9 +602,6 @@ export function openFromConfig({ folder, house, config } = {}) {
 }
 
 // ---------- item operations (the CLI and the server share them) ----------
-
-/** Turns a CLI "field=value" into the right type. Lists are comma separated; an empty value removes the field. */
-export const valueOf = parseValue;
 
 export function byId(c, id) {
   return c.items.find(r => r.id === id);
@@ -500,7 +666,7 @@ export function mergeItem(c, id, item, base) {
   const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   const out = { ...cur };
   for (const k of new Set([...Object.keys(item), ...Object.keys(base)])) {
-    if (k === 'id' || same(item[k], base[k])) continue;
+    if (k === 'id' || k === '__proto__' || same(item[k], base[k])) continue;
     if (!same(cur[k], base[k]) && !same(cur[k], item[k]))
       throw fail(`${id}: ${k} was changed meanwhile (now ${JSON.stringify(cur[k])}): reload`, 409);
     if (item[k] === undefined) delete out[k];
@@ -590,11 +756,18 @@ const POSITIVE = new Set([
 const NUMBER =
   /^(north\.(x|y|angle)|baseImage\.(x|y|opacity|angle)|defaults\.parapet|references\.areas\.(usable|built))$/;
 
-/** Text from the command line as a JSON value: numbers, true/false, [..] and {..} are parsed; the rest stays text. */
-export function looseValue(text) {
+// keys whose value is always text, wherever they are (a name of "2024" stays "2024")
+const TEXT_KEY =
+  /(^|\.)(name|id|notes|note|file|text|source|material|locale|defaultScenario|style|type|wall|ceiling|beam|color|gateColor|floors\.[A-Za-z0-9_-]+)$/;
+/**
+ * Text from the command line as the value for a path in house.json: numbers (2, 2,5, .5, 2e-1), true/false, [..] and
+ * {..} are parsed, except at keys that hold text; the rest stays text.
+ */
+export function looseValue(text, dotted = '') {
   if (text === '') return undefined;
   const t = String(text).trim();
-  if (/^-?\d+([.,]\d+)?$/.test(t)) return Number(t.replace(',', '.'));
+  if (TEXT_KEY.test(dotted)) return String(text);
+  if (Number.isFinite(toNumber(t))) return toNumber(t);
   if (t === 'true' || t === 'false') return t === 'true';
   if (/^[[{]/.test(t))
     try {
@@ -612,9 +785,11 @@ export function looseValue(text) {
  */
 export function setHousePath(h, dotted, value, { append = false } = {}) {
   const keys = String(dotted).split('.');
-  if (!keys.every(k => /^[A-Za-z0-9_-]+$/.test(k))) throw fail(`invalid path: ${dotted}`);
+  if (!keys.every(k => /^[A-Za-z0-9_-]+$/.test(k) && !['__proto__', 'constructor', 'prototype'].includes(k)))
+    throw fail(`invalid path: ${dotted}`);
   if (!HOUSE_KEYS.includes(keys[0]))
     throw fail(`house.json has no "${keys[0]}"${fieldHint(keys[0], HOUSE_KEYS)}; keys: ${HOUSE_KEYS.join(', ')}`);
+  if (HOUSE_STAMP.includes(keys[0])) throw fail(`${keys[0]} is written by the tool on every change, not by hand`);
   if (value !== undefined && !append) {
     if (POSITIVE.has(dotted) && !(typeof value === 'number' && value > 0))
       throw fail(`${dotted} must be a number above 0`);
