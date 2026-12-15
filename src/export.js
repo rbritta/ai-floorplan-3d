@@ -266,7 +266,13 @@ export function staticCopy(H, dir, { photos = true, allPhotos = false, notes = f
     write(
       f,
       f.endsWith('.html')
-        ? text.replace(/(<span class="pill" id="st"[^>]*>)(<\/span>)/, `$1${esc(NEEDS_HTTP)}$2`)
+        ? text
+            .replace(/(<span class="pill" id="st"[^>]*>)(<\/span>)/, `$1${esc(NEEDS_HTTP)}$2`)
+            // the pages read static.json straight away, without asking a server that is not there
+            .replace(
+              '<meta charset="utf-8" />',
+              '<meta charset="utf-8" />\n    <meta name="floorplan3d" content="static" />',
+            )
         : text,
     );
   }

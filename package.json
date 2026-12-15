@@ -2,7 +2,6 @@
   "name": "ai-floorplan-3d",
   "version": "0.1.0",
   "description": "Floor plan and 3D model of a house from plain JSON, with a CLI made for AI agents: check it against photos, try renovations, keep every version.",
-  "private": true,
   "keywords": [
     "floor-plan",
     "floorplan",

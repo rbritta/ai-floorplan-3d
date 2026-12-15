@@ -17,9 +17,11 @@ const failed = async r => {
 export async function connect({ onChange, onStatus = () => {}, onBack = () => {}, text = k => k }) {
   // 1. the ai-floorplan-3d server. Only "not here" (404, or a page that is not JSON) moves on to the next source;
   //    a server that answers with an error says so, instead of letting the page edit a copy nobody else sees.
+  //    A page copied by `export --static` says so, and skips this.
   let r = null;
+  const copied = document.querySelector('meta[name="floorplan3d"][content="static"]');
   try {
-    r = await fetch('api/house', { cache: 'no-store' });
+    r = copied ? null : await fetch('api/house', { cache: 'no-store' });
   } catch {
     r = null; // no server at all (a file opened from disk, an artifact)
   }

@@ -6,6 +6,8 @@ The house is plain JSON, with a plan editor and a 3D view in the browser. Every 
 
 [![CI](https://github.com/rbritta/ai-floorplan-3d/actions/workflows/ci.yml/badge.svg)](https://github.com/rbritta/ai-floorplan-3d/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/github/license/rbritta/ai-floorplan-3d)](LICENSE)
 
+**Live demo:** the example house [in 3D](https://rbritta.github.io/ai-floorplan-3d/3d.html) and [on the plan](https://rbritta.github.io/ai-floorplan-3d/plan.html), a read-only copy made by `export --static` and served as plain files (`?edit=1` edits a copy kept in your browser).
+
 ![The example house in 3D with the roof off: living room, kitchen, bedroom, bathroom, hall, garage and yard, with the legend of floor materials on the side](docs/example-3d.jpg)
 
 [Quick start](#quick-start) · [What an agent does with it](#what-an-agent-does-with-it) · [When to use it](#when-to-use-it) · [Behind a proxy](#behind-a-proxy) · [For AI agents](AGENTS.md) · [Recipes](RECIPES.md) · [Features](FEATURES.md) · [Format](FORMAT.md) · [Design](DESIGN.md)

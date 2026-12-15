@@ -224,6 +224,9 @@ test('export: SVG, DXF (not mirrored, with units, accents escaped) and a static 
   assert.equal(d[i + 4], '17');
   for (const f of ['index.html', 'plan.html', '3d.html', 'core.js', 'static.json', 'house.json', 'vendor/three.min.js'])
     assert.ok(fs.existsSync(path.join(site, f)), f);
+  // the copied pages say they are a copy, so they do not ask for a server first
+  for (const f of ['plan.html', '3d.html'])
+    assert.ok(fs.readFileSync(path.join(site, f), 'utf8').includes('<meta name="floorplan3d" content="static" />'), f);
   assert.deepEqual(d.slice(0, 12), [
     '0',
     'SECTION',
