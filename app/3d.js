@@ -52,7 +52,16 @@ const f2 = n => fmt(n, locale);
 applyStrings(T);
 const stage = $('#stage');
 THREE.ColorManagement.legacyMode = false;
-const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+/** Without WebGL there is no 3D: say so instead of loading forever. */
+function newRenderer() {
+  try {
+    return new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+  } catch (e) {
+    $('#st').textContent = T.noWebgl;
+    throw e;
+  }
+}
+const renderer = newRenderer();
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.outputEncoding = THREE.sRGBEncoding;
 renderer.shadowMap.enabled = true;

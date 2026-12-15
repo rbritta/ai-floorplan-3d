@@ -63,7 +63,14 @@ async function withPage({ house, config, phone = false, size = null }, fn) {
       phone ? { viewport: vp, deviceScaleFactor: 2, isMobile: true, hasTouch: true } : { viewport: vp },
     );
     const errors = [];
-    p.on('pageerror', e => errors.push(e.message));
+    // the first error in the page ends the wait for it to load, with that error instead of a timeout
+    let onError;
+    p.failed = new Promise((_, ko) => (onError = ko));
+    p.failed.catch(() => {});
+    p.on('pageerror', e => {
+      errors.push(e.message);
+      onError(fail(`the page failed: ${e.message}`, 500));
+    });
     const r = await fn(p, `http://127.0.0.1:${srv.address().port}/h/${id}/`, open(entry.folder));
     if (errors.length) throw fail('page errors: ' + errors.join(' | '), 500);
     return r;
@@ -73,12 +80,15 @@ async function withPage({ house, config, phone = false, size = null }, fn) {
   }
 }
 const ready = (p, page) =>
-  p
-    .waitForFunction(() => window.floorplan3d && window.floorplan3d.ready > 0, null, { timeout: 30000 })
-    .catch(async () => {
-      const st = await p.$eval('#st', e => e.textContent).catch(() => '');
-      throw fail(`the ${page} page did not finish loading${st ? ` (it says: ${st})` : ''}`, 500);
-    });
+  Promise.race([
+    p
+      .waitForFunction(() => window.floorplan3d && window.floorplan3d.ready > 0, null, { timeout: 30000 })
+      .catch(async () => {
+        const st = await p.$eval('#st', e => e.textContent).catch(() => '');
+        throw fail(`the ${page} page did not finish loading${st ? ` (it says: ${st})` : ''}`, 500);
+      }),
+    p.failed,
+  ]);
 
 /**
  * Picture of the 3D view (open, top, front, low) or of the 2D plan. `inside` walks into a room.
