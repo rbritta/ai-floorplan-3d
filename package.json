@@ -41,6 +41,7 @@
     "RECIPES.md",
     "FEATURES.md",
     "FORMAT.md",
+    "DESIGN.md",
     "LICENSE",
     "CHANGELOG.md"
   ],
@@ -48,6 +49,9 @@
     "start": "node bin/cli.js serve",
     "test": "node --test \"tests/*.test.js\"",
     "test:coverage": "node --test --experimental-test-coverage --test-coverage-include=\"src/**\" \"tests/*.test.js\"",
-    "check:public": "node scripts/check-public.mjs"
+    "check:public": "node scripts/check-public.mjs",
+    "lint": "npx --yes eslint@10.17.0 .",
+    "format": "npx --yes prettier@3.10.3 --write .",
+    "format:check": "npx --yes prettier@3.10.3 --check ."
   }
 }

@@ -2,7 +2,11 @@
 // Walls come from the core grid (build); doors and windows become openings in them; fences and surroundings come from house.json.
 // THREE and THREE.OrbitControls arrive as globals (vendor/).
 import {
-  build as buildPlan,
+  build as buildLevel,
+  levels,
+  levelOf,
+  index,
+  houseFor,
   box,
   isRoom,
   isOutdoor,
@@ -13,11 +17,11 @@ import {
   floorOf,
   ceilingOf,
   doorHeight,
-  doorLine,
   fmt,
+  COLOR,
 } from './core.js';
 import { connect } from './data.js';
-import { pickLocale, stringsFor, applyStrings } from './strings.js';
+import { pickLocale, stringsFor, applyStrings, fill } from './strings.js';
 
 const THREE = window.THREE;
 const $ = s => document.querySelector(s);
@@ -33,6 +37,8 @@ const param = k => new URLSearchParams(location.search).get(k);
 
 let D = null,
   house = { lot: { width: 15, depth: 25 } },
+  H = house, // the house with the open scenario's own settings on top
+  SHOW = param('level') != null ? Number(param('level')) || 0 : null, // highest level shown; null = all
   MAT = {},
   R = {},
   view = param('view') || 'open',
@@ -102,6 +108,7 @@ const tag = (m, id) => {
 const area = r => r.w * r.h;
 
 // ---------- building the scene ----------
+// Each level is built by the core (walls, floors, openings) and raised to its elevation.
 function build() {
   scene.remove(G);
   G.traverse(o => {
@@ -110,18 +117,16 @@ function build() {
   G = new THREE.Group();
   scene.add(G);
   const all = Object.values(R).filter(onPlan),
-    { g, L, own, floors, seg } = buildPlan(house, all);
-  const P = all.filter(isDoor),
-    J = all.filter(isWindow),
-    E = all.filter(isOutdoor).sort((a, b) => area(b) - area(a)),
-    O = all.filter(isObject);
-  const CH = L.map(r => ceilingOf(r, house)),
-    low = view === 'low' || view === 'top',
+    byId = index(all),
+    d = H.defaults || {};
+  const every = levels(all),
+    shown = SHOW == null ? every : every.filter(l => l <= SHOW),
+    top = shown[shown.length - 1];
+  const low = view === 'low' || view === 'top',
     roof = view === 'front' || view === 'inside';
-  const d = house.defaults || {};
 
   // surroundings: ground, streets, sidewalks, the lot's lawn
-  for (const s of house.surroundings || []) {
+  for (const s of H.surroundings || []) {
     const b = cube(
       s.x0,
       s.x1,
@@ -134,107 +139,67 @@ function build() {
     );
     if (b) b.receiveShadow = true;
   }
-  // outdoor areas: the smaller one sits on top
-  E.forEach((r, k) => {
-    const [a, b, c, e] = box(r);
-    tag(cube(a, c, 0, 0.025 + k * 0.004, b, e, finish(floorOf(r, house))), r.id);
-  });
-  // floors and ceilings, already cut for L shapes
-  for (const q of floors) {
-    const r = L[q.o],
-      f = cube(q.x0, q.x1, 0, 0.06, q.y0, q.y1, finish(floorOf(r, house)));
-    tag(f, r.id);
-    if (f) f.castShadow = false;
-    if (roof) {
-      cube(q.x0, q.x1, CH[q.o], CH[q.o] + 0.12, q.y0, q.y1, finish(d.ceiling || 'ceiling'));
-      if (r.ceilingFinish) cube(q.x0, q.x1, CH[q.o] - 0.03, CH[q.o], q.y0, q.y1, finish(r.ceilingFinish), false);
-    }
-  }
-  // objects
-  for (const r of O) {
-    const [a, b, c, e] = box(r);
-    tag(cube(a, c, 0, r.height || 0.8, b, e, r.floor ? finish(r.floor) : mat(r.color || '#8b8f93')), r.id);
-  }
-  // doors
-  const near = (s, l) => s.o === l.o && Math.abs(s.c - l.c) <= 0.35 && s.t1 > l.a && s.t0 < l.b;
-  for (const dr of P) {
-    const l = doorLine(dr),
-      top = doorHeight(dr);
-    for (const s of seg) if (near(s, l)) s.op.push({ a: l.a, b: l.b, bot: 0, top });
-    leaf(dr, top);
-  }
-  // windows: on the outer wall stretch of the room on that side
-  for (const j of J) {
-    const i = L.findIndex(r => r.id === j.room);
-    if (i < 0) continue;
-    const [a, b, c, e] = box(L[i]),
-      side = j.wall || 'x+',
-      o = side[0] === 'x' ? 'v' : 'h',
-      lin = side === 'x+' ? c : side === 'x-' ? a : side === 'y+' ? e : b;
-    const cand = seg
-      .filter(s => s.o === o && Math.abs(s.c - lin) <= 0.25 && ((s.A === i && s.B < 0) || (s.B === i && s.A < 0)))
-      .sort((p, q) => q.t1 - q.t0 - (p.t1 - p.t0));
-    const s = cand[0];
-    if (!s) continue;
-    const L2 = s.t1 - s.t0,
-      w = j.full ? L2 : Math.min(j.w || 1.2, L2 - 0.3),
-      mid0 = j.center != null ? j.center : o === 'v' ? (b + e) / 2 : (a + c) / 2;
-    const mid = j.full ? (s.t0 + s.t1) / 2 : Math.min(Math.max(mid0, s.t0 + w / 2 + 0.15), s.t1 - w / 2 - 0.15),
-      top = j.top ?? 2.2;
-    s.op.push({
-      a: mid - w / 2,
-      b: mid + w / 2,
-      bot: j.sill ?? 0.9,
-      top: top < 0 ? CH[i] + top : top,
-      glass: j.open ? 0 : 1,
-      clere: j.open ? 1 : 0,
-    });
-  }
-  // walls
   const wm = finish(d.wall || 'wall'),
     glass = mat('#9cc7de', { transparent: true, opacity: 0.35, roughness: 0.05, metalness: 0.2 }),
     beam = finish(d.beam || 'beam');
-  for (const s of seg) {
-    const hA = s.A >= 0 ? CH[s.A] : 0,
-      hB = s.B >= 0 ? CH[s.B] : 0,
-      ext = s.A < 0 || s.B < 0;
-    let H = Math.max(hA, hB) + (ext ? 0.5 : 0);
-    if (low) H = Math.min(H, 1.1);
-    const piece = (t0, t1, y0, y1, m = wm) => {
-      if (y1 <= y0) return;
-      if (t0 === s.t0) t0 -= 0.075;
-      if (t1 === s.t1) t1 += 0.075;
-      if (s.o === 'v') cube(s.c - 0.075, s.c + 0.075, y0, y1, t0, t1, m);
-      else cube(t0, t1, y0, y1, s.c - 0.075, s.c + 0.075, m);
-    };
-    const ops = s.op
-      .map(p => ({ ...p, a: Math.max(s.t0, p.a), b: Math.min(s.t1, p.b) }))
-      .filter(p => p.b > p.a)
-      .sort((p, q) => p.a - q.a);
-    let cur = s.t0;
-    for (const p of ops) {
-      if (p.a > cur) piece(cur, p.a, 0, H);
-      const a = Math.max(cur, p.a);
-      if (p.b > a) {
-        piece(a, p.b, 0, Math.min(p.bot, H));
-        if (p.clere && !low) {
-          piece(a, p.b, p.top, p.top + 0.2, beam);
-          piece(a, p.b, p.top + 0.2, H, glass);
-        } else piece(a, p.b, Math.min(p.top, H), H);
-        if (p.glass && !low) piece(a, p.b, p.bot, Math.min(p.top, H), glass);
+  let ground = null;
+  for (const lv of shown) {
+    const b = buildLevel(H, all, lv),
+      z = lv,
+      here = r => levelOf(r, byId) === lv,
+      CH = b.rooms.map(r => ceilingOf(r, H)),
+      capped = low && lv === top;
+    if (lv === every[0]) ground = b;
+    // outdoor areas: the smaller one sits on top
+    all
+      .filter(r => isOutdoor(r) && here(r))
+      .sort((p, q) => area(q) - area(p))
+      .forEach((r, k) => {
+        const [a, bb, c, e] = box(r);
+        tag(cube(a, c, z, z + 0.025 + k * 0.004, bb, e, finish(floorOf(r, H))), r.id);
+      });
+    // floors and ceilings, already cut for L shapes; door thresholds included
+    for (const q of b.floors) {
+      const r = b.rooms[q.o],
+        f = cube(q.x0, q.x1, z > 0 ? z - 0.12 : z, z + 0.06, q.y0, q.y1, finish(floorOf(r, H)));
+      tag(f, r.id);
+      if (f) f.castShadow = false;
+      if (roof) {
+        cube(q.x0, q.x1, z + CH[q.o], z + CH[q.o] + 0.12, q.y0, q.y1, finish(d.ceiling || 'ceiling'));
+        if (r.ceilingFinish)
+          cube(q.x0, q.x1, z + CH[q.o] - 0.03, z + CH[q.o], q.y0, q.y1, finish(r.ceilingFinish), false);
       }
-      cur = Math.max(cur, p.b);
     }
-    if (s.t1 > cur) piece(cur, s.t1, 0, H);
+    // objects
+    for (const r of all.filter(r => isObject(r) && here(r))) {
+      const [a, bb, c, e] = box(r);
+      tag(cube(a, c, z, z + (r.height || 0.8), bb, e, r.floor ? finish(r.floor) : mat(r.color || '#8b8f93')), r.id);
+    }
+    // door leaves
+    for (const dr of all.filter(r => isDoor(r) && here(r))) leaf(dr, doorHeight(dr), z);
+    // walls: whole, or around a door or window opening
+    for (const w of b.walls) {
+      const h = capped ? Math.min(w.h, 1.1) : w.h;
+      const piece = (y0, y1, m = wm) => {
+        if (y1 > y0) cube(w.x0, w.x1, z + y0, z + y1, w.y0, w.y1, m);
+      };
+      const op = w.op;
+      if (!op) {
+        piece(0, h);
+        continue;
+      }
+      piece(0, Math.min(op.bot, h));
+      if (op.clere && !capped) {
+        piece(op.top, Math.min(op.top + 0.2, h), beam);
+        piece(op.top + 0.2, h, glass);
+      } else piece(Math.min(op.top, h), h);
+      if (op.glass && !capped) piece(op.bot, Math.min(op.top, h), glass);
+    }
   }
   // fences: where the house touches the line, its own wall does the job
-  const taken = (x, y) => {
-    const i = g.gx(x),
-      j = g.gy(y);
-    return i >= 0 && j >= 0 && i < g.NX && j < g.NY && own[j * g.NX + i] >= 0;
-  };
+  const taken = (x, y) => !!ground && ground.occupied(x, y);
   const bars = [];
-  for (const c of house.fences || []) {
+  for (const c of H.fences || []) {
     const [x0, y0] = c.from,
       [x1, y1] = c.to,
       len = Math.hypot(x1 - x0, y1 - y0);
@@ -247,7 +212,7 @@ function build() {
       fence(c, x0, y0, x1, y1, bars);
       continue;
     }
-    const n = Math.max(1, Math.round(len / g.S));
+    const n = Math.max(1, Math.round(len / 0.05));
     let st = null;
     const free = t => {
       const px = x0 + ux * t,
@@ -274,7 +239,10 @@ function build() {
     im.castShadow = true;
     G.add(im);
   }
-  labels(all.filter(r => (isRoom(r) || isOutdoor(r)) && r.label !== false));
+  labels(
+    all.filter(r => (isRoom(r) || isOutdoor(r)) && r.label !== false && shown.includes(levelOf(r, byId))),
+    byId,
+  );
   paint();
 }
 let reliefMat = null;
@@ -344,13 +312,13 @@ function fence(c, x0, y0, x1, y1, bars) {
   }
 }
 /** The door leaf, drawn open. */
-function leaf(d, top) {
+function leaf(d, top, z = 0) {
   if (d.opens === 'none') return;
   const l = d.side === -1 ? -1 : 1,
     hw = d.w / 2,
     hx = d.flip ? hw : -hw,
     kind = d.opens || 'swing',
-    rr = ((d.rot || 0) * Math.PI) / 180;
+    rr = ((Number(d.rot) || 0) * Math.PI) / 180;
   const P = (x, y) => [d.x + x * Math.cos(rr) - y * Math.sin(rr), d.y + x * Math.sin(rr) + y * Math.cos(rr)];
   let p0, p1;
   const c = d.color || (kind === 'pivot' ? '#f4f4f2' : '#8a5a35');
@@ -370,7 +338,7 @@ function leaf(d, top) {
     dz = p1[1] - p0[1],
     len = Math.hypot(dx, dz);
   const m = new THREE.Mesh(new THREE.BoxGeometry(len, top - 0.02, 0.04), mat(c));
-  m.position.set((p0[0] + p1[0]) / 2, top / 2 + 0.04, (p0[1] + p1[1]) / 2);
+  m.position.set((p0[0] + p1[0]) / 2, z + top / 2 + 0.04, (p0[1] + p1[1]) / 2);
   m.rotation.y = -Math.atan2(dz, dx);
   m.castShadow = true;
   G.add(m);
@@ -379,13 +347,13 @@ function leaf(d, top) {
 // ---------- labels ----------
 const LB = $('#labels');
 let lab = [];
-function labels(L) {
+function labels(L, byId) {
   LB.innerHTML = '';
   lab = L.map(r => {
     const s = document.createElement('span');
     s.textContent = r.name;
     LB.append(s);
-    return { r, s, v: new THREE.Vector3(r.x, 0.3, r.y) };
+    return { r, s, v: new THREE.Vector3(r.x, levelOf(r, byId) + 0.3, r.y) };
   });
 }
 function placeLabels() {
@@ -442,7 +410,8 @@ function setView(v) {
 function enter(id) {
   const r = R[id];
   if (!r) return;
-  const [a, b, c, e] = box(r);
+  const [a, b, c, e] = box(r),
+    z = levelOf(r, R);
   view = 'inside';
   inside = id;
   for (const x of document.querySelectorAll('[data-v]')) x.setAttribute('aria-pressed', 'false');
@@ -451,9 +420,9 @@ function enter(id) {
     cz = (b + e) / 2,
     dx = ((c - a) / 2) * 0.7,
     dz = ((e - b) / 2) * 0.7;
-  lamp.position.set(cx, ceilingOf(r, house) - 0.4, cz);
+  lamp.position.set(cx, z + ceilingOf(r, H) - 0.4, cz);
   lamp.intensity = 0.9;
-  pos([cx - dx, 1.6, cz - dz], [cx + dx * 0.25, 1.35, cz + dz * 0.25]);
+  pos([cx - dx, z + 1.6, cz - dz], [cx + dx * 0.25, z + 1.35, cz + dz * 0.25]);
   ctl.minDistance = 0.3;
   ctl.maxDistance = 60;
 }
@@ -484,7 +453,7 @@ function panel() {
   const used = new Set(
     Object.values(R)
       .filter(x => onPlan(x) && (isRoom(x) || isOutdoor(x)))
-      .map(x => floorOf(x, house)),
+      .map(x => floorOf(x, H)),
   );
   if (!r) {
     pn.innerHTML = `<h2>${esc(house.name || T.theHouse)}</h2><p class="mu">${esc(T.tapRoom)}</p>
@@ -493,16 +462,16 @@ function panel() {
       .filter(k => MAT[k])
       .map(
         k =>
-          `<span><i style="background:${MAT[k].pattern === 'relief' ? '#a39b8f' : esc(MAT[k].color)}"></i>${esc(MAT[k].name || k)}</span>`,
+          `<span><i style="background:${MAT[k].pattern === 'relief' ? '#a39b8f' : COLOR.test(MAT[k].color || '') ? MAT[k].color : '#ccc'}"></i>${esc(MAT[k].name || k)}</span>`,
       )
       .join('')}</div></div>`;
     return;
   }
   const [a, b, c, e] = box(r),
     ps = r.photos || [],
-    m = MAT[floorOf(r, house)] || {};
+    m = MAT[floorOf(r, H)] || {};
   const win = Object.values(R).filter(j => isWindow(j) && j.room === r.id);
-  pn.innerHTML = `<h2>${esc(r.name)}</h2><p class="mu">${f2(c - a)} × ${f2(e - b)} m · ${esc(m.name || floorOf(r, house))}${m.source ? ` (${esc(m.source)})` : ''}${isRoom(r) ? ` · ${esc(T.ceiling)} ${f2(ceilingOf(r, house))} m` : ''}</p>
+  pn.innerHTML = `<h2>${esc(r.name)}</h2><p class="mu">${f2(c - a)} × ${f2(e - b)} m · ${esc(m.name || floorOf(r, H))}${m.source ? ` (${esc(m.source)})` : ''}${isRoom(r) ? ` · ${esc(T.ceiling)} ${f2(ceilingOf(r, H))} m` : ''}</p>
   <div class="bts">${isRoom(r) ? `<button class="pri" id="b-in">${esc(T.walkIn)}</button>` : ''}<button id="b-out">${esc(T.outside)}</button></div>
   ${ps.length ? `<div class="ths">${ps.map((f, i) => `<button class="th" data-i="${i}"><img src="photos/thumbs/${esc(f)}.jpg" alt="${esc(f)}" loading="lazy"><span>${esc(f)}</span></button>`).join('')}</div>` : `<p class="mu">${esc(T.noPhoto)}</p>`}
   ${win.length ? `<div class="note">${win.map(j => `<b>${esc(j.name)}</b>${j.photos && j.photos.length ? ` (${esc(j.photos.join(', '))})` : ''}${j.notes ? ': ' + esc(j.notes) : ''}`).join('<br>')}</div>` : ''}
@@ -518,7 +487,7 @@ function panel() {
 }
 function lightbox() {
   const f = lbL[lbI];
-  $('#lbi').src = 'photos/' + f + '.jpg';
+  $('#lbi').src = 'photos/' + encodeURIComponent((house._photos || {})[f]?.file || f + '.jpg');
   $('#lbc').textContent = `${f} · ${lbI + 1} ${T.of} ${lbL.length}`;
   $('#lb').hidden = false;
 }
@@ -582,18 +551,21 @@ async function boot() {
     D = await connect({
       onStatus: status,
       text: k => T[k],
-      onChange: items => {
+      onChange: (items, meta) => {
         R = {};
         for (const d of items) R[d.id] = d;
+        H = houseFor(house, meta);
+        MAT = H.materials || {};
+        levelPicker();
         rebuild();
       },
     });
   } catch (e) {
-    status(T.noData);
+    status(T.noData + (e.message ? ': ' + e.message : ''));
     console.error(e);
     return;
   }
-  house = D.house;
+  house = H = D.house;
   MAT = house.materials || {};
   locale = pickLocale(house);
   T = stringsFor(locale);
@@ -615,23 +587,62 @@ async function boot() {
     far: 80,
   });
   const sc = $('#scenario');
-  if (D.mode === 'server' && D.scenarios.length > 1) {
+  if ((D.mode === 'server' || D.mode === 'static') && D.scenarios.length > 1) {
     sc.hidden = false;
     sc.innerHTML = D.scenarios
       .map(c => `<option value="${esc(c.id)}"${c.id === D.scenario ? ' selected' : ''}>${esc(c.name)}</option>`)
       .join('');
   }
+  const toPlan = () => {
+    const q = new URLSearchParams(location.search);
+    for (const k of ['view', 'level']) q.delete(k);
+    if (D.mode === 'server' || D.mode === 'static') q.set('scenario', D.scenario);
+    $('#toPlan').href = 'plan.html' + (q.size ? '?' + q : '');
+  };
   sc.onchange = async () => {
     await D.switchTo(sc.value);
-    $('#toPlan').href = 'plan.html?scenario=' + encodeURIComponent(sc.value);
+    toPlan();
   };
-  if (D.mode === 'server') $('#toPlan').href = 'plan.html?scenario=' + encodeURIComponent(D.scenario);
+  toPlan();
   setView(view);
   panel();
   await D.start();
 }
+/** Which levels show: all, or up to one (the ones above are hidden, to look inside). */
+function levelPicker() {
+  const all = levels(Object.values(R)),
+    el = $('#level');
+  el.hidden = all.length < 2;
+  if (el.hidden) return;
+  el.innerHTML =
+    `<option value=""${SHOW == null ? ' selected' : ''}>${esc(T.allLevels)}</option>` +
+    all
+      .map(l => `<option value="${l}"${l === SHOW ? ' selected' : ''}>${esc(fill(T.levelN, f2(l)))}</option>`)
+      .join('');
+}
+$('#level').onchange = e => {
+  SHOW = e.target.value === '' ? null : Number(e.target.value);
+  rebuild();
+};
+/** The scene as a binary glTF, base64 (export --gltf). The exporter loads only now. */
+async function gltf() {
+  if (!THREE.GLTFExporter)
+    await new Promise((ok, ko) => {
+      const s = document.createElement('script');
+      s.src = 'vendor/GLTFExporter.js';
+      s.onload = ok;
+      s.onerror = () => ko(new Error('vendor/GLTFExporter.js did not load'));
+      document.head.append(s);
+    });
+  const buf = await new Promise((ok, ko) => new THREE.GLTFExporter().parse(G, ok, ko, { binary: true }));
+  const u = new Uint8Array(buf);
+  let bin = '';
+  for (let i = 0; i < u.length; i += 0x8000) bin += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000));
+  return btoa(bin);
+}
 // for automation (src/render.js) and for anyone with the console open
 window.floorplan3d = {
+  gltf,
   pos,
   setView,
   enter,

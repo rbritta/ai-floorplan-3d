@@ -1,0 +1,303 @@
+// house.json from the command line: settings, materials, fences and the aerial photo.
+// --in-scenario keeps the change in the open scenario (scenario.house), on top of house.json, so a renovation can try
+// another floor or wall without touching the house as it is.
+import fs from 'node:fs';
+import path from 'node:path';
+import { fail, looseValue, setHousePath } from '../house.js';
+import { houseFor, floorOf, COLOR, isArea, fmt } from '../core.js';
+
+const FENCE_TYPES = ['wall', 'railing', 'gate', 'feature'];
+const copy = v => JSON.parse(JSON.stringify(v));
+
+/** Runs fn(target, effective) on house.json, or on the scenario's own settings with --in-scenario. */
+function edit(ctx, fn) {
+  if (ctx.opts['in-scenario'])
+    return ctx.change(c => {
+      const over = c.house ? copy(c.house) : {};
+      fn(over, houseFor(ctx.house().house, c));
+      if (Object.keys(over).length) c.house = over;
+      else delete c.house;
+    });
+  return ctx.house().changeHouse(h => fn(h, h));
+}
+const where = ctx => (ctx.opts['in-scenario'] ? ` in scenario ${ctx.scenarioId()}` : '');
+const point = (text, name) => {
+  const p = String(text || '')
+    .split(',')
+    .map(s => Number(s.trim()));
+  if (p.length !== 2 || !p.every(Number.isFinite)) throw fail(`--${name} is x,y in metres (e.g. --${name} 0,12.5)`);
+  return p;
+};
+
+/** Width and height in pixels of a JPEG or PNG, or null. */
+export function imageSize(file) {
+  const b = fs.readFileSync(file);
+  if (b.length > 24 && b.readUInt32BE(0) === 0x89504e47)
+    return { width: b.readUInt32BE(16), height: b.readUInt32BE(20) };
+  if (b[0] === 0xff && b[1] === 0xd8) {
+    let i = 2;
+    while (i + 9 < b.length) {
+      if (b[i] !== 0xff) {
+        i++;
+        continue;
+      }
+      const m = b[i + 1],
+        len = b.readUInt16BE(i + 2);
+      if (m >= 0xc0 && m <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(m))
+        return { width: b.readUInt16BE(i + 7), height: b.readUInt16BE(i + 5) };
+      i += 2 + len;
+    }
+  }
+  return null;
+}
+/** A file name safe in any URL: ASCII letters, digits, "-" and "_". */
+export const asciiName = name =>
+  name
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .replace(/[^A-Za-z0-9._-]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .toLowerCase() || 'image';
+
+export default [
+  {
+    name: 'house',
+    group: 'House',
+    usage: 'house',
+    help: 'the house settings: lot, defaults, materials, fences, aerial photo (and the scenario’s own, if any)',
+    run: ctx => {
+      const h = ctx.house().house,
+        c = ctx.house().scenario(ctx.scenarioId()),
+        eff = houseFor(h, c),
+        mats = eff.materials || {};
+      const used = new Set(c.items.filter(isArea).map(r => floorOf(r, eff)));
+      const lines = [
+        `${eff.name} (${eff.id}) · locale ${eff.locale || 'en'} · default scenario ${eff.defaultScenario || 'current'}`,
+        `lot ${eff.lot?.width} × ${eff.lot?.depth} m`,
+        `defaults: ${JSON.stringify(eff.defaults || {})}`,
+        `materials: ${Object.entries(mats)
+          .map(
+            ([k, m]) =>
+              `${k}${m.color ? ' ' + m.color : ''}${m.pattern ? ' ' + m.pattern : ''}${used.has(k) ? '*' : ''}`,
+          )
+          .join(', ')}  (* = a floor in use)`,
+        `fences: ${(eff.fences || []).map((f, i) => `${i} ${f.name || f.type} (${f.type || 'railing'})`).join(', ') || 'none'}`,
+        `aerial photo: ${eff.baseImage ? `${eff.baseImage.file} at ${eff.baseImage.x},${eff.baseImage.y} ${fmt(eff.baseImage.width)} × ${fmt(eff.baseImage.height)} m` : 'none'}`,
+      ];
+      if (c.house) lines.push(`scenario ${c.id} changes: ${JSON.stringify(c.house)}`);
+      ctx.out(lines.join('\n'), { house: h, scenario: c.house || null, effective: eff });
+    },
+  },
+  {
+    name: 'house-set',
+    group: 'House',
+    usage: 'house-set <path>=<value> ... [--in-scenario]',
+    help: 'e.g. house-set defaults.ceilingHeight=2.7 lot.width=12 name="Beach house" (empty value removes)',
+    more: 'Numbers, true/false and JSON ([..], {..}) are parsed; anything else is text. Paths: FORMAT.md, "House".',
+    args: [1, Infinity],
+    options: { 'in-scenario': 'bool' },
+    run: ctx => {
+      const sets = ctx.args.map(p => {
+        const i = p.indexOf('=');
+        if (i < 1) throw fail(`expected path=value, got "${p}"`);
+        return [p.slice(0, i), looseValue(p.slice(i + 1))];
+      });
+      if (sets.some(([k]) => /^(format|id)$/.test(k))) throw fail('format and id cannot change');
+      if (ctx.opts['in-scenario'] && sets.some(([k]) => /^(name|locale|defaultScenario)$/.test(k)))
+        throw fail('name, locale and defaultScenario belong to the house, not to a scenario');
+      for (const [k, v] of sets)
+        if (
+          k === 'defaultScenario' &&
+          v !== undefined &&
+          !ctx
+            .house()
+            .scenarios()
+            .some(s => s.id === v)
+        )
+          throw fail(`scenario ${v} does not exist`, 404);
+      const r = edit(ctx, t => {
+        for (const [k, v] of sets) setHousePath(t, k, v);
+      });
+      ctx.done(`${sets.map(([k]) => k).join(', ')} set${where(ctx)}`, r);
+    },
+  },
+  {
+    name: 'material',
+    group: 'House',
+    usage:
+      'material <key> [--color #rrggbb] [--name "..."] [--source "..."] [--glossy] [--pattern relief|none] [--in-scenario]',
+    help: 'creates or changes a finish (floors use it by key: set <room> floor=<key>)',
+    args: [1, 1],
+    options: { color: 'text', name: 'text', source: 'text', glossy: 'bool', pattern: 'text', 'in-scenario': 'bool' },
+    run: ctx => {
+      const key = ctx.args[0],
+        o = ctx.opts;
+      if (!/^[A-Za-z][A-Za-z0-9_-]{0,40}$/.test(key)) throw fail('material key: letters, digits, "-" and "_"');
+      if (o.color != null && !COLOR.test(o.color)) throw fail('--color like #8a5a35');
+      if (o.pattern != null && !['relief', 'none'].includes(o.pattern)) throw fail('--pattern relief or none');
+      const r = edit(ctx, (t, eff) => {
+        const m = { ...((eff.materials || {})[key] || {}) };
+        if (o.color != null) m.color = o.color;
+        if (o.name != null) m.name = o.name;
+        if (o.source != null) m.source = o.source;
+        if (o.glossy != null) {
+          if (o.glossy) m.glossy = true;
+          else delete m.glossy;
+        }
+        if (o.pattern === 'relief') m.pattern = 'relief';
+        if (o.pattern === 'none') delete m.pattern;
+        if (!m.color && !m.pattern) throw fail(`${key} needs --color (or --pattern relief)`);
+        t.materials = { ...(t.materials || {}), [key]: m };
+      });
+      ctx.done(`material ${key} saved${where(ctx)}`, r);
+    },
+  },
+  {
+    name: 'material-remove',
+    group: 'House',
+    usage: 'material-remove <key> [--in-scenario]',
+    help: 'removes a finish nothing uses',
+    args: [1, 1],
+    options: { 'in-scenario': 'bool' },
+    run: ctx => {
+      const key = ctx.args[0];
+      const r = edit(ctx, (t, eff) => {
+        if (!(eff.materials || {})[key]) throw fail(`no material ${key}`, 404);
+        const users = ctx
+          .house()
+          .scenarios()
+          .flatMap(s =>
+            ctx
+              .house()
+              .scenario(s.id)
+              .items.filter(it => it.floor === key || it.ceilingFinish === key)
+              .map(it => `${s.id}/${it.id}`),
+          );
+        const d = eff.defaults || {};
+        if (['wall', 'ceiling', 'beam'].some(k => d[k] === key) || Object.values(d.floors || {}).includes(key))
+          users.push('defaults');
+        if (users.length)
+          throw fail(`${key} is in use: ${users.slice(0, 12).join(', ')}${users.length > 12 ? '...' : ''}`, 409);
+        if (ctx.opts['in-scenario']) t.materials = { ...(t.materials || {}), [key]: null };
+        else delete t.materials[key];
+      });
+      ctx.done(`material ${key} removed${where(ctx)}`, r);
+    },
+  },
+  {
+    name: 'fence-add',
+    group: 'House',
+    usage:
+      'fence-add <name> --from x,y --to x,y [--type wall|railing|gate|feature] [--height m] [--thickness m] [--material key] [--color #hex] [--in-scenario]',
+    help: 'a wall, railing or gate on the lot (the house wall does the job where it touches)',
+    args: [1, 1],
+    options: {
+      from: 'text',
+      to: 'text',
+      type: 'text',
+      height: 'number',
+      thickness: 'number',
+      material: 'text',
+      color: 'text',
+      'in-scenario': 'bool',
+    },
+    run: ctx => {
+      const o = ctx.opts,
+        type = o.type || 'wall';
+      if (!FENCE_TYPES.includes(type)) throw fail(`--type: ${FENCE_TYPES.join(', ')}`);
+      if (o.color != null && !COLOR.test(o.color)) throw fail('--color like #8d8e8a');
+      for (const k of ['height', 'thickness']) if (o[k] != null && !(o[k] > 0)) throw fail(`--${k} above 0`);
+      const fence = { name: ctx.args[0], from: point(o.from, 'from'), to: point(o.to, 'to'), type };
+      for (const k of ['height', 'thickness', 'material', 'color']) if (o[k] != null) fence[k] = o[k];
+      const r = edit(ctx, (t, eff) => {
+        if (fence.material && !(eff.materials || {})[fence.material]) throw fail(`no material ${fence.material}`, 404);
+        t.fences = [...(t.fences ?? eff.fences ?? []), fence];
+      });
+      ctx.done(`fence ${fence.name} added${where(ctx)}`, r);
+    },
+  },
+  {
+    name: 'fence-remove',
+    group: 'House',
+    usage: 'fence-remove <name|index> [--in-scenario]',
+    help: 'removes a fence (see house for names and indexes)',
+    args: [1, 1],
+    options: { 'in-scenario': 'bool' },
+    run: ctx => {
+      const which = ctx.args[0];
+      const r = edit(ctx, (t, eff) => {
+        const list = [...(t.fences ?? eff.fences ?? [])];
+        let i = list.findIndex(f => f.name === which);
+        if (i < 0 && /^\d+$/.test(which)) i = Number(which);
+        if (!(i >= 0 && i < list.length)) throw fail(`no fence ${which} (see house)`, 404);
+        list.splice(i, 1);
+        t.fences = list;
+      });
+      ctx.done(`fence ${which} removed${where(ctx)}`, r);
+    },
+  },
+  {
+    name: 'base',
+    group: 'House',
+    usage: 'base <image> [--x -4] [--y -4] [--width m] [--height m] [--opacity 0.85] [--angle deg]',
+    help: 'puts an aerial photo or a scanned plan under the editor, in metres',
+    more: 'The image is copied into base/ with a plain name. Without --width, it spans the lot plus 4 m each side;\nwithout --height, it keeps its proportions. Change the numbers until the walls sit on the photo.\nbase --remove takes it away (the file stays in base/).',
+    args: [0, 1],
+    options: {
+      x: 'number',
+      y: 'number',
+      width: 'number',
+      height: 'number',
+      opacity: 'number',
+      angle: 'number',
+      remove: 'bool',
+    },
+    run: ctx => {
+      const o = ctx.opts,
+        H = ctx.house(),
+        lot = H.house.lot || { width: 10, depth: 20 };
+      if (o.remove) {
+        if (ctx.args.length) throw fail('base --remove takes no image');
+        return ctx.done(
+          'aerial photo removed',
+          H.changeHouse(h => void delete h.baseImage),
+        );
+      }
+      const cur = H.house.baseImage || null;
+      if (!ctx.args.length && !cur) throw fail('base <image>: no aerial photo yet');
+      if (o.opacity != null && !(o.opacity >= 0 && o.opacity <= 1)) throw fail('--opacity goes from 0 to 1');
+      for (const k of ['width', 'height']) if (o[k] != null && !(o[k] > 0)) throw fail(`--${k} in metres, above 0`);
+      let file = cur && cur.file,
+        size = null;
+      if (ctx.args.length) {
+        const src = path.resolve(ctx.args[0]);
+        if (!fs.existsSync(src)) throw fail(`${src} does not exist`, 404);
+        if (!/\.(jpe?g|png|webp)$/i.test(src)) throw fail('the image is a JPEG, PNG or WebP');
+        const ext = path.extname(src).toLowerCase(),
+          name = asciiName(path.basename(src, path.extname(src))) + ext;
+        fs.mkdirSync(path.join(H.folder, 'base'), { recursive: true });
+        fs.copyFileSync(src, path.join(H.folder, 'base', name));
+        file = 'base/' + name;
+        size = imageSize(src);
+      }
+      const next = { ...(cur || {}), file };
+      next.x = o.x ?? next.x ?? -4;
+      next.y = o.y ?? next.y ?? -4;
+      next.width = o.width ?? (ctx.args.length ? null : next.width) ?? lot.width + 8;
+      next.height =
+        o.height ??
+        (ctx.args.length ? null : next.height) ??
+        (size ? Math.round((next.width * size.height * 1000) / size.width) / 1000 : null);
+      if (next.height == null) throw fail('--height: the image size could not be read');
+      if (o.opacity != null) next.opacity = o.opacity;
+      if (o.angle != null) next.angle = o.angle;
+      if (next.angle === 0) delete next.angle;
+      const r = H.changeHouse(h => {
+        h.baseImage = next;
+      });
+      ctx.done(`aerial photo ${file} at ${next.x},${next.y}, ${fmt(next.width)} × ${fmt(next.height)} m`, r, {
+        baseImage: next,
+      });
+    },
+  },
+];

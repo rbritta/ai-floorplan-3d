@@ -1,22 +1,24 @@
 // Photos of a house: the catalog (photos/photos.json), importing images, pulling frames from video, thumbnails.
-// Which room a photo shows lives on the item (`photos: [...]`), not here: the catalog keeps source and description.
+// Which room a photo shows lives on the item (`photos: [...]`), not here: the catalog keeps file, source and description.
 // The description is what saves tokens: whoever looked at the photo writes what it shows, and the next AI reads the text.
+// The catalog has the same lock and history as a scenario (history/_photos/).
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
-import { fail, readConfig } from './house.js';
+import { fail, readConfig, readJson, writeJson, withLock, HISTORY_MAX } from './house.js';
 
 export const PHOTO_ID = /^[a-z0-9][a-z0-9-]{0,40}$/;
 const IMAGE = /\.(jpe?g|png|webp|bmp|tiff?|heic|avif)$/i;
 
 const photoDir = folder => path.join(folder, 'photos');
 const catalogFile = folder => path.join(photoDir(folder), 'photos.json');
+const historyDir = folder => path.join(folder, 'history', '_photos');
 
 /** Catalog: { format, photos: { id: { file, source, description, tags } } }. Without the file, it is built from the folder. */
 export function readCatalog(folder) {
   const f = catalogFile(folder);
-  if (fs.existsSync(f)) return JSON.parse(fs.readFileSync(f, 'utf8'));
+  if (fs.existsSync(f)) return readJson(f);
   const d = photoDir(folder),
     photos = {};
   if (fs.existsSync(d))
@@ -27,17 +29,45 @@ export function readCatalog(folder) {
       photos[n.replace(/\.jpe?g$/i, '')] = { file: n, source: '', description: '', tags: [] };
   return { format: 1, photos };
 }
-export function writeCatalog(folder, cat) {
-  fs.mkdirSync(photoDir(folder), { recursive: true });
-  const f = catalogFile(folder),
-    tmp = f + '.' + process.pid + '.tmp';
-  fs.writeFileSync(tmp, JSON.stringify(cat, null, 1) + '\n');
-  fs.renameSync(tmp, f);
+
+const stamp = () => new Date().toISOString().replace(/[-:.]/g, '').replace('T', '-').slice(0, 18);
+/** Changes the catalog in a synchronous function, keeping the previous one in history/_photos/. */
+export function changeCatalog(folder, change, { origin = 'cli' } = {}) {
+  return withLock(catalogFile(folder), () => {
+    const cat = readCatalog(folder),
+      before = JSON.stringify(cat);
+    const r = change(cat);
+    if (JSON.stringify(cat) === before) return { changed: false, r };
+    if (fs.existsSync(catalogFile(folder))) {
+      const dir = historyDir(folder);
+      writeJson(path.join(dir, `${stamp()}-${origin}.json`), JSON.parse(before));
+      const all = fs.readdirSync(dir).sort();
+      for (const f of all.slice(0, Math.max(0, all.length - HISTORY_MAX)))
+        fs.rmSync(path.join(dir, f), { force: true });
+    }
+    writeJson(catalogFile(folder), cat);
+    return { changed: true, r };
+  });
 }
+export const catalogHistory = folder =>
+  fs.existsSync(historyDir(folder)) ? fs.readdirSync(historyDir(folder)).sort().reverse() : [];
+export function restoreCatalog(folder, file) {
+  const f = path.join(historyDir(folder), path.basename(String(file || '')));
+  if (!file || !fs.existsSync(f)) throw fail(`no ${file || '(file)'} in the photo history; see history --photos`, 404);
+  const old = readJson(f);
+  return changeCatalog(
+    folder,
+    cat => {
+      cat.photos = old.photos;
+    },
+    { origin: 'restore' },
+  );
+}
+
 export const photoFile = (folder, cat, id) => {
   const f = cat.photos[id];
   if (!f) throw fail(`no photo ${id}`, 404);
-  return path.join(photoDir(folder), f.file);
+  return path.join(photoDir(folder), f.file || id + '.jpg');
 };
 export const thumbnail = (folder, id) => path.join(photoDir(folder), 'thumbs', id + '.jpg');
 
@@ -79,8 +109,9 @@ const toJpeg = (from, to, side) =>
 
 function nextId(cat, prefix) {
   let n = 0;
+  const re = new RegExp(`^${prefix}-(\\d+)$`);
   for (const id of Object.keys(cat.photos)) {
-    const m = id.match(new RegExp(`^${prefix}-(\\d+)$`));
+    const m = id.match(re);
     if (m) n = Math.max(n, Number(m[1]));
   }
   return () => `${prefix}-${String(++n).padStart(2, '0')}`;
@@ -88,7 +119,8 @@ function nextId(cat, prefix) {
 
 /**
  * Brings images into the house: each becomes a JPEG (longest side up to 1920), gets a thumbnail and enters the catalog.
- * `sources` = files or folders. Returns the new ids.
+ * `sources` = files or folders. The source note keeps the original file name. Returns [{ id, from }].
+ * Conversion happens under temporary names; ids are given under the catalog lock, so two imports never collide.
  */
 export async function importPhotos(folder, sources, { prefix = 'f', source = '', sourceOf = null } = {}) {
   if (!PHOTO_ID.test(prefix)) throw fail('prefix: lowercase letters, digits and hyphens');
@@ -101,36 +133,49 @@ export async function importPhotos(folder, sources, { prefix = 'f', source = '',
       }
     else files.push(f);
   }
-  const cat = readCatalog(folder),
-    next = nextId(cat, prefix),
-    added = [];
-  fs.mkdirSync(path.join(photoDir(folder), 'thumbs'), { recursive: true });
-  for (const [i, f] of files.entries()) {
-    const id = next(),
-      dest = path.join(photoDir(folder), id + '.jpg');
-    await toJpeg(f, dest, 1920);
-    await toJpeg(dest, thumbnail(folder, id), 240);
-    cat.photos[id] = {
-      file: id + '.jpg',
-      source: sourceOf ? sourceOf(f, i) : source || path.basename(f),
-      description: '',
-      tags: [],
-    };
-    added.push(id);
+  if (!files.length) throw fail('no image to import');
+  const dir = photoDir(folder),
+    work = fs.mkdtempSync(path.join(dir.replace(/[\\/]$/, '') + '-import-')),
+    ready = [];
+  fs.mkdirSync(path.join(dir, 'thumbs'), { recursive: true });
+  try {
+    for (const [i, f] of files.entries()) {
+      const big = path.join(work, `${i}.jpg`),
+        small = path.join(work, `${i}-thumb.jpg`);
+      await toJpeg(f, big, 1920);
+      await toJpeg(big, small, 240);
+      const note = sourceOf ? sourceOf(f, i) : [source, path.basename(f)].filter(Boolean).join(' · ');
+      ready.push({ from: f, big, small, note });
+    }
+    const { r } = changeCatalog(folder, cat => {
+      const next = nextId(cat, prefix);
+      return ready.map(x => {
+        let id = next();
+        while (cat.photos[id] || fs.existsSync(path.join(dir, id + '.jpg'))) id = next();
+        fs.renameSync(x.big, path.join(dir, id + '.jpg'));
+        fs.renameSync(x.small, thumbnail(folder, id));
+        cat.photos[id] = { file: id + '.jpg', source: x.note, description: '', tags: [] };
+        return { id, from: x.from };
+      });
+    });
+    return r;
+  } finally {
+    fs.rmSync(work, { recursive: true, force: true });
   }
-  writeCatalog(folder, cat);
-  return added;
 }
 
 /**
- * Frames of a video. `scenes` (0 to 1) takes one frame per scene change; otherwise one every `every` seconds.
+ * Frames of a video. `scenes` (0 to 1) takes the first frame and one per scene change; otherwise one every `every` seconds.
  * Each frame becomes a photo with the source "video <name> mm:ss".
  */
 export async function frames(folder, video, { every = 2, scenes = null, prefix = 'v', max = 80 } = {}) {
   if (!fs.existsSync(video)) throw fail(`${video} does not exist`, 404);
+  if (scenes != null && !(scenes > 0 && scenes < 1)) throw fail('--scenes goes from 0 to 1 (e.g. 0.3)');
+  if (scenes == null && !(every > 0)) throw fail('--every is a number of seconds above 0');
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'floorplan3d-frames-'));
   try {
-    const vf = scenes != null ? `select='gt(scene,${Number(scenes)})',showinfo` : `fps=1/${Number(every)},showinfo`;
+    const vf =
+      scenes != null ? `select='eq(n\\,0)+gt(scene\\,${Number(scenes)})',showinfo` : `fps=1/${Number(every)},showinfo`;
     const log = await ffmpeg(
       ['-i', video, '-vf', vf, '-fps_mode', 'vfr', '-frames:v', String(max), '-q:v', '3', path.join(tmp, 'q%04d.jpg')],
       { stderr: true },
@@ -141,6 +186,7 @@ export async function frames(folder, video, { every = 2, scenes = null, prefix =
       .filter(f => f.endsWith('.jpg'))
       .sort()
       .map(f => path.join(tmp, f));
+    if (!files.length) throw fail('no frame came out of the video');
     const mmss = t => `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
     return await importPhotos(folder, files, {
       prefix,

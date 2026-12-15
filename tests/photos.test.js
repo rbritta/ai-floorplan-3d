@@ -22,15 +22,21 @@ after(() => fs.rmSync(dir, { recursive: true, force: true }));
 
 test('import makes a JPEG with a thumbnail and adds it to the catalog', async t => {
   if (!hasFfmpeg) return t.skip('no ffmpeg');
-  const ids = await importPhotos(dir, [path.join(dir, 'a.png')], { prefix: 'f', source: 'test' });
-  assert.deepEqual(ids, ['f-01']);
+  const done = await importPhotos(dir, [path.join(dir, 'a.png')], { prefix: 'f', source: 'test' });
+  assert.deepEqual(done, [{ id: 'f-01', from: path.join(dir, 'a.png') }]);
   assert.ok(fs.existsSync(path.join(dir, 'photos', 'f-01.jpg')) && fs.existsSync(thumbnail(dir, 'f-01')));
-  assert.equal(readCatalog(dir).photos['f-01'].source, 'test');
+  assert.equal(readCatalog(dir).photos['f-01'].source, 'test · a.png');
+  // no leftover temporary folder
+  assert.deepEqual(
+    fs.readdirSync(path.join(dir, 'photos')).filter(f => f.startsWith('photos-import-')),
+    [],
+  );
 });
 
 test('frames every second, with the time in the source', async t => {
   if (!hasFfmpeg) return t.skip('no ffmpeg');
-  const ids = await frames(dir, path.join(dir, 'v.mp4'), { every: 1, prefix: 'v' });
+  const ids = (await frames(dir, path.join(dir, 'v.mp4'), { every: 1, prefix: 'v' })).map(f => f.id ?? f);
   assert.ok(ids.length >= 3, ids.join());
   assert.match(readCatalog(dir).photos[ids[1]].source, /^video v\.mp4 00:0\d$/);
+  await assert.rejects(frames(dir, path.join(dir, 'v.mp4'), { every: 0 }), /every/);
 });

@@ -1,48 +1,96 @@
 #!/usr/bin/env node
 // CLI of ai-floorplan-3d: the way in for AIs and scripts. Commands live in src/commands/*.js
-// (one file per subject, each exporting a list of { name, group, usage, help, run }).
-// Every change goes through src/house.js: atomic write, scenario version and a copy in the history.
+// (one file per subject, each exporting a list of { name, group, usage, help, args, options, run }).
+// Every change goes through src/house.js: a lock, an atomic write, the scenario version and a copy in the history.
+//
+// Exit codes: 0 done; 1 error (bad arguments, invalid value); 2 validate found errors; 3 not found; 4 conflict.
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { openFromConfig, ROOT, fail } from '../src/house.js';
+import { suggest } from '../src/core.js';
+
+/** Options every command takes. */
+export const GLOBAL = { house: 'text', scenario: 'text', folder: 'text', json: 'bool', help: 'bool' };
 
 export async function loadCommands() {
   const dir = path.join(ROOT, 'src', 'commands'),
-    m = new Map();
+    commands = new Map();
   for (const f of fs
     .readdirSync(dir)
     .filter(f => f.endsWith('.js'))
     .sort()) {
     for (const c of (await import(pathToFileURL(path.join(dir, f)).href)).default) {
-      if (m.has(c.name)) throw new Error(`duplicate command: ${c.name} (${f})`);
-      m.set(c.name, { ...c, file: f });
+      if (commands.has(c.name)) throw new Error(`duplicate command: ${c.name} (${f})`);
+      commands.set(c.name, { args: [0, 0], options: {}, ...c, file: f });
     }
   }
-  return m;
+  return commands;
 }
 
-function parse(argv) {
-  const o = { _: [] };
+/** The command name: the first word that is not an option or the value of one. */
+function commandName(argv) {
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
+    if (a === '--') return argv[i + 1];
     if (a.startsWith('--')) {
-      const k = a.slice(2),
-        v = argv[i + 1];
-      if (v === undefined || v.startsWith('--')) o[k] = true;
-      else {
-        o[k] = v;
-        i++;
-      }
-    } else o._.push(a);
+      const k = a.slice(2).split('=')[0];
+      if (!a.includes('=') && GLOBAL[k] && GLOBAL[k] !== 'bool') i++;
+      continue;
+    }
+    return a;
   }
-  return o;
+  return undefined;
 }
 
-const ORDER = ['Read', 'Change', 'Scenarios and history', 'Photos', 'See (JPEG image)', 'Houses'];
-function help(cmds) {
+/**
+ * Splits argv by the options the command declares. A boolean option never takes the next word;
+ * an unknown option is an error, with the closest known one.
+ */
+export function parse(argv, options) {
+  const opts = {},
+    args = [];
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a === '--') {
+      args.push(...argv.slice(i + 1));
+      break;
+    }
+    if (!a.startsWith('--') || a === '--') {
+      args.push(a);
+      continue;
+    }
+    const eq = a.indexOf('='),
+      key = eq > 0 ? a.slice(2, eq) : a.slice(2),
+      kind = options[key];
+    if (!kind) {
+      const near = suggest(key, Object.keys(options));
+      throw fail(`unknown option --${key}${near ? ` (did you mean --${near}?)` : ''}`);
+    }
+    if (kind === 'bool') {
+      if (eq < 0) opts[key] = true;
+      else if (/^(true|yes|1)$/i.test(a.slice(eq + 1))) opts[key] = true;
+      else if (/^(false|no|0)$/i.test(a.slice(eq + 1))) opts[key] = false;
+      else throw fail(`--${key} is a switch: --${key} or --${key}=false`);
+      continue;
+    }
+    let value = eq > 0 ? a.slice(eq + 1) : argv[++i];
+    if (value === undefined || (eq < 0 && value.startsWith('--') && value.length > 2))
+      throw fail(`--${key} needs a value`);
+    if (kind === 'number') {
+      const n = Number(String(value).replace(',', '.'));
+      if (!Number.isFinite(n) || value === '') throw fail(`--${key} must be a number (got "${value}")`);
+      value = n;
+    }
+    opts[key] = value;
+  }
+  return { opts, args };
+}
+
+const ORDER = ['Read', 'Change', 'House', 'Scenarios and history', 'Photos', 'See (JPEG image)', 'Export', 'Houses'];
+function help(commands) {
   const groups = new Map();
-  for (const c of cmds.values()) {
+  for (const c of commands.values()) {
     if (!groups.has(c.group)) groups.set(c.group, []);
     groups.get(c.group).push(c);
   }
@@ -58,39 +106,78 @@ function help(cmds) {
       .sort((p, q) => pos(p[0]) - pos(q[0]))
       .map(([g, l]) => `\n${g}\n` + l.map(line).join('\n'))
       .join('\n') +
-    `\n\nChanges save a new version of the scenario and keep the previous one in the history. Recipes: RECIPES.md.`
+    `\n\nhelp <command> shows one command. Changes save a new version of the scenario and keep the previous one in the history.` +
+    `\nExit codes: 0 done, 1 error, 2 validate found errors, 3 not found, 4 conflict. Recipes: RECIPES.md.`
+  );
+}
+function helpFor(c) {
+  const opts = Object.entries(c.options).map(([k, v]) => `--${k}${v === 'bool' ? '' : ` <${v}>`}`);
+  return (
+    `ai-floorplan-3d ${c.usage}\n  ${c.help}` +
+    (c.more ? `\n\n${c.more}` : '') +
+    (opts.length ? `\n\noptions: ${opts.join(' ')}` : '') +
+    `\nevery command: --house ID, --scenario ID, --folder DIR, --json`
   );
 }
 
+/** Runs one command line. Returns the exit code (0, or 2 when validate finds errors); throws on errors. */
 export async function main(argv = process.argv.slice(2), print = console.log) {
-  const o = parse(argv),
-    [name, ...a] = o._,
-    json = !!o.json,
-    cmds = await loadCommands();
-  if (!name || name === 'help' || o.help) return print(help(cmds));
-  const c = cmds.get(name);
-  if (!c) throw fail(`unknown command: ${name}. Run ai-floorplan-3d with no arguments for the list.`);
-  let house = null;
-  const H = () => house || (house = openFromConfig({ folder: o.folder, house: o.house }));
-  const sid = () => o.scenario || H().defaultScenario();
-  const out = (txt, obj) => print(json ? JSON.stringify(obj === undefined ? txt : obj, null, 1) : txt);
+  const commands = await loadCommands(),
+    name = commandName(argv);
+  if (!name || name === 'help') {
+    const { args } = parse(argv, GLOBAL),
+      topic = args[1] && commands.get(args[1]);
+    if (args[1] && !topic) throw fail(`unknown command: ${args[1]}`);
+    print(topic ? helpFor(topic) : help(commands));
+    return 0;
+  }
+  const command = commands.get(name);
+  if (!command) {
+    const near = suggest(name, [...commands.keys()]);
+    throw fail(
+      `unknown command: ${name}${near ? ` (did you mean ${near}?)` : ''}. Run ai-floorplan-3d help for the list.`,
+    );
+  }
+  const { opts, args: all } = parse(argv, { ...GLOBAL, ...command.options }),
+    args = all.slice(1);
+  if (opts.help) {
+    print(helpFor(command));
+    return 0;
+  }
+  const [min, max] = command.args;
+  if (args.length < min || args.length > max)
+    throw fail(
+      `${args.length < min ? 'missing arguments' : 'too many arguments'}. Usage: ai-floorplan-3d ${command.usage}`,
+    );
+  const json = !!opts.json;
+  let opened = null;
+  const house = () => opened || (opened = openFromConfig({ folder: opts.folder, house: opts.house }));
+  const scenarioId = () => opts.scenario || house().defaultScenario();
+  const out = (text, obj) => print(json ? JSON.stringify(obj === undefined ? text : obj, null, 1) : text);
   const ctx = {
-    o,
-    a,
+    args,
+    opts,
     json,
     print,
     out,
-    H,
-    sid,
-    change: (fn, origin = 'cli') => H().change(sid(), fn, { origin }),
-    done: (msg, r) =>
-      out(`${msg}${r && r.changed === false ? ' (nothing changed)' : r ? ` · version ${r.version}` : ''}`, {
-        ok: true,
-        msg,
-        version: r ? r.version : undefined,
-      }),
+    house,
+    scenarioId,
+    exitCode: 0,
+    change: (fn, origin = 'cli') => house().change(scenarioId(), fn, { origin }),
+    done: (msg, result, extra = {}) =>
+      out(
+        `${msg}${result && result.changed === false ? ' (nothing changed)' : result && result.version ? ` · version ${result.version}` : ''}`,
+        {
+          ok: true,
+          msg,
+          changed: result ? result.changed !== false : undefined,
+          version: result ? result.version : undefined,
+          ...extra,
+        },
+      ),
   };
-  return c.run(ctx);
+  await command.run(ctx);
+  return ctx.exitCode;
 }
 
 // running as a program (node bin/cli.js, the npm bin, or pm2, which gives the path in pm_exec_path), not imported by the tests
@@ -102,7 +189,17 @@ const isThis = f => {
   }
 };
 if (isThis(process.argv[1]) || isThis(process.env.pm_exec_path))
-  main().catch(e => {
-    console.error('error: ' + e.message);
-    process.exit(e.status === 404 ? 3 : e.status === 409 ? 4 : 1);
-  });
+  main().then(
+    code => {
+      if (code) process.exitCode = code;
+    },
+    e => {
+      const status = e.status || 1,
+        code = status === 404 ? 3 : status === 409 ? 4 : 1;
+      if (process.argv.includes('--json'))
+        console.log(JSON.stringify({ ok: false, error: e.message, status: e.status || null }, null, 1));
+      else console.error('error: ' + e.message);
+      if (!e.status && process.env.FLOORPLAN3D_DEBUG) console.error(e.stack);
+      process.exitCode = code;
+    },
+  );

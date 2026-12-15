@@ -17,10 +17,12 @@ Each house is a folder. `config.local.json` in the repository says where it is; 
 ## Scenario (`scenarios/<id>.json`)
 
 ```json
-{ "name": "As it is", "version": 12, "updated": "2026-12-15T01:00:00Z", "origin": "cli", "base": null, "items": [ ... ] }
+{ "name": "As it is", "version": 12, "updated": "2026-12-15T01:00:00Z", "origin": "cli", "base": null, "house": { ... }, "items": [ ... ] }
 ```
 
 `version` goes up on every write. `base` is the scenario it was copied from. `origin` says who wrote last: `cli`, `browser` or `restore`.
+
+`house` (optional) holds settings of this scenario only, merged over `house.json`: a renovation with another floor material, a thicker wall or a new fence. Objects merge key by key; a `null` removes the key. The CLI writes it with `--in-scenario` on `house-set`, `material`, `fence-add` and `fence-remove`.
 
 ### Fields of every item
 
@@ -33,6 +35,7 @@ Each house is a folder. `config.local.json` in the repository says where it is; 
 | `photos` | list | catalog ids of photos that show this item |
 | `notes` | text | free note: where a measurement came from, who said it, doubts |
 | `order` | number | order in the lists |
+| `level` | number | elevation of the floor in metres: 0 (or absent) is the ground floor, 3 a floor 3 m up. A window takes its room's level |
 
 ### Rooms, outdoor areas and objects
 
@@ -48,7 +51,9 @@ Each house is a folder. `config.local.json` in the repository says where it is; 
 | `label` | `false` hides the name in 3D |
 | `height`, `color` | `object` only: a box with this height and colour. Planned: `model` (glTF) |
 
-**L-shaped room:** two overlapping items. The one with the smaller area cuts the larger.
+**L-shaped room:** two overlapping items on the same level. The one with the smaller area cuts the larger.
+
+**Walls** are worked out from the rooms of each level: where two rooms touch, one wall of `defaults.wallThickness` centred on the shared line; where a room meets the outside, a wall that thickness outside its edge. Two rooms closer than two wall thicknesses get one wall filling the gap. An outdoor area drawn up to the outer face of the wall (a wall's thickness beyond the room's edge) meets it without a gap.
 
 ### Door
 
@@ -61,6 +66,9 @@ Each house is a folder. `config.local.json` in the repository says where it is; 
 | `side` | 1 or -1: which way the leaf opens |
 | `flip` | `true` moves the hinge (or the sliding direction) to the other end |
 | `height` | height of the opening. Default 2.1; pivot 2.4 |
+| `level` | the level of the wall it is in |
+
+A door has no `h`: the wall gives the depth of the opening. An older file with `h` on a door still opens, and the next write drops it.
 
 ### Window
 
@@ -83,11 +91,11 @@ Each house is a folder. `config.local.json` in the repository says where it is; 
 | `locale` | language of the pages: `en` or `pt-BR` |
 | `defaultScenario` | usually `current` |
 | `lot` | `{ width, depth, notes }` |
-| `defaults` | `{ ceilingHeight, wetCeilingHeight, wall, ceiling, beam, floors: { <type>: <material> } }`. `wall`, `ceiling` and `beam` are material keys |
+| `defaults` | `{ ceilingHeight, wetCeilingHeight, wallThickness, parapet, wall, ceiling, beam, floors: { <type>: <material> } }`. `wallThickness` is in metres, 0.05 to 0.6 (0.15 if absent); `parapet` is how far an outer wall rises above the ceiling (0.5 if absent). `wall`, `ceiling` and `beam` are material keys |
 | `materials` | `{ key: { color: "#rrggbb", name, source: "photos it came from", glossy: true, pattern: "relief" } }`. `pattern: "relief"` is the drawn 3D cladding |
 | `surroundings` | rectangles on the ground: `{ name, x0, x1, y0, y1, level, color, material }` (ground, streets, sidewalks, lawn) |
 | `fences` | segments: `{ name, from: [x,y], to: [x,y], type, height, thickness, material, color, notes }` |
-| `baseImage` | `{ file, x, y, width, height, opacity, notes }`: the editor background, in metres |
+| `baseImage` | `{ file, x, y, width, height, opacity, angle, notes }`: the editor background, in metres, turned by `angle` degrees around its centre. `base <image>` copies the file into `base/` and fills this in |
 | `references` | `areas: { source, usable, built }` and `outlines: [{ name, points: [[x,y]...] }` or `{ name, rect: [x0,y0,x1,y1], thin }]` |
 | `labels` | texts on the editor: `{ text, x, y, angle, style: "street" }` |
 | `north` | `{ x, y, angle }` |

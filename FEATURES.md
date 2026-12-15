@@ -9,7 +9,7 @@ Each feature has a fixed number. A new feature goes at the end of its group with
 | # | Feature | Where | State |
 |---|---|---|---|
 | F1.1 | Rooms as rectangles (centre, size, rotation) | `add`, `set`, editor | ✅ |
-| F1.2 | Computed walls: wherever rooms touch, or a room meets the outside | `core.build` | ✅ |
+| F1.2 | Computed walls: wherever rooms touch, or a room meets the outside, from a grid of 2.5 cm cells | `core.build` | ✅ |
 | F1.3 | L-shaped room: the smaller one cuts the larger one | automatic | ✅ |
 | F1.4 | No wall between two rooms (open plan) | `open`, `close` | ✅ |
 | F1.5 | Doors: swing, sliding, pivot, doorway | `add door`, editor | ✅ |
@@ -19,16 +19,21 @@ Each feature has a fixed number. A new feature goes at the end of its group with
 | F1.9 | Items kept off the plan | `onPlan=false`, editor list | ✅ |
 | F1.10 | Aerial photo or scanned plan as background, to scale | `baseImage` | ✅ |
 | F1.11 | Reference outlines (roof seen from above, area on the deed) | `references` | ✅ |
+| F1.12 | Levels: rooms on several floors, each with its own walls | `level`, level selector, `--level` | ✅ |
+| F1.13 | Wall thickness and parapet height for the house or a scenario | `defaults.wallThickness`, `defaults.parapet` | ✅ |
+| F1.14 | Doors and windows follow the room side they are on when it moves | `edge`, `set`, `align`, editor | ✅ |
 
 ## F2 Measuring and checking
 
 | # | Feature | Where | State |
 |---|---|---|---|
-| F2.1 | Areas: rooms, with garage, compared with the reference | `area` | ✅ |
+| F2.1 | Areas: rooms, usable floor (without walls), built (with walls), with garage, compared with the reference | `area`, plan header | ✅ |
 | F2.2 | Validation: duplicate id, type and fields, nearly aligned edges, door off any wall, window without a room, room outside the lot | `validate` | ✅ |
 | F2.3 | Proposed and applied alignment (doors follow their wall) | `align [--apply]` | ✅ |
 | F2.4 | Move one wall without touching the opposite one | `edge` | ✅ |
 | F2.5 | Short text summary to put in a prompt | `summary` | ✅ |
+| F2.6 | Unknown fields and wrong values refused with "did you mean" | `set`, `add`, `validate` | ✅ |
+| F2.7 | Plan walls layer: the walls the 3D view builds, drawn on the plan | `plan.html`, "Walls" | ✅ |
 
 ## F3 3D
 
@@ -53,6 +58,9 @@ Each feature has a fixed number. A new feature goes at the end of its group with
 | F4.2 | History of each scenario and restore | `history`, `restore` | ✅ |
 | F4.3 | Compare two scenarios: what changed, area before and after, side-by-side image | — | 📋 |
 | F4.4 | Renovation cost estimate (m² of wall removed, new floor) | — | 📋 |
+| F4.5 | History of `house.json` and of the photo catalog, and restore | `history house`, `history photos`, `restore` | ✅ |
+| F4.6 | Settings of one scenario only (a renovation with other materials or fences) | `--in-scenario`, `scenario.house` | ✅ |
+| F4.7 | Two people changing the same item: the second is told, nobody loses work silently | three-way merge, exit code 4, the page reloads | ✅ |
 
 ## F5 Photos
 
@@ -82,8 +90,10 @@ Each feature has a fixed number. A new feature goes at the end of its group with
 | F7.2 | Read-only mode | header `x-floorplan-readonly` | ✅ |
 | F7.3 | Works behind a reverse proxy under any path prefix | relative URLs under `/h/<house>/` | ✅ |
 | F7.4 | New house from the template | `new-house` | ✅ |
-| F7.5 | Pages also run as a claude.ai artifact or on their own in the browser | `app/data.js` | 🔶 the pages need `core.js` copied next to them (the server serves it from `src/`), and a fresh browser starts with no items: there is no export command yet |
+| F7.5 | Pages also run as a claude.ai artifact, as a static site or on their own in the browser | `app/data.js`, `export --static` | ✅ |
 | F7.6 | Pages in English and Brazilian Portuguese | `app/strings.js`, `locale` | ✅ |
+| F7.7 | Only known host names are answered (DNS rebinding) | `allowedHosts` | ✅ |
+| F7.8 | House settings from the CLI: lot, defaults, materials, fences, aerial photo | `house-set`, `material`, `fence-add`, `base` | ✅ |
 
 ## F8 For AI agents
 
@@ -94,3 +104,12 @@ Each feature has a fixed number. A new feature goes at the end of its group with
 | F8.3 | New command: one file in `src/commands/`, found by the CLI | `AGENTS.md` | ✅ |
 | F8.4 | JSON output for any command | `--json` | ✅ |
 | F8.5 | Tests that never touch a real house | `npm test` | ✅ |
+
+## F9 Export
+
+| # | Feature | Where | State |
+|---|---|---|---|
+| F9.1 | Plan as SVG | `export --svg` | ✅ |
+| F9.2 | Plan as DXF (R12, metres, one layer per kind, one level above the other) | `export --dxf` | ✅ |
+| F9.3 | 3D model as glTF (.glb) | `export --gltf` | ✅ |
+| F9.4 | Static site of the pages, read-only, with an editable copy in the visitor's browser | `export --static` | ✅ |

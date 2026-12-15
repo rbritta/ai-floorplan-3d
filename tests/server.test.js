@@ -1,24 +1,52 @@
-// The server on a temporary copy of the example house.
+// The server on a temporary copy of the example house, with a temporary config file.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import http from 'node:http';
 import { createServer } from '../src/server.js';
-import { open } from '../src/house.js';
+import { open, readConfig } from '../src/house.js';
 
-let dir, srv, base;
+let tmp, dir, cfg, srv, port, base;
 before(async () => {
-  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'floorplan3d-test-'));
+  tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'floorplan3d-test-'));
+  dir = path.join(tmp, 'example');
   fs.cpSync(new URL('../examples/example-house', import.meta.url), dir, { recursive: true });
-  srv = createServer({ config: { port: 0, houses: [{ id: 'example', folder: dir }] } });
+  cfg = path.join(tmp, 'config.json');
+  fs.writeFileSync(
+    cfg,
+    JSON.stringify({ houses: [{ id: 'example', folder: 'example' }], allowedHosts: ['plans.example.org'] }),
+  );
+  srv = createServer({ config: readConfig(cfg) });
   await new Promise(ok => srv.listen(0, '127.0.0.1', ok));
-  base = `http://127.0.0.1:${srv.address().port}/h/example/`;
+  port = srv.address().port;
+  base = `http://127.0.0.1:${port}/h/example/`;
 });
 after(async () => {
   await new Promise(ok => srv.close(ok));
-  fs.rmSync(dir, { recursive: true, force: true });
+  fs.rmSync(tmp, { recursive: true, force: true });
 });
+
+/** A raw request: the path goes as written (fetch would clean "../") and the Host header can be anything. */
+const raw = (p, headers = {}) =>
+  new Promise((ok, ko) => {
+    const r = http.request({ host: '127.0.0.1', port, path: p, headers }, res => {
+      let b = '';
+      res.on('data', t => (b += t));
+      res.on('end', () => ok({ status: res.statusCode, body: b }));
+    });
+    r.on('error', ko);
+    r.end();
+  });
+const send = (method, p, body, h = {}) =>
+  fetch(base + p, {
+    method,
+    headers: { 'content-type': 'application/json', ...h },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+const current = () => open(dir).scenario('current');
+const item = id => current().items.find(i => i.id === id);
 
 test('serves the pages, the core and the house', async () => {
   for (const f of [
@@ -38,49 +66,112 @@ test('serves the pages, the core and the house', async () => {
   const c = await (await fetch(base + 'api/house')).json();
   assert.equal(c.house.id, 'example');
   assert.equal(c.defaultScenario, 'current');
-  assert.equal((await fetch(base + '../../etc/passwd')).status, 404);
 });
 
-test('saves an item and checks the origin and the read-only header', async () => {
-  const put = (body, h = {}) =>
-    fetch(base + 'api/scenarios/current/items/table', {
-      method: 'PUT',
-      headers: { 'content-type': 'application/json', ...h },
-      body: JSON.stringify(body),
-    });
-  const r = await put({ item: { name: 'Big table', type: 'object', x: 7, y: 5, w: 2, h: 1, height: 0.75 } });
-  assert.equal(r.status, 200);
-  assert.equal(
-    open(dir)
-      .scenario('current')
-      .items.find(i => i.id === 'table').name,
-    'Big table',
-  );
-  assert.equal((await put({ item: {} }, { origin: 'https://other.site' })).status, 403);
-  assert.equal((await put({ item: {} }, { 'x-floorplan-readonly': '1' })).status, 403);
-  const d = await fetch(base + 'api/scenarios/current/items/table', {
-    method: 'DELETE',
-    headers: { 'content-type': 'application/json' },
-    body: '{}',
+test('only known hosts get an answer', async () => {
+  assert.equal((await raw('/h/example/plan.html', { host: 'evil.example.com' })).status, 421);
+  assert.equal((await raw('/h/example/plan.html', { host: 'plans.example.org' })).status, 200);
+  assert.equal((await raw('/h/example/plan.html', { host: `localhost:${port}` })).status, 200);
+});
+
+test('a bad address is 400, a path out of the folder is 404', async () => {
+  assert.equal((await raw('/h/example/%E0%A4%A')).status, 400);
+  for (const p of [
+    '/h/example/../../etc/passwd',
+    '/h/example/photos/../../../config.json',
+    '/h/example/photos/..%2f..%2fconfig.json',
+    '/h/example/photos/%2e%2e/%2e%2e/config.json',
+    '/h/example/base/..\\..\\config.json',
+  ])
+    assert.equal((await raw(p)).status, 404, p);
+});
+
+test('saves only what the page changed; a change to the same field meanwhile is a conflict', async () => {
+  const seen = item('table');
+  // someone else (the CLI) changes the name meanwhile
+  open(dir).change('current', c => {
+    c.items.find(i => i.id === 'table').name = 'Dining table';
   });
-  assert.equal(d.status, 200);
-  assert.ok(
-    !open(dir)
-      .scenario('current')
-      .items.some(i => i.id === 'table'),
+  // the page moved it: the name stays
+  let r = await send('PUT', 'api/scenarios/current/items/table', { item: { ...seen, x: 7 }, base: seen });
+  assert.equal(r.status, 200);
+  const body = await r.json();
+  assert.equal(body.item.x, 7);
+  assert.equal(item('table').name, 'Dining table');
+  // the page renames it from its old copy: conflict, nothing written
+  r = await send('PUT', 'api/scenarios/current/items/table', { item: { ...seen, name: 'Desk' }, base: seen });
+  assert.equal(r.status, 409);
+  assert.equal(item('table').name, 'Dining table');
+});
+
+test('checks the origin, the read-only header and the body', async () => {
+  const t = item('table');
+  assert.equal(
+    (await send('PUT', 'api/scenarios/current/items/table', { item: t }, { origin: 'https://other.site' })).status,
+    403,
   );
+  assert.equal(
+    (await send('PUT', 'api/scenarios/current/items/table', { item: t }, { 'x-floorplan-readonly': '1' })).status,
+    403,
+  );
+  assert.equal((await send('PUT', 'api/scenarios/current/items/table', [1, 2])).status, 400);
+  assert.equal((await send('PUT', 'api/scenarios/current/items/table', { item: { ...t, w: 'wide' } })).status, 400);
+  const r = await fetch(base + 'api/scenarios/current/items/table', { method: 'PUT', body: '{}' });
+  assert.equal(r.status, 415);
+});
+
+test('a delete keeps a copy in the history, and a stale delete is a conflict', async () => {
+  const before = open(dir).history('current').length;
+  const stale = { ...item('table'), x: 1 };
+  assert.equal((await send('DELETE', 'api/scenarios/current/items/table', { base: stale })).status, 409);
+  const r = await send('DELETE', 'api/scenarios/current/items/table', { base: item('table') });
+  assert.equal(r.status, 200);
+  assert.ok(!item('table'));
+  assert.equal(open(dir).history('current').length, before + 1);
+});
+
+test('live updates: a change from the CLI reaches the page', async () => {
+  const ctl = new AbortController();
+  const r = await fetch(base + 'api/events/current', { signal: ctl.signal });
+  const reader = r.body.getReader(),
+    dec = new TextDecoder();
+  let text = '';
+  await reader.read();
+  const v = open(dir).change('current', c => {
+    c.items.find(i => i.id === 'hall').notes = 'live';
+  }).version;
+  const until = Date.now() + 5000;
+  while (!text.includes(`"version":${v}`) && Date.now() < until) {
+    const { value, done } = await Promise.race([
+      reader.read(),
+      new Promise(ok => setTimeout(() => ok({ value: undefined }), 500)),
+    ]);
+    if (done) break;
+    if (value) text += dec.decode(value);
+  }
+  ctl.abort();
+  assert.match(text, new RegExp(`"version":${v}`));
 });
 
 test('copies a scenario from the browser', async () => {
-  const r = await fetch(base + 'api/scenarios', {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ from: 'current', id: 'renovation-1', name: 'Renovation 1' }),
-  });
+  const r = await send('POST', 'api/scenarios', { from: 'current', id: 'renovation-1', name: 'Renovation 1' });
   assert.equal(r.status, 201);
   assert.ok(
     open(dir)
       .scenarios()
       .some(c => c.id === 'renovation-1'),
   );
+  assert.equal((await send('POST', 'api/scenarios', { from: 'current', id: 'Bad Id' })).status, 400);
+});
+
+test('a house added to the config shows up without a restart', async () => {
+  assert.equal((await fetch(`http://127.0.0.1:${port}/h/second/api/house`)).status, 404);
+  fs.cpSync(dir, path.join(tmp, 'second'), { recursive: true });
+  const c = JSON.parse(fs.readFileSync(cfg, 'utf8'));
+  c.houses.push({ id: 'second', folder: 'second' });
+  // the mtime must change for the server to notice
+  await new Promise(ok => setTimeout(ok, 20));
+  fs.writeFileSync(cfg, JSON.stringify(c));
+  fs.utimesSync(cfg, new Date(), new Date(Date.now() + 1000));
+  assert.equal((await fetch(`http://127.0.0.1:${port}/h/second/api/house`)).status, 200);
 });

@@ -24,11 +24,29 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: ${{ matrix.node }}
-      - name: Tests (ffmpeg-dependent ones skip when it is missing)
-        run: npm test
+      - name: ffmpeg (photo import and video frames)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+      - name: ffmpeg (photo import and video frames)
+        if: runner.os == 'Windows'
+        run: choco install ffmpeg -y --no-progress
+      - name: playwright-core for the render tests (the runners already have Chrome)
+        run: npm i --no-save playwright-core
+      - name: Tests
+        run: npm run test:coverage
       - name: Publication guard (English only, no personal data)
         run: npm run check:public
       - name: The CLI works on the example house
         run: |
           node bin/cli.js validate --folder examples/example-house
           node bin/cli.js area --folder examples/example-house
+  lint:
+    name: lint and format
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: npm run lint
+      - run: npm run format:check

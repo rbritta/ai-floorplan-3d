@@ -1,12 +1,13 @@
 // The "eyes" of ai-floorplan-3d: pictures of the 3D view and of the plan, contact sheets, and room-versus-photo comparisons.
 // Everything comes out as one JPEG: the cheap way for an AI to look at many things at once.
 // Uses playwright-core with the installed Chrome: FLOORPLAN3D_PLAYWRIGHT or "playwright" in config.local.json say where it is.
+/* global window, document -- the functions given to page.evaluate run in the page */
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
-import { readConfig, ROOT } from './house.js';
+import { readConfig, open, fail } from './house.js';
 import { createServer } from './server.js';
 
 const esc = s =>
@@ -15,19 +16,69 @@ const esc = s =>
     c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c],
   );
 
+/** Chrome through playwright-core. */
 export async function browser() {
-  const pw = process.env.FLOORPLAN3D_PLAYWRIGHT || readConfig().playwright || 'playwright-core';
-  const { chromium } = createRequire(import.meta.url)(pw);
-  return chromium.launch({
-    channel: 'chrome',
-    args: ['--use-gl=angle', '--enable-unsafe-swiftshader', '--allow-file-access-from-files'],
-  });
+  const where = process.env.FLOORPLAN3D_PLAYWRIGHT || readConfig().playwright || 'playwright-core';
+  let chromium;
+  try {
+    ({ chromium } = createRequire(import.meta.url)(where));
+  } catch {
+    throw fail(
+      `playwright-core was not found (${where}). Install it next to ai-floorplan-3d with ` +
+        '"npm i --no-save playwright-core", or point FLOORPLAN3D_PLAYWRIGHT (or "playwright" in config.local.json) to it.',
+      500,
+    );
+  }
+  try {
+    return await chromium.launch({
+      channel: 'chrome',
+      args: ['--use-gl=angle', '--enable-unsafe-swiftshader', '--allow-file-access-from-files'],
+    });
+  } catch (e) {
+    throw fail(
+      `Chrome did not start (${e.message.split('\n')[0]}). Install Google Chrome, or run "npx playwright install chrome".`,
+      500,
+    );
+  }
 }
 const shot = (p, f) =>
   /\.jpe?g$/i.test(f)
     ? p.screenshot({ path: f, type: 'jpeg', quality: 85, fullPage: true })
     : p.screenshot({ path: f, fullPage: true });
-export const defaultOut = name => path.join(ROOT, 'out', name);
+/** Where an image goes when --out is not given: renders/ in the house folder. */
+export const defaultOut = (folder, name) => path.join(folder, 'renders', name);
+
+/** A temporary server for one house, and a page open on it. Closes both when fn ends. */
+async function withPage({ house, config, phone = false, size = null }, fn) {
+  const id = house || process.env.FLOORPLAN3D_HOUSE || (config.houses[0] && config.houses[0].id);
+  const entry = config.houses.find(c => c.id === id);
+  if (!entry) throw fail(`house ${id} is not in the config`, 404);
+  const srv = createServer({ config });
+  await new Promise(ok => srv.listen(0, '127.0.0.1', ok));
+  let b = null;
+  try {
+    b = await browser();
+    const vp = size || (phone ? { width: 390, height: 844 } : { width: 1400, height: 900 });
+    const p = await b.newPage(
+      phone ? { viewport: vp, deviceScaleFactor: 2, isMobile: true, hasTouch: true } : { viewport: vp },
+    );
+    const errors = [];
+    p.on('pageerror', e => errors.push(e.message));
+    const r = await fn(p, `http://127.0.0.1:${srv.address().port}/h/${id}/`, open(entry.folder));
+    if (errors.length) throw fail('page errors: ' + errors.join(' | '), 500);
+    return r;
+  } finally {
+    if (b) await b.close();
+    srv.close();
+  }
+}
+const ready = (p, page) =>
+  p
+    .waitForFunction(() => window.floorplan3d && window.floorplan3d.ready > 0, null, { timeout: 30000 })
+    .catch(async () => {
+      const st = await p.$eval('#st', e => e.textContent).catch(() => '');
+      throw fail(`the ${page} page did not finish loading${st ? ` (it says: ${st})` : ''}`, 500);
+    });
 
 /**
  * Picture of the 3D view (open, top, front, low) or of the 2D plan. `inside` walks into a room.
@@ -39,6 +90,7 @@ export async function render({
   view = 'open',
   inside = null,
   highlight = null,
+  level = null,
   sceneOnly = false,
   out,
   phone = false,
@@ -46,48 +98,52 @@ export async function render({
   config = readConfig(),
   size = null,
 } = {}) {
-  const id = house || process.env.FLOORPLAN3D_HOUSE || (config.houses[0] && config.houses[0].id);
-  if (!config.houses.some(c => c.id === id)) throw new Error(`house ${id} is not in the config`);
-  const srv = createServer({ config });
-  await new Promise(ok => srv.listen(0, '127.0.0.1', ok));
-  const b = await browser();
-  try {
-    const vp = size || (phone ? { width: 390, height: 844 } : { width: 1400, height: 900 });
-    const p = await b.newPage(
-      phone ? { viewport: vp, deviceScaleFactor: 2, isMobile: true, hasTouch: true } : { viewport: vp },
-    );
-    const errors = [];
-    p.on('pageerror', e => errors.push(e.message));
-    const q = new URLSearchParams({ ...(scenario ? { scenario } : {}), ...(page === '3d' ? { view } : {}) });
-    await p.goto(`http://127.0.0.1:${srv.address().port}/h/${id}/${page === 'plan' ? 'plan' : '3d'}.html?${q}`);
-    if (page === 'plan')
-      await p.waitForFunction(() => window.floorplan3d && window.floorplan3d.items.length > 0, null, {
-        timeout: 20000,
-      });
-    else {
-      await p.waitForFunction(() => window.floorplan3d && window.floorplan3d.ready > 0, null, { timeout: 20000 });
-      if (highlight) await p.evaluate(d => window.floorplan3d.select(d), highlight);
-      if (inside) {
-        await p.evaluate(d => window.floorplan3d.enter(d), inside);
-        await p.waitForTimeout(400);
-      }
+  if (!['open', 'top', 'front', 'low'].includes(view)) throw fail('--view: open, top, front or low');
+  if (!['3d', 'plan'].includes(page)) throw fail('--page: 3d or plan');
+  return withPage({ house, config, phone, size }, async (p, base, H) => {
+    const sid = scenario || H.defaultScenario(),
+      c = H.scenario(sid);
+    const ids = new Set(c.items.map(r => r.id));
+    for (const [k, v] of [
+      ['inside', inside],
+      ['highlight', highlight],
+    ])
+      if (v && !ids.has(v)) throw fail(`--${k} ${v}: no such item in ${sid}`, 404);
+    const q = new URLSearchParams({
+      scenario: sid,
+      ...(page === '3d' ? { view } : {}),
+      ...(level != null ? { level } : {}),
+    });
+    await p.goto(`${base}${page === 'plan' ? 'plan' : '3d'}.html?${q}`);
+    await ready(p, page);
+    if (highlight) await p.evaluate(d => window.floorplan3d.select(d), highlight);
+    if (inside) {
+      await p.evaluate(d => window.floorplan3d.enter(d), inside);
+      await p.waitForTimeout(400);
     }
-    await p.waitForTimeout(700);
-    const f = path.resolve(
-      out ||
-        defaultOut(
-          `${id}-${scenario || 'default'}-${page === 'plan' ? 'plan' : inside ? 'inside-' + inside : view}${phone ? '-phone' : ''}.jpg`,
-        ),
-    );
+    await p.waitForTimeout(page === 'plan' ? 300 : 700);
+    const name = `${H.house.id}-${sid}-${page === 'plan' ? 'plan' : inside ? 'inside-' + inside : view}${level != null ? '-level' + level : ''}${phone ? '-phone' : ''}.jpg`;
+    const f = path.resolve(out || defaultOut(H.folder, name));
     fs.mkdirSync(path.dirname(f), { recursive: true });
-    const target = sceneOnly && page !== 'plan' ? p.locator('#stage') : p;
+    const target = sceneOnly ? p.locator(page === 'plan' ? '#wrap' : '#stage') : p;
     await target.screenshot({ path: f, ...(/\.jpe?g$/i.test(f) ? { type: 'jpeg', quality: 85 } : {}) });
-    if (errors.length) throw new Error('page errors: ' + errors.join(' | '));
     return f;
-  } finally {
-    await b.close();
-    srv.close();
-  }
+  });
+}
+
+/** The 3D model as one binary glTF (.glb), built by the 3D page itself. */
+export async function exportGltf({ house, scenario, out, config = readConfig() }) {
+  return withPage({ house, config }, async (p, base, H) => {
+    const sid = scenario || H.defaultScenario();
+    H.scenario(sid);
+    await p.goto(`${base}3d.html?${new URLSearchParams({ scenario: sid, view: 'front' })}`);
+    await ready(p, '3d');
+    const b64 = await p.evaluate(() => window.floorplan3d.gltf());
+    const f = path.resolve(out);
+    fs.mkdirSync(path.dirname(f), { recursive: true });
+    fs.writeFileSync(f, Buffer.from(b64, 'base64'));
+    return f;
+  });
 }
 
 /**
@@ -95,7 +151,7 @@ export async function render({
  * `width` is the cell width in px; the image is shown whole (contain), never cropped.
  */
 export async function sheet({ items, out, columns = 4, width = 360, title = '' }) {
-  if (!items.length) throw new Error('no image for the sheet');
+  if (!items.length) throw fail('no image for the sheet');
   const h = Math.round(width * 0.75);
   const html = `<!DOCTYPE html><meta charset="utf-8"><style>
   body{margin:0;background:#fff;font:600 14px system-ui,sans-serif;color:#111}
@@ -108,8 +164,9 @@ export async function sheet({ items, out, columns = 4, width = 360, title = '' }
   </style>${title ? `<h1>${esc(title)}</h1>` : ''}<div class="g">${items.map(i => `<div class="c"><img src="${pathToFileURL(i.file).href}"><span class="r">${esc(i.label)}</span>${i.note ? `<span class="n">${esc(i.note)}</span>` : ''}</div>`).join('')}</div>`;
   const tmp = path.join(os.tmpdir(), `floorplan3d-sheet-${process.pid}-${Date.now()}.html`);
   fs.writeFileSync(tmp, html);
-  const b = await browser();
+  let b = null;
   try {
+    b = await browser();
     const p = await b.newPage({ viewport: { width: columns * (width + 6) + 6, height: 400 } });
     await p.goto(pathToFileURL(tmp).href);
     await p.waitForFunction(() => [...document.images].every(i => i.complete), null, { timeout: 30000 });
@@ -118,7 +175,7 @@ export async function sheet({ items, out, columns = 4, width = 360, title = '' }
     await shot(p, f);
     return f;
   } finally {
-    await b.close();
+    if (b) await b.close();
     fs.rmSync(tmp, { force: true });
   }
 }

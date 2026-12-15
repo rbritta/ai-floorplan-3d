@@ -1,11 +1,12 @@
 // Server of ai-floorplan-3d: serves the plan editor and the 3D view of each house in the config and stores what the browser changes.
-// Listens on 127.0.0.1 only. Everything of a house lives under /h/<house>/ with relative URLs, so it works behind a
-// reverse proxy under any prefix.
+// Listens on 127.0.0.1 only, and answers only to the host names it knows (loopback, plus `allowedHosts` in the config),
+// so a web page elsewhere cannot reach it through DNS rebinding. Everything of a house lives under /h/<house>/ with
+// relative URLs, so it works behind a reverse proxy under any prefix.
 // The header `x-floorplan-readonly: 1` (set by the proxy) makes the house view-only.
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
-import { ROOT, open, readConfig, fail, ID, ITEM_ID, putItem, removeItem } from './house.js';
+import { ROOT, open, readConfig, fail, ID, ITEM_ID, putItem, mergeItem, removeItem } from './house.js';
 import { readCatalog } from './photos.js';
 
 const MIME = {
@@ -27,14 +28,44 @@ const APP = path.join(ROOT, 'app'),
   SRC = path.join(ROOT, 'src');
 // app files the browser may ask for (the core comes from src/)
 const FROM_APP = /^(plan\.html|3d\.html|plan\.js|3d\.js|data\.js|strings\.js|vendor\/[A-Za-z0-9_.-]+\.(js|txt))$/;
-// house folders that may be served
-const FROM_HOUSE = /^(photos|base|models)\/[A-Za-z0-9_ .\/-]+\.(jpg|jpeg|png|webp|glb)$/i;
+// house folders that may be served: images and models, any file name without control characters
+// eslint-disable-next-line no-control-regex -- the control characters are what it refuses
+const FROM_HOUSE = /^(photos|base|models)\/[^\0-\x1f\\]+\.(jpg|jpeg|png|webp|glb)$/i;
+const LOOPBACK = new Set(['localhost', '127.0.0.1', '::1']);
+
+/** Host name of a Host header, without the port; IPv6 without brackets. */
+export const hostName = h => {
+  const t = String(h || '')
+    .trim()
+    .toLowerCase();
+  if (t.startsWith('[')) return t.slice(1, t.indexOf(']'));
+  return t.replace(/:\d+$/, '');
+};
 
 export function createServer({ config = readConfig() } = {}) {
+  // the config is read again when its file changes: a house created with new-house shows up without a restart
+  let cfg = config,
+    seen = 0;
+  const current = () => {
+    if (config.file && fs.existsSync(config.file)) {
+      const m = fs.statSync(config.file).mtimeMs;
+      if (m !== seen) {
+        seen = m;
+        try {
+          cfg = readConfig(config.file);
+        } catch (e) {
+          console.error('[ai-floorplan-3d] config:', e.message);
+        }
+      }
+    }
+    return cfg;
+  };
+  if (config.file && fs.existsSync(config.file)) seen = fs.statSync(config.file).mtimeMs;
+  const allowed = () => new Set([...LOOPBACK, ...(current().allowedHosts || []).map(hostName)]);
   // reads the house again on every request: the CLI may have changed house.json
   const house = id => {
     if (!ID.test(id)) throw fail('invalid house', 404);
-    const c = config.houses.find(x => x.id === id);
+    const c = current().houses.find(x => x.id === id);
     if (!c) throw fail('house not found', 404);
     return open(c.folder);
   };
@@ -107,20 +138,36 @@ export function createServer({ config = readConfig() } = {}) {
       if (size > 512 * 1024) throw fail('request too large', 413);
       parts.push(t);
     }
+    let o;
     try {
-      return JSON.parse(Buffer.concat(parts).toString('utf8') || '{}');
+      o = JSON.parse(Buffer.concat(parts).toString('utf8') || '{}');
     } catch {
       throw fail('invalid JSON');
     }
+    if (!o || typeof o !== 'object' || Array.isArray(o)) throw fail('send a JSON object');
+    return o;
   };
 
   const srv = http.createServer(async (req, res) => {
     try {
-      const url = new URL(req.url, 'http://localhost'),
+      if (!allowed().has(hostName(req.headers.host))) {
+        req.resume();
+        return reply(res, 421, {
+          error: `unknown host ${hostName(req.headers.host) || '(none)'}: add it to allowedHosts in the config`,
+        });
+      }
+      const url = new URL(req.url, 'http://localhost');
+      let p;
+      try {
         p = decodeURIComponent(url.pathname);
+      } catch {
+        throw fail('bad address', 400);
+      }
       const readOnly = req.headers['x-floorplan-readonly'] === '1';
       if (p === '/' && req.method === 'GET') {
-        const l = config.houses.map(c => `<li><a href="h/${c.id}/">${c.id}</a></li>`).join('');
+        const l = current()
+          .houses.map(c => `<li><a href="h/${c.id}/">${c.id}</a></li>`)
+          .join('');
         return reply(
           res,
           200,
@@ -146,8 +193,12 @@ export function createServer({ config = readConfig() } = {}) {
         if (rest === 'core.js') return file(res, path.join(SRC, 'core.js'));
         if (FROM_APP.test(rest)) return file(res, path.join(APP, rest));
         if (rest === 'house.json') return reply(res, 200, H.house);
-        if (FROM_HOUSE.test(rest) && !rest.includes('..')) return file(res, path.join(H.folder, rest), 'max-age=86400');
         if (rest === 'photos/photos.json') return reply(res, 200, readCatalog(H.folder));
+        if (FROM_HOUSE.test(rest) && !rest.split('/').some(s => s === '..' || s === '.')) {
+          const f = path.resolve(H.folder, rest);
+          if (!f.startsWith(path.resolve(H.folder) + path.sep)) throw fail('not found', 404);
+          return file(res, f, 'max-age=86400');
+        }
         if (rest === 'api/house')
           return reply(res, 200, {
             house: H.house,
@@ -188,20 +239,30 @@ export function createServer({ config = readConfig() } = {}) {
         }
         let q;
         if ((q = rest.match(/^api\/scenarios\/([a-z0-9-]+)\/items\/([A-Za-z0-9_-]+)$/)) && ITEM_ID.test(q[2])) {
+          if (req.method === 'POST') throw fail('method not allowed', 405);
           const o = await body(req),
-            iv = Number.isInteger(o.ifVersion) ? o.ifVersion : null;
+            iv = Number.isInteger(o.ifVersion) ? o.ifVersion : null,
+            id = q[2];
+          if (o.base !== undefined && o.base !== null && (typeof o.base !== 'object' || Array.isArray(o.base)))
+            throw fail('base is the item as the page last saw it');
+          let item = null;
           const r = H.change(
             q[1],
             c => {
               if (req.method === 'DELETE') {
-                if (c.items.some(x => x.id === q[2])) removeItem(c, q[2]);
-              } else putItem(c, { ...(o.item || {}), id: q[2] });
+                if (c.items.some(x => x.id === id)) removeItem(c, id, o.base || null);
+                else if (o.base) throw fail(`${id} was removed meanwhile`, 409);
+                return;
+              }
+              if (!o.item || typeof o.item !== 'object' || Array.isArray(o.item)) throw fail('send { item }');
+              // with base, only the fields the page changed are written; without it, the whole item
+              item = 'base' in o ? mergeItem(c, id, { ...o.item, id }, o.base) : putItem(c, { ...o.item, id });
             },
-            { ifVersion: iv, origin: 'browser' },
+            { ifVersion: iv, origin: 'browser', always: req.method === 'DELETE' },
           );
-          return reply(res, 200, { ok: true, version: r.version });
+          return reply(res, 200, { ok: true, version: r.version, item });
         }
-        if (req.method === 'POST' && (q = rest.match(/^api\/scenarios$/))) {
+        if (req.method === 'POST' && rest === 'api/scenarios') {
           const o = await body(req);
           const c = H.copy(
             String(o.from || H.defaultScenario()),
@@ -216,7 +277,7 @@ export function createServer({ config = readConfig() } = {}) {
     } catch (e) {
       const st = e.status || 500;
       if (st >= 500) console.error('[ai-floorplan-3d]', e.stack || e.message);
-      if (!res.headersSent) reply(res, st, { error: st >= 500 ? 'internal error' : e.message });
+      if (!res.headersSent) reply(res, st, { error: st >= 500 && !e.status ? 'internal error' : e.message });
       else res.end();
     }
   });
@@ -238,12 +299,13 @@ export function createServer({ config = readConfig() } = {}) {
 export function serve({ config = readConfig(), port } = {}) {
   const pt = port ?? config.port ?? 3127;
   const s = createServer({ config });
-  return new Promise(ok =>
+  return new Promise((ok, ko) => {
+    s.on('error', ko);
     s.listen(pt, '127.0.0.1', () => {
       console.log(
         `[ai-floorplan-3d] listening on http://127.0.0.1:${s.address().port} (${config.houses.map(c => c.id).join(', ') || 'no houses'})`,
       );
       ok(s);
-    }),
-  );
+    });
+  });
 }

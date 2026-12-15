@@ -6,10 +6,17 @@ import {
   AREA_TYPES,
   DOOR_KINDS,
   WALLS,
-  box,
+  COLOR,
   holes,
   netArea,
   areas,
+  unionArea,
+  build,
+  levels,
+  levelOf,
+  houseFor,
+  carryOpenings,
+  wallThickness,
   isDoor,
   isWindow,
   isObject,
@@ -33,7 +40,9 @@ const esc = s =>
   );
 const cp = o => JSON.parse(JSON.stringify(o));
 const snap = (v, st) => Math.round(v / st) * st;
-const color = r => (r.color && isObject(r) ? r.color : (TYPES[r.type] || {}).color || '#a0a8b3');
+const color = r => (r.color && isObject(r) && COLOR.test(r.color) ? r.color : (TYPES[r.type] || {}).color || '#a0a8b3');
+/** A number for an SVG attribute: whatever is stored, never text. */
+const n = v => (Number.isFinite(Number(v)) ? Number(v) : 0);
 const status = t => {
   $('#st').textContent = t;
 };
@@ -46,10 +55,12 @@ const f2 = n => fmt(n, locale);
 applyStrings(T);
 let D = null,
   house = null,
+  H = null, // the house with the open scenario's own settings on top
+  LEVEL = 0,
+  showWalls = true,
   LOT = { width: 15, depth: 25 },
   FIT = null,
-  PHOTOS = [],
-  MAT = {};
+  PHOTOS = [];
 let R = {},
   sel = null,
   drag = null,
@@ -63,46 +74,53 @@ let R = {},
   delArm = 0,
   readOnly = false;
 const pend = {},
-  busy = {};
+  busy = {},
+  // each item as the server last sent it: a save says which fields the page changed (see data.js)
+  BASE = {};
 
 // ---------- background: aerial photo, grid, lot, streets ----------
 function background() {
   const L = LOT;
   let g = '',
-    n = '';
+    t = '';
   for (let x = 0; x <= L.width; x++) {
     g += `<line x1="${x * U}" y1="0" x2="${x * U}" y2="${L.depth * U}" class="${x % 5 ? 'g1' : 'g5'}"/>`;
-    n += `<text x="${x * U}" y="-30" class="ax">${x}</text>`;
+    t += `<text x="${x * U}" y="-30" class="ax">${x}</text>`;
   }
   for (let y = 0; y <= L.depth; y++) {
     g += `<line x1="0" y1="${y * U}" x2="${L.width * U}" y2="${y * U}" class="${y % 5 ? 'g1' : 'g5'}"/>`;
-    n += `<text x="-28" y="${y * U + 14}" class="ax ay">${y}</text>`;
+    t += `<text x="-28" y="${y * U + 14}" class="ax ay">${y}</text>`;
   }
-  const im = house.baseImage,
-    ref = house.references || {};
+  const im = H.baseImage,
+    ref = H.references || {};
+  // the aerial photo, in metres; `angle` turns it around its centre
   const img = im
-    ? `<image id="ortho" href="${esc(im.file)}" x="${im.x * U}" y="${im.y * U}" width="${im.width * U}" height="${im.height * U}" preserveAspectRatio="none" opacity="${im.opacity ?? 0.85}"/>`
+    ? `<image id="ortho" href="${esc(im.file)}" x="${n(im.x) * U}" y="${n(im.y) * U}" width="${n(im.width) * U}" height="${n(im.height) * U}" preserveAspectRatio="none" opacity="${im.opacity ?? 0.85}"${
+        n(im.angle)
+          ? ` transform="rotate(${n(im.angle)} ${(n(im.x) + n(im.width) / 2) * U} ${(n(im.y) + n(im.height) / 2) * U})"`
+          : ''
+      }/>`
     : '';
   const ct = (ref.outlines || [])
     .map(c =>
       c.points
-        ? `<polygon points="${c.points.map(p => p[0] * U + ',' + p[1] * U).join(' ')}" class="ol${c.thin ? ' thin' : ''}"><title>${esc(c.name || '')}</title></polygon>`
+        ? `<polygon points="${c.points.map(p => n(p[0]) * U + ',' + n(p[1]) * U).join(' ')}" class="ol${c.thin ? ' thin' : ''}"><title>${esc(c.name || '')}</title></polygon>`
         : c.rect
-          ? `<rect x="${c.rect[0] * U}" y="${c.rect[1] * U}" width="${(c.rect[2] - c.rect[0]) * U}" height="${(c.rect[3] - c.rect[1]) * U}" class="ol${c.thin ? ' thin' : ''}"><title>${esc(c.name || '')}</title></rect>`
+          ? `<rect x="${n(c.rect[0]) * U}" y="${n(c.rect[1]) * U}" width="${(n(c.rect[2]) - n(c.rect[0])) * U}" height="${(n(c.rect[3]) - n(c.rect[1])) * U}" class="ol${c.thin ? ' thin' : ''}"><title>${esc(c.name || '')}</title></rect>`
           : '',
     )
     .join('');
-  const lab = (house.labels || [])
+  const lab = (H.labels || [])
     .map(
-      t =>
-        `<text transform="translate(${t.x * U} ${t.y * U}) rotate(${t.angle || 0})" class="${t.style === 'street' ? 'street' : 'neighbor'}">${esc(t.text)}</text>`,
+      l =>
+        `<text transform="translate(${n(l.x) * U} ${n(l.y) * U}) rotate(${n(l.angle)})" class="${l.style === 'street' ? 'street' : 'neighbor'}">${esc(l.text)}</text>`,
     )
     .join('');
-  const no = house.north
-    ? `<g transform="translate(${house.north.x * U} ${house.north.y * U}) rotate(${house.north.angle || 0})"><path d="M0 -100 L40 50 L0 25 L-40 50Z" class="north"/><text y="110" class="ax">N</text></g>`
+  const no = H.north
+    ? `<g transform="translate(${n(H.north.x) * U} ${n(H.north.y) * U}) rotate(${n(H.north.angle)})"><path d="M0 -100 L40 50 L0 25 L-40 50Z" class="north"/><text y="110" class="ax">N</text></g>`
     : '';
   $('#base').innerHTML =
-    `${img}<g id="grid">${g}${n}</g><g id="outline">${ct}</g><rect x="0" y="0" width="${L.width * U}" height="${L.depth * U}" class="lot"/>${lab}${no}`;
+    `${img}<g id="grid">${g}${t}</g><g id="outline">${ct}</g><rect x="0" y="0" width="${L.width * U}" height="${L.depth * U}" class="lot"/>${lab}${no}`;
   $('#b-ct').hidden = !ct;
   $('#op').parentElement.hidden = !img;
 }
@@ -129,7 +147,7 @@ function zoomAt(px, py, f) {
 function roomSvg(r, s, k, hs) {
   const c = color(r),
     fs = Math.max(0.24, Math.min(0.5, Math.min(r.w, r.h) * 0.2)) * U,
-    rot = r.rot || 0;
+    rot = n(r.rot);
   let mk = '',
     ma = '';
   if (hs && hs.length) {
@@ -146,7 +164,7 @@ function roomSvg(r, s, k, hs) {
       hw = (r.w / 2) * U,
       hh = (r.h / 2) * U;
     mk = `<mask id="${id}" maskUnits="userSpaceOnUse" x="${-hw - m}" y="${-hh - m}" width="${2 * hw + 2 * m}" height="${2 * hh + 2 * m}"><rect x="${-hw - m}" y="${-hh - m}" width="${2 * hw + 2 * m}" height="${2 * hh + 2 * m}" fill="#fff"/>${hs
-      .map(f => {
+      .map(({ box: f }) => {
         const [a, b] = L(f[0], f[1]),
           [c2, d] = L(f[2], f[3]);
         return `<rect x="${Math.min(a, c2)}" y="${Math.min(b, d)}" width="${Math.abs(c2 - a)}" height="${Math.abs(d - b)}" fill="#000"/>`;
@@ -181,7 +199,7 @@ function doorSvg(r, s, k) {
     l = r.side === -1 ? -1 : 1,
     hx = r.flip ? hw : -hw,
     kind = r.opens || 'swing',
-    rot = r.rot || 0,
+    rot = n(r.rot),
     sw = !!r.flip !== l < 0 ? 0 : 1,
     t = Math.max(25, ((coarse ? 22 : 12) / k) * U);
   const thin = kind === 'slide' || kind === 'none';
@@ -224,15 +242,37 @@ function winSvg(j, s, k) {
   return `<g class="room window${s ? ' sel' : ''}" data-id="${esc(j.id)}"><line x1="${x1 * U}" y1="${y1 * U}" x2="${x2 * U}" y2="${y2 * U}" class="whit"/><line x1="${x1 * U}" y1="${y1 * U}" x2="${x2 * U}" y2="${y2 * U}" class="win"/><g class="rt">${lab}</g></g>`;
 }
 const onP = r => r.onPlan !== false;
+/** Items on the level being edited (windows go with their room). */
+const here = r => levelOf(r, R) === LEVEL;
+const plan = () => Object.values(R).filter(r => onP(r) && here(r));
+/** Walls of the level, as the 3D view builds them. */
+function wallsSvg(b) {
+  if (!showWalls) return '';
+  return b.walls
+    .filter(w => !w.op || w.op.kind !== 'door')
+    .map(
+      w =>
+        `<rect x="${w.x0 * U}" y="${w.y0 * U}" width="${r3((w.x1 - w.x0) * U)}" height="${r3((w.y1 - w.y0) * U)}" class="wl${w.op ? ' wn' : ''}"/>`,
+    )
+    .join('');
+}
+let lastBuild = null,
+  lastKey = '',
+  frame = 0;
 function drawRooms() {
   const k = pxm(),
-    a = Object.values(R)
-      .filter(onP)
-      .sort((p, q) => q.w * q.h - p.w * p.h);
+    a = plan().sort((p, q) => q.w * q.h - p.w * p.h);
   const area = a.filter(r => !isOpening(r)),
-    S = sel && R[sel] && onP(R[sel]) ? R[sel] : null;
+    S = sel && R[sel] && onP(R[sel]) && here(R[sel]) ? R[sel] : null;
+  // panning and zooming redraw too: the walls are built again only when something they depend on changed
+  const key = LEVEL + JSON.stringify(H.defaults || {}) + JSON.stringify(a.filter(r => isRoom(r) || isOpening(r)));
+  if (key !== lastKey) {
+    lastBuild = build(H, Object.values(R), LEVEL);
+    lastKey = key;
+  }
   let h = '';
   for (const r of area) if (r !== S) h += roomSvg(r, false, k, holes(r, a));
+  h += wallsSvg(lastBuild);
   if (S && !isOpening(S)) h += roomSvg(S, true, k, holes(S, a));
   for (const r of a) if (r !== S && isDoor(r)) h += doorSvg(r, false, k);
   for (const r of a) if (r !== S && isWindow(r)) h += winSvg(r, false, k);
@@ -240,11 +280,35 @@ function drawRooms() {
   if (S && isWindow(S)) h += winSvg(S, true, k);
   $('#rooms').innerHTML = h;
 }
-function totals() {
-  const a = areas(Object.values(R)),
-    ref = (house.references || {}).areas;
+/** Draws on the next frame: dragging asks many times a frame, building the walls once is enough. */
+function drawSoon() {
+  if (frame) return;
+  frame = requestAnimationFrame(() => {
+    frame = 0;
+    drawRooms();
+    edSync();
+    totals(false);
+  });
+}
+function totals(full = true) {
+  const all = Object.values(R),
+    ref = (H.references || {}).areas;
+  // while dragging only the exact rectangle areas; usable and built need every level's walls
+  const a = full
+    ? areas(all, H)
+    : {
+        rooms: unionArea(all, isRoom),
+        withGarage: unionArea(all, r => isRoom(r) || r.type === 'garage'),
+        usable: totals.last?.usable,
+        built: totals.last?.built,
+      };
+  if (full) totals.last = a;
   $('#sub').innerHTML =
-    `${esc(T.lot)} ${f2(LOT.width)} × ${f2(LOT.depth)} m · ${esc(T.rooms)} <b>${f2(a.rooms)}</b> m², ${esc(T.withGarage)} <b>${f2(a.withGarage)}</b>` +
+    `${esc(T.lot)} ${f2(LOT.width)} × ${f2(LOT.depth)} m · ${esc(T.rooms)} <b>${f2(a.rooms)}</b> m²` +
+    (a.usable != null
+      ? `, ${esc(T.usableArea)} <b>${f2(a.usable)}</b>, ${esc(T.builtArea)} <b>${f2(a.built)}</b>`
+      : '') +
+    `, ${esc(T.withGarage)} <b>${f2(a.withGarage)}</b>` +
     (ref
       ? ` · ${esc(ref.source || T.reference)}: ${ref.usable ? f2(ref.usable) + ' ' + esc(T.usable) : ''}${ref.usable && ref.built ? ', ' : ''}${ref.built ? f2(ref.built) + ' ' + esc(T.built) : ''}`
       : '');
@@ -252,8 +316,10 @@ function totals() {
 
 // ---------- lists ----------
 function list() {
-  const a = Object.values(R).sort((p, q) => (p.order || 0) - (q.order || 0)),
-    pl = Object.values(R).filter(onP);
+  const a = Object.values(R)
+      .filter(here)
+      .sort((p, q) => (p.order || 0) - (q.order || 0)),
+    pl = plan();
   const row = r => {
     const nf = (r.photos || []).length,
       hs = onP(r) ? holes(r, pl) : [],
@@ -288,6 +354,8 @@ const chk = (k, l, v) =>
   `<label class="ck"><input type="checkbox" id="f-${k}" data-k="${k}"${v ? ' checked' : ''}>${esc(l)}</label>`;
 const th = f =>
   `<button class="th" data-f="${esc(f)}"><img src="photos/thumbs/${esc(f)}.jpg" alt="${esc(f)}" loading="lazy"><span>${esc(f)}</span></button>`;
+/** The full-size photo: its file in the catalog (older catalogs: <id>.jpg). */
+const photoSrc = f => 'photos/' + encodeURIComponent(((house && house._photos) || {})[f]?.file || f + '.jpg');
 function editor() {
   const r = sel && R[sel],
     el = $('#ed');
@@ -305,7 +373,7 @@ function editor() {
         T.opening,
         DOOR_KINDS.map(k => [k, T.opens[k]]),
         r.opens || 'swing',
-      )}${num('x', 'X', r.x)}${num('y', 'Y', r.y)}${num('w', T.width, r.w)}${num('rot', T.rotation, r.rot || 0, 1)}${num('height', T.height, r.height)}</div>` +
+      )}${num('x', 'X', r.x)}${num('y', 'Y', r.y)}${num('w', T.width, r.w)}${num('rot', T.rotation, r.rot || 0, 1)}${num('height', T.height, r.height)}${num('level', T.level, r.level || 0, 0.1)}</div>` +
       bts(
         `<button id="b-90">${esc(T.rotate90)}</button>${r.opens === 'none' ? '' : `<button id="b-side">${esc(T.flipSide)}</button><button id="b-flip">${esc(r.opens === 'slide' ? T.slideOther : T.swapHinge)}</button>`}`,
       );
@@ -323,7 +391,7 @@ function editor() {
       )}${num('w', T.width, r.w ?? 1.2)}${num('center', T.center, r.center)}${num('sill', T.sill, r.sill ?? 0.9)}${num('top', T.topEdge, r.top ?? 2.2)}</div>
     <div class="bts">${chk('full', T.fullWall, r.full)}${chk('open', T.noGlassBelow, r.open)}</div>` + bts();
   } else {
-    const ms = Object.entries(MAT).map(([k, m]) => [k, m.name || k]);
+    const ms = Object.entries(H.materials || {}).map(([k, m]) => [k, m.name || k]);
     fields =
       `<div class="fs">${pick(
         'type',
@@ -331,7 +399,7 @@ function editor() {
         AREA_TYPES.map(t => [t, T.types[t] || t]),
         r.type,
       )}${num('x', 'X', r.x)}${num('y', 'Y', r.y)}${num('w', T.width, r.w)}${num('h', T.length, r.h)}${num('rot', T.rotation, r.rot || 0, 1)}
-    ${isObject(r) ? num('height', T.height, r.height ?? 0.8) : pick('floor', T.floor, ms, floorOf(r, house))}${isRoom(r) ? num('ceilingHeight', T.ceilingHeight, ceilingOf(r, house)) : ''}</div>` +
+    ${isObject(r) ? num('height', T.height, r.height ?? 0.8) : pick('floor', T.floor, ms, floorOf(r, H))}${isRoom(r) ? num('ceilingHeight', T.ceilingHeight, ceilingOf(r, H)) : ''}${num('level', T.level, r.level || 0, 0.1)}</div>` +
       bts(`<button id="b-90">${esc(T.rotate90)}</button>`);
   }
   el.innerHTML = `<div class="edh"><i class="dot" style="background:${color(r)}"></i><input id="f-name" data-k="name" value="${esc(r.name)}" aria-label="${esc(T.name)}"></div>${fields}
@@ -356,19 +424,44 @@ function renderAll() {
 }
 
 // ---------- saving ----------
-function push(id, prev) {
-  hist.push({ id, prev: prev ? cp(prev) : null });
-  if (hist.length > 200) hist.shift();
+let groupSeq = 0;
+/** Keeps the version before a change for undo; changes with the same group undo together. */
+function push(id, prev, group = ++groupSeq) {
+  hist.push({ id, prev: prev ? cp(prev) : null, group });
+  if (hist.length > 300) hist.shift();
+  return group;
 }
 function undo() {
-  const u = hist.pop();
-  if (!u) return;
-  if (u.prev) R[u.id] = cp(u.prev);
-  else delete R[u.id];
-  if (sel === u.id && !R[u.id]) sel = null;
-  save(u.id);
+  const last = hist[hist.length - 1];
+  if (!last) return;
+  while (hist.length && hist[hist.length - 1].group === last.group) {
+    const u = hist.pop();
+    if (u.prev) R[u.id] = cp(u.prev);
+    else delete R[u.id];
+    if (sel === u.id && !R[u.id]) sel = null;
+    save(u.id);
+  }
   renderAll();
 }
+/**
+ * Doors and windows follow a room that moved or changed size (core carryOpenings).
+ * `originals` are the openings as they were before; returns the ids that moved.
+ */
+function carry(before, after, originals) {
+  if (!isRoom(before)) return [];
+  const changes = carryOpenings(before, after, originals, wallThickness(H));
+  for (const o of originals) if (R[o.id]) R[o.id] = changes[o.id] ? { ...o, ...changes[o.id] } : cp(o);
+  return Object.keys(changes);
+}
+/** Saves the openings a room carried, in the room's undo group. */
+function keepCarried(originals, group) {
+  for (const o of originals)
+    if (R[o.id] && JSON.stringify(R[o.id]) !== JSON.stringify(o)) {
+      push(o.id, o, group);
+      save(o.id);
+    }
+}
+const openingsHere = () => plan().filter(isOpening).map(cp);
 function save(id) {
   if (readOnly) return;
   clearTimeout(pend[id]);
@@ -378,22 +471,54 @@ function save(id) {
   }, 300);
   status(T.saving);
 }
+/** Items to take from the server even while the page is changing them: the ones that clashed. */
+const forced = new Set();
 async function write(id) {
   if (busy[id]) {
     busy[id] = 'again';
     return;
   }
   busy[id] = true;
+  const sent = R[id] ? cp(R[id]) : null;
+  let conflict = false,
+    failed = false;
   try {
-    await D.save(id, R[id] ? cp(R[id]) : null);
+    const r = await D.save(id, sent, BASE[id] ?? null),
+      saved = r && r.item;
+    if (saved && R[id]) {
+      // fields someone else changed meanwhile come back merged: take them, keep what the page changed since
+      for (const k of new Set([...Object.keys(saved), ...Object.keys(sent)])) {
+        if (k === 'id' || JSON.stringify(saved[k]) === JSON.stringify(sent[k])) continue;
+        if (saved[k] === undefined) delete R[id][k];
+        else R[id][k] = saved[k];
+      }
+      drawSoon();
+    }
+    if (sent) BASE[id] = cp(saved || sent);
+    else delete BASE[id];
   } catch (err) {
-    console.error(err);
-    status(T.saveError + err.message);
+    if (err.status === 409) conflict = true;
+    else {
+      console.error(err);
+      failed = true;
+      status(T.saveError + err.message);
+    }
   }
   const again = busy[id] === 'again';
   busy[id] = false;
+  if (conflict) {
+    // the same thing changed elsewhere: the page takes what is saved and says so
+    clearTimeout(pend[id]);
+    pend[id] = 0;
+    status(T.conflict);
+    forced.add(id);
+    if (D.reload) await D.reload().catch(e => status(T.saveError + e.message));
+    forced.delete(id);
+    renderAll();
+    return;
+  }
   if (again) return write(id);
-  if (!Object.values(busy).some(Boolean) && !Object.values(pend).some(Boolean))
+  if (!failed && !Object.values(busy).some(Boolean) && !Object.values(pend).some(Boolean))
     status(D.mode === 'local' ? T.thisDeviceOnly : T.saved);
 }
 
@@ -410,7 +535,15 @@ function maxOrder() {
 const newId = p => p + Date.now().toString(36);
 function create(o) {
   const id = newId(o.type === 'door' ? 'd' : o.type === 'window' ? 'w' : 'r');
-  R[id] = { id, onPlan: true, photos: [], notes: '', order: maxOrder() + 1, ...o };
+  R[id] = {
+    id,
+    onPlan: true,
+    photos: [],
+    notes: '',
+    order: maxOrder() + 1,
+    ...(LEVEL && o.type !== 'window' ? { level: LEVEL } : {}),
+    ...o,
+  };
   push(id, null);
   sel = id;
   save(id);
@@ -427,12 +560,12 @@ const addRoom = () => {
 };
 const addDoor = () => {
   const c = middle();
-  create({ name: T.door, type: 'door', opens: 'swing', x: c.x, y: c.y, w: 0.8, h: 0.15, rot: 0, side: 1, flip: false });
+  create({ name: T.door, type: 'door', opens: 'swing', x: c.x, y: c.y, w: 0.8, rot: 0, side: 1, flip: false });
 };
 function addWindow() {
   const s = sel && R[sel],
-    c = s && isRoom(s) ? s : Object.values(R).find(isRoom);
-  if (!c) return;
+    c = s && isRoom(s) && here(s) ? s : plan().find(isRoom);
+  if (!c) return status(T.noRoomForWindow);
   create({ name: fill(T.windowOf, c.name), type: 'window', room: c.id, wall: 'x+', w: 1.2, sill: 0.9, top: 2.2 });
 }
 function toggle(k) {
@@ -562,6 +695,7 @@ svg.addEventListener('pointerdown', e => {
       drag = { t: 'rs', id, sx, sy, ox: sx ? lx - (sx * r.w) / 2 : 0, oy: sy ? ly - (sy * r.h) / 2 : 0 };
     } else drag = { t: 'mv', id, dx: p.x - r.x, dy: p.y - r.y };
     drag.o = cp(r);
+    if (isRoom(r) && drag.t !== 'none') drag.carry = openingsHere();
   } else drag = { t: 'pan', cx: e.clientX, cy: e.clientY, v: { ...vb } };
   drag.moved = false;
   svg.setPointerCapture(e.pointerId);
@@ -589,9 +723,8 @@ svg.addEventListener('pointermove', e => {
     a = e.shiftKey ? Math.round(a) : Math.round(a / 5) * 5;
     r.rot = ((a % 360) + 360) % 360;
   } else resize(r, drag, p);
-  drawRooms();
-  edSync();
-  totals();
+  if (drag.carry) carry(drag.o, r, drag.carry);
+  drawSoon();
 });
 const up = () => {
   if (!drag) return;
@@ -606,8 +739,9 @@ const up = () => {
   }
   if (d.t === 'none') return;
   if (d.moved) {
-    push(d.id, d.o);
+    const group = push(d.id, d.o);
     save(d.id);
+    if (d.carry) keepCarried(d.carry, group);
   }
   renderAll();
 };
@@ -677,6 +811,7 @@ $('#scenario').onchange = async e => {
   sel = null;
   hist = [];
   R = {};
+  for (const k of Object.keys(BASE)) delete BASE[k];
   renderAll();
   await D.switchTo(e.target.value);
   link3d();
@@ -703,14 +838,17 @@ $('#b-cen').onclick = async () => {
   }
 };
 function scenarios() {
-  $('#scn').hidden = D.mode !== 'server';
+  $('#scn').hidden = !(D.mode === 'server' || (D.mode === 'static' && D.scenarios.length > 1));
   $('#scenario').innerHTML = D.scenarios
     .map(c => `<option value="${esc(c.id)}"${c.id === D.scenario ? ' selected' : ''}>${esc(c.name)}</option>`)
     .join('');
-  $('#b-cen').hidden = readOnly;
+  $('#b-cen').hidden = readOnly || D.mode !== 'server';
 }
 const link3d = () => {
-  $('#to3d').href = '3d.html' + (D.mode === 'server' ? '?scenario=' + encodeURIComponent(D.scenario) : '');
+  const q = new URLSearchParams(location.search);
+  if (D.mode === 'server' || D.mode === 'static') q.set('scenario', D.scenario);
+  q.delete('level');
+  $('#to3d').href = '3d.html' + (q.size ? '?' + q : '');
 };
 
 const choose = e => {
@@ -728,8 +866,11 @@ const choose = e => {
 for (const l of ['#l1', '#l2', '#l3', '#l4']) $(l).addEventListener('click', choose);
 
 const ed = $('#ed');
+let editCarry = null;
 ed.addEventListener('focusin', e => {
-  if (e.target.dataset.k && R[sel]) editSnap = cp(R[sel]);
+  if (!e.target.dataset.k || !R[sel]) return;
+  editSnap = cp(R[sel]);
+  editCarry = isRoom(R[sel]) ? openingsHere() : null;
 });
 ed.addEventListener('input', e => {
   const k = e.target.dataset.k,
@@ -746,25 +887,33 @@ ed.addEventListener('input', e => {
       r[k] = k === 'w' || k === 'h' ? Math.max(0.3, v) : k === 'rot' ? ((v % 360) + 360) % 360 : v;
     }
   }
-  drawRooms();
+  if (editCarry && editSnap && k !== 'level') carry(editSnap, r, editCarry);
+  drawSoon();
   list();
-  totals();
 });
 ed.addEventListener('change', e => {
   const k = e.target.dataset.k,
     r = R[sel];
   if (!k || !r) return;
-  if (e.target.tagName === 'SELECT') r[k] = e.target.value;
+  if (e.target.tagName === 'SELECT' || k === 'name' || k === 'notes') r[k] = e.target.value;
   if (e.target.type === 'checkbox') {
     if (e.target.checked) r[k] = true;
     else delete r[k];
   }
+  if (k === 'level' && !r.level) delete r.level;
   if (editSnap && JSON.stringify(editSnap) !== JSON.stringify(r)) {
-    push(sel, editSnap);
+    const group = push(sel, editSnap);
     save(sel);
+    if (editCarry) keepCarried(editCarry, group);
   }
   editSnap = cp(r);
-  if (e.target.tagName === 'SELECT' || e.target.type === 'checkbox') renderAll();
+  editCarry = isRoom(r) ? openingsHere() : null;
+  if (k === 'level' && levelOf(r, R) !== LEVEL) {
+    // the item went to another level: follow it there
+    LEVEL = levelOf(r, R);
+    levelPicker();
+    renderAll();
+  } else if (e.target.tagName === 'SELECT' || e.target.type === 'checkbox') renderAll();
 });
 ed.addEventListener('click', e => {
   const b = e.target.closest('button');
@@ -800,7 +949,7 @@ function lightbox(l, i) {
   lbL = l;
   lbI = (i + l.length) % l.length;
   const f = lbL[lbI];
-  $('#lbi').src = 'photos/' + f + '.jpg';
+  $('#lbi').src = photoSrc(f);
   const q = who(f);
   $('#lbc').textContent =
     f + (q.length ? ' · ' + q.join(', ') : '') + (l.length > 1 ? `  (${lbI + 1}/${l.length})` : '');
@@ -884,10 +1033,14 @@ document.addEventListener('keydown', e => {
     edSync();
   } else if (mv && onP(r)) {
     e.preventDefault();
-    push(sel, r);
+    const before = cp(r),
+      originals = isRoom(r) ? openingsHere() : [];
+    const group = push(sel, r);
     r.x = r3(r.x + mv[0]);
     r.y = r3(r.y + mv[1]);
     save(sel);
+    carry(before, r, originals);
+    keepCarried(originals, group);
     drawRooms();
     edSync();
   } else if (e.key === 'Escape') {
@@ -897,38 +1050,76 @@ document.addEventListener('keydown', e => {
 });
 
 // ---------- start ----------
+let ready = 0;
+/** The level picker shows only when the house has more than one level. */
+function levelPicker() {
+  const all = levels(Object.values(R));
+  if (!all.includes(LEVEL)) all.push(LEVEL);
+  all.sort((p, q) => p - q);
+  const el = $('#level');
+  el.hidden = all.length < 2;
+  el.innerHTML = all
+    .map(l => `<option value="${l}"${l === LEVEL ? ' selected' : ''}>${esc(fill(T.levelN, f2(l)))}</option>`)
+    .join('');
+}
+$('#level').onchange = e => {
+  LEVEL = Number(e.target.value) || 0;
+  sel = null;
+  renderAll();
+};
+$('#b-walls').onclick = e => {
+  showWalls = !showWalls;
+  e.currentTarget.setAttribute('aria-pressed', showWalls);
+  drawRooms();
+};
 async function boot() {
+  const askedLevel = new URLSearchParams(location.search).get('level');
   try {
     D = await connect({
       onStatus: status,
       text: k => T[k],
-      onChange: items => {
-        const seen = new Set();
+      onChange: (items, meta) => {
+        const seen = new Set(),
+          editing = document.activeElement && ed.contains(document.activeElement) ? sel : null;
         for (const d of items) {
           seen.add(d.id);
-          if (pend[d.id] || busy[d.id] || (drag && drag.id === d.id)) continue;
+          // what the page is still changing stays as it is: saving it later finds out whether it clashes
+          if (!forced.has(d.id) && (pend[d.id] || busy[d.id] || (drag && drag.id === d.id) || d.id === editing))
+            continue;
           R[d.id] = d;
+          BASE[d.id] = cp(d);
         }
-        for (const id of Object.keys(R)) if (!seen.has(id) && !pend[id] && !busy[id]) delete R[id];
+        for (const id of Object.keys(R))
+          if (!seen.has(id) && !pend[id] && !busy[id] && id !== editing) {
+            delete R[id];
+            delete BASE[id];
+          }
+        const next = houseFor(house, meta);
+        if (JSON.stringify(next) !== JSON.stringify(H)) {
+          H = next;
+          background();
+        }
+        if (!ready) LEVEL = askedLevel != null ? Number(askedLevel) || 0 : levels(items)[0];
         if (sel && !R[sel]) sel = null;
+        levelPicker();
         if (!drag && !(document.activeElement && ed.contains(document.activeElement))) renderAll();
         else {
           drawRooms();
           list();
           totals();
         }
+        ready++;
       },
     });
   } catch (e) {
-    status(T.noData);
+    status(T.noData + (e.message ? ': ' + e.message : ''));
     console.error(e);
     return;
   }
-  house = D.house;
+  house = H = D.house;
   readOnly = !!D.readOnly;
   LOT = house.lot || LOT;
   PHOTOS = house._photos ? Object.keys(house._photos) : [];
-  MAT = house.materials || {};
   locale = pickLocale(house);
   T = stringsFor(locale);
   applyStrings(T);
@@ -949,6 +1140,9 @@ async function boot() {
   await D.start();
 }
 window.floorplan3d = {
+  get ready() {
+    return ready;
+  },
   get items() {
     return Object.values(R);
   },

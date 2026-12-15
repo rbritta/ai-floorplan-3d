@@ -1,0 +1,272 @@
+// Exports with no browser: the plan as SVG or DXF, and a static copy of the pages that any web server can host.
+// The glTF export needs the 3D page, so it lives in render.js.
+import fs from 'node:fs';
+import path from 'node:path';
+import {
+  TYPES,
+  build,
+  levels,
+  index,
+  levelOf,
+  isRoom,
+  isOutdoor,
+  isObject,
+  isDoor,
+  isWindow,
+  onPlan,
+  box,
+  doorLine,
+  windowLine,
+  r3,
+  fmt,
+} from './core.js';
+import { ROOT, fail, readJson } from './house.js';
+import { readCatalog } from './photos.js';
+
+const esc = s =>
+  String(s ?? '').replace(
+    /[&<>"']/g,
+    c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c],
+  );
+const pickLevel = (items, level) => {
+  const all = levels(items);
+  if (level == null) return all[0];
+  if (!all.includes(level)) throw fail(`no level ${level}; levels: ${all.join(', ')}`, 404);
+  return level;
+};
+const onLevel = (items, level) => {
+  const byId = index(items);
+  return items.filter(r => onPlan(r) && levelOf(r, byId) === level);
+};
+
+/** The plan of one level as an SVG drawing, 100 units per metre, y growing towards the back as on the editor. */
+export function toSvg(house, items, { level = null } = {}) {
+  const lv = pickLevel(items, level),
+    here = onLevel(items, lv),
+    b = build(house, items, lv),
+    U = 100,
+    lot = house.lot || { width: 10, depth: 20 },
+    byId = index(items);
+  const m = 1.5,
+    vb = [-m, -m, lot.width + 2 * m, lot.depth + 2 * m].map(v => v * U);
+  const rect = (x0, y0, x1, y1, attrs) =>
+    `<rect x="${r3(x0 * U)}" y="${r3(y0 * U)}" width="${r3((x1 - x0) * U)}" height="${r3((y1 - y0) * U)}" ${attrs}/>`;
+  const parts = [];
+  parts.push(rect(0, 0, lot.width, lot.depth, 'fill="none" stroke="#999" stroke-dasharray="20 10" stroke-width="3"'));
+  for (const r of here.filter(isOutdoor)) {
+    const [x0, y0, x1, y1] = box(r);
+    parts.push(rect(x0, y0, x1, y1, `fill="${TYPES[r.type].color}" fill-opacity="0.15" stroke="none"`));
+  }
+  for (const f of b.floors)
+    parts.push(
+      rect(f.x0, f.y0, f.x1, f.y1, `fill="${TYPES[b.rooms[f.o].type].color}" fill-opacity="0.18" stroke="none"`),
+    );
+  for (const r of here.filter(isObject)) {
+    const [x0, y0, x1, y1] = box(r);
+    parts.push(
+      rect(
+        x0,
+        y0,
+        x1,
+        y1,
+        `fill="${r.color && /^#[0-9a-f]{3,6}$/i.test(r.color) ? r.color : '#e3b341'}" fill-opacity="0.5" stroke="#555" stroke-width="2"`,
+      ),
+    );
+  }
+  for (const w of b.walls) {
+    if (w.op && w.op.kind === 'door') continue;
+    parts.push(rect(w.x0, w.y0, w.x1, w.y1, `fill="${w.op ? '#9cc7de' : '#30363d'}" stroke="none"`));
+  }
+  for (const d of here.filter(isDoor)) {
+    const l = doorLine(d),
+      v = l.o === 'v',
+      side = d.side === -1 ? -1 : 1,
+      hinge = d.flip ? l.b : l.a,
+      other = d.flip ? l.a : l.b,
+      leaf = side * (l.b - l.a);
+    if (d.opens === 'none' || d.opens === 'slide') continue;
+    const P = (along, across) => (v ? [(l.c + across) * U, along * U] : [along * U, (l.c + across) * U]);
+    const [hx, hy] = P(hinge, 0),
+      [tx, ty] = P(hinge, -leaf),
+      [ox, oy] = P(other, 0);
+    const sweep = (v ? 1 : 0) ^ (d.flip ? 1 : 0) ^ (side < 0 ? 1 : 0);
+    parts.push(
+      `<path d="M${r3(hx)} ${r3(hy)}L${r3(tx)} ${r3(ty)}A${r3(Math.abs(leaf) * U)} ${r3(Math.abs(leaf) * U)} 0 0 ${sweep} ${r3(ox)} ${r3(oy)}" fill="none" stroke="#b08800" stroke-width="2"/>`,
+    );
+  }
+  for (const j of here.filter(isWindow)) {
+    const l = windowLine(j, byId[j.room]);
+    if (!l) continue;
+    const [x1, y1, x2, y2] = l.o === 'v' ? [l.c, l.a, l.c, l.b] : [l.a, l.c, l.b, l.c];
+    parts.push(
+      `<line x1="${r3(x1 * U)}" y1="${r3(y1 * U)}" x2="${r3(x2 * U)}" y2="${r3(y2 * U)}" stroke="#1f6feb" stroke-width="5"/>`,
+    );
+  }
+  for (const r of here.filter(r => isRoom(r) || isOutdoor(r))) {
+    const [x0, y0, x1, y1] = box(r),
+      fs1 = Math.max(18, Math.min(40, Math.min(x1 - x0, y1 - y0) * 12));
+    parts.push(
+      `<text x="${r3(((x0 + x1) / 2) * U)}" y="${r3(((y0 + y1) / 2) * U)}" font-size="${r3(fs1)}" text-anchor="middle" fill="#1f2328">${esc(r.name)}<tspan x="${r3(((x0 + x1) / 2) * U)}" dy="${r3(fs1 * 1.1)}" font-size="${r3(fs1 * 0.75)}" fill="#59636e">${fmt(x1 - x0)} × ${fmt(y1 - y0)}</tspan></text>`,
+    );
+  }
+  return (
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${vb.join(' ')}" width="${r3(vb[2] / 2)}" height="${r3(vb[3] / 2)}" font-family="system-ui, sans-serif">\n` +
+    `<title>${esc(house.name || house.id)}${levels(items).length > 1 ? ` · level ${lv}` : ''}</title>\n` +
+    `<rect x="${vb[0]}" y="${vb[1]}" width="${vb[2]}" height="${vb[3]}" fill="#fff"/>\n` +
+    parts.join('\n') +
+    '\n</svg>\n'
+  );
+}
+
+/**
+ * The plan as a DXF (R12, metres): wall outlines, rooms, doors, windows and names on their own layers,
+ * one level above the other (each level is drawn shifted by the lot depth plus 5 m).
+ * DXF's y points up: the plan's y (which points down, from the street) is flipped, so the drawing reads like the plan
+ * (street at the top) and is not a mirror image of it.
+ */
+export function toDxf(house, items) {
+  const out = ['0', 'SECTION', '2', 'ENTITIES'],
+    lot = house.lot || { width: 10, depth: 20 },
+    byId = index(items);
+  const num = v => String(r3(v));
+  const line = (layer, x1, y1, x2, y2) =>
+    out.push('0', 'LINE', '8', layer, '10', num(x1), '20', num(y1), '11', num(x2), '21', num(y2));
+  const text = (layer, x, y, h, t) =>
+    out.push(
+      '0',
+      'TEXT',
+      '8',
+      layer,
+      '10',
+      num(x),
+      '20',
+      num(y),
+      '40',
+      num(h),
+      '1',
+      String(t).replace(/[\r\n]+/g, ' '),
+    );
+  const outline = (layer, [x0, y0, x1, y1], Y) => {
+    line(layer, x0, Y(y0), x1, Y(y0));
+    line(layer, x1, Y(y0), x1, Y(y1));
+    line(layer, x1, Y(y1), x0, Y(y1));
+    line(layer, x0, Y(y1), x0, Y(y0));
+  };
+  levels(items).forEach((lv, n) => {
+    const up = n * (lot.depth + 5),
+      Y = v => up + lot.depth - v,
+      here = onLevel(items, lv),
+      b = build(house, items, lv),
+      { g, kind, op, ops } = b;
+    outline('LOT', [0, 0, lot.width, lot.depth], Y);
+    if (levels(items).length > 1) text('NAMES', 0, Y(0) + 0.5, 0.4, `level ${lv}`);
+    // wall outlines: the borders between wall cells and the rest (a door's cells are not wall)
+    const wall = (i, j) => {
+      if (i < 0 || j < 0 || i >= g.NX || j >= g.NY) return false;
+      const p = j * g.NX + i;
+      return kind[p] === 2 && !(op[p] >= 0 && ops[op[p]].kind === 'door');
+    };
+    for (let j = 0; j <= g.NY; j++) {
+      let start = -1;
+      for (let i = 0; i <= g.NX; i++) {
+        const edge = i < g.NX && wall(i, j) !== wall(i, j - 1);
+        if (edge && start < 0) start = i;
+        if (!edge && start >= 0) {
+          line('WALLS', g.wx(start), Y(g.wy(j)), g.wx(i), Y(g.wy(j)));
+          start = -1;
+        }
+      }
+    }
+    for (let i = 0; i <= g.NX; i++) {
+      let start = -1;
+      for (let j = 0; j <= g.NY; j++) {
+        const edge = j < g.NY && wall(i, j) !== wall(i - 1, j);
+        if (edge && start < 0) start = j;
+        if (!edge && start >= 0) {
+          line('WALLS', g.wx(i), Y(g.wy(start)), g.wx(i), Y(g.wy(j)));
+          start = -1;
+        }
+      }
+    }
+    for (const r of here.filter(r => isRoom(r) || isOutdoor(r) || isObject(r))) {
+      const bx = box(r);
+      outline(isRoom(r) ? 'ROOMS' : isObject(r) ? 'OBJECTS' : 'OUTDOOR', bx, Y);
+      text(
+        'NAMES',
+        bx[0] + 0.15,
+        Y((bx[1] + bx[3]) / 2),
+        0.25,
+        `${r.name} ${fmt(bx[2] - bx[0])} x ${fmt(bx[3] - bx[1])}`,
+      );
+    }
+    for (const d of here.filter(isDoor)) {
+      const l = doorLine(d);
+      if (l.o === 'v') line('DOORS', l.c, Y(l.a), l.c, Y(l.b));
+      else line('DOORS', l.a, Y(l.c), l.b, Y(l.c));
+    }
+    for (const j of here.filter(isWindow)) {
+      const l = windowLine(j, byId[j.room]);
+      if (!l) continue;
+      if (l.o === 'v') line('WINDOWS', l.c, Y(l.a), l.c, Y(l.b));
+      else line('WINDOWS', l.a, Y(l.c), l.b, Y(l.c));
+    }
+  });
+  out.push('0', 'ENDSEC', '0', 'EOF');
+  return out.join('\n') + '\n';
+}
+
+const APP_FILES = ['plan.html', '3d.html', 'plan.js', '3d.js', 'data.js', 'strings.js'];
+
+/**
+ * A folder with the pages, the house and its scenarios, for any static web host (GitHub Pages, a USB stick served
+ * by `npx serve`). It opens read-only; ?edit=1 lets a visitor change their own copy, kept in their browser.
+ */
+export function staticCopy(H, dir, { photos = true } = {}) {
+  const to = path.resolve(dir);
+  if (fs.existsSync(to) && fs.readdirSync(to).length) throw fail(`${to} is not empty`, 409);
+  const copy = (from, rel) => {
+    fs.mkdirSync(path.dirname(path.join(to, rel)), { recursive: true });
+    fs.copyFileSync(from, path.join(to, rel));
+  };
+  for (const f of APP_FILES) copy(path.join(ROOT, 'app', f), f);
+  for (const f of fs.readdirSync(path.join(ROOT, 'app', 'vendor')))
+    copy(path.join(ROOT, 'app', 'vendor', f), 'vendor/' + f);
+  copy(path.join(ROOT, 'src', 'core.js'), 'core.js');
+  fs.writeFileSync(path.join(to, 'house.json'), JSON.stringify(H.house, null, 1) + '\n');
+  const list = H.scenarios().filter(s => !s.error);
+  for (const s of list) {
+    const c = readJson(path.join(H.folder, 'scenarios', s.id + '.json'));
+    fs.mkdirSync(path.join(to, 'scenarios'), { recursive: true });
+    fs.writeFileSync(path.join(to, 'scenarios', s.id + '.json'), JSON.stringify(c, null, 1) + '\n');
+  }
+  fs.writeFileSync(
+    path.join(to, 'static.json'),
+    JSON.stringify(
+      { scenarios: list.map(s => ({ id: s.id, name: s.name })), defaultScenario: H.defaultScenario() },
+      null,
+      1,
+    ) + '\n',
+  );
+  let n = 0;
+  if (photos) {
+    const cat = readCatalog(H.folder);
+    fs.mkdirSync(path.join(to, 'photos', 'thumbs'), { recursive: true });
+    fs.writeFileSync(path.join(to, 'photos', 'photos.json'), JSON.stringify(cat, null, 1) + '\n');
+    for (const [id, f] of Object.entries(cat.photos)) {
+      const big = path.join(H.folder, 'photos', f.file || id + '.jpg'),
+        small = path.join(H.folder, 'photos', 'thumbs', id + '.jpg');
+      if (fs.existsSync(big)) {
+        copy(big, 'photos/' + (f.file || id + '.jpg'));
+        n++;
+      }
+      if (fs.existsSync(small)) copy(small, 'photos/thumbs/' + id + '.jpg');
+    }
+  }
+  const img = H.house.baseImage && H.house.baseImage.file;
+  if (img && fs.existsSync(path.join(H.folder, img))) copy(path.join(H.folder, img), img);
+  fs.writeFileSync(
+    path.join(to, 'index.html'),
+    '<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=plan.html"><a href="plan.html">Plan</a>\n',
+  );
+  return { dir: to, scenarios: list.length, photos: n };
+}

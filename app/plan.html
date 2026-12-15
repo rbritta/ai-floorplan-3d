@@ -655,6 +655,15 @@
       .ro .hr {
         display: none;
       }
+      /* walls as the 3D view builds them (core build); a window shows in blue. The canvas is dark in both themes. */
+      .wl {
+        fill: #d0d7de;
+        opacity: 0.9;
+        pointer-events: none;
+      }
+      .wl.wn {
+        fill: #79c0ff;
+      }
     </style>
   </head>
   <body>
@@ -671,9 +680,11 @@
             ><select id="scenario" data-ta="scenario"></select
             ><button id="b-cen" data-t="copyScenario"></button
           ></span>
+          <select id="level" data-ta="level" hidden></select>
           <label class="op"
             ><span data-t="aerial"></span> <input id="op" type="range" min="0" max="1" step="0.05" value="0.85"
           /></label>
+          <button id="b-walls" aria-pressed="true" data-t="wallsLayer"></button>
           <button id="b-grid" aria-pressed="true" data-t="grid"></button>
           <button id="b-ct" aria-pressed="true" data-t="outline"></button>
           <select id="step" data-ta="step">

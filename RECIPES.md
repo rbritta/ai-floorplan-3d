@@ -44,10 +44,22 @@ Ready-made flows for the tasks that come up again and again. Every command is `n
 
 ## Adjust a measurement the owner sent
 
-1. `show <id>` prints the item as it is.
-2. `edge <id> <side> <value>` moves one wall; `set <id> w=.. h=..` changes the size and keeps the centre.
+1. `show <id>` prints the item as it is; `summary` shows the neighbours.
+2. A measurement of one side ("the kitchen is 4.10 deep") is a wall that moves: `edge <id> <side> <value>` moves that side to the coordinate and keeps the opposite one. Doors on the moved side come along. `set <id> w=.. h=..` changes the size around the centre, which moves both sides: use it only when the measurement was taken around the middle.
 3. Run `align`: if the neighbouring room is now a few centimetres off, it shows the proposal. Save it with `align --apply` when it makes sense.
 4. `validate`, then `render`.
+
+## Add an upper floor
+
+1. `add private loft x=.. y=.. w=.. h=.. level=3`: the level is the floor's height in metres.
+2. Doors and the rooms of that floor take the same `level`; windows follow their room.
+3. `summary` and `area` count every level; `render --level 3` and `render --page plan --level 3` show that floor alone.
+
+## Take the house to other tools
+
+- `export --svg plan.svg` and `export --dxf plan.dxf` (one level above the other in the DXF) for drawing programs.
+- `export --gltf house.glb` for Blender or any 3D viewer.
+- `export --static site/` makes a folder that any static host serves; it opens read-only, and `?edit=1` lets a visitor change their own copy, kept in their browser. `--no-photos` leaves the photos out.
 
 ## A new house
 

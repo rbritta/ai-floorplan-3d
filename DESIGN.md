@@ -1,0 +1,39 @@
+# Design
+
+Why ai-floorplan-3d is built the way it is. For what it does, see [README.md](README.md); for the fields, [FORMAT.md](FORMAT.md).
+
+## Rooms are the data, walls are worked out
+
+A person describing a house says "the kitchen is 4 by 5 and the bathroom is next to it", not "there is a 15 cm wall from (5, 8) to (7.5, 8)". So the file holds rooms as rectangles, and the walls come from where the rooms are. Moving a room moves its walls; there is no wall to forget.
+
+`core.build` turns the rooms of one level into walls on a grid of 2.5 cm cells:
+
+1. Each room fills its cells. Where two rooms overlap, the smaller one wins: that is how an L-shaped room is drawn, with a smaller room cutting a larger one.
+2. Two rooms that touch get one wall centred on the line between them, half its thickness into each, unless they are open to each other (`openTo`).
+3. Empty cells within a wall's thickness of a room become wall. If they lie between two rooms closer than two thicknesses, they are an inner wall (or floor, for rooms open to each other); otherwise an outer wall, which rises a parapet above the ceiling.
+4. Each door and window carves the run of wall cells nearest to its line.
+5. Floor and wall cells are merged into as few rectangles as possible, which the 3D view and the plan draw and the areas count.
+
+A grid is simple to reason about and never leaves a gap or a double wall where two rooms are drawn a little apart, which is exactly what happens when someone traces a house over an aerial photo. The cost is a cap on the size: past three million cells the cell size doubles. A house is a few hundred thousand cells and builds in about 40 ms.
+
+What the grid does poorly: a room turned by an angle other than 0° or 90° gets walls made of 2.5 cm steps. Good enough to look at, not to measure from; `validate` and `align` leave such rooms alone.
+
+## A CLI for agents, not a server
+
+An agent works best with short commands that print short answers. `summary` gives the house in about 40 lines; `set kitchen floor=wood` is a few tokens. The same functions run the server for the browser, so the pages and the CLI never disagree. A protocol server for agents could wrap the CLI later; the CLI is what every agent can already run.
+
+Every write goes through one function, `change()`: it takes a lock on the file, checks the version, writes atomically and keeps the previous version in the history. That is why two agents, a CLI and a browser can work on the same house at the same time. A browser save sends the item as it was when the page read it, so the server merges field by field and reports a conflict only when the same field changed on both sides.
+
+## No bundler, no runtime dependencies
+
+The pages are plain ES modules served as they are, and `core.js` is the same file in Node and in the browser. Three.js r147 is the last release with the classic `examples/js` scripts, so it loads with a `<script>` tag and needs no build step; it is vendored in `app/vendor`. Anyone can open a file, change it and reload.
+
+Rendering images uses `playwright-core` with the installed Chrome, and photos use `ffmpeg`. Both are optional and found at run time, so `npm install` brings nothing and the core works anywhere Node 22 runs.
+
+## Where it runs
+
+- **Local server** (`serve`): several houses, live updates over server-sent events, behind a reverse proxy if wanted. Process managers such as pm2 run `bin/cli.js serve` directly.
+- **Static copy** (`export --static`): the same pages read a `static.json`; read-only, with an editable copy in the visitor's browser.
+- **Artifact or a single page**: `app/data.js` falls back to the artifact's storage or the browser's `localStorage` when there is no server.
+
+The data layer (`app/data.js`) is the only part that knows which one it is in.
