@@ -25,6 +25,7 @@ Each feature has a fixed number. A new feature goes at the end of its group with
 | F1.15 | A door added without `rot` takes it from the nearest wall (and says when no wall is near) | `add door` | ✅ |
 | F1.16 | Straight walls: a side shared with another room keeps its wall on the line for its whole length; the inside measure of each room | `core.build`, `summary`, `edge --inside` | ✅ |
 | F1.17 | A room from its edges, as `summary` gives them: `x0`, `x1`, `y0`, `y1` instead of centre and size | `add`, `set` | ✅ |
+| F1.18 | Which room a door opens into, and where its hinge is; a door added where two storeys meet asks for its level | `summary`, `add door` | ✅ |
 
 ## F2 Measuring and checking
 
@@ -43,8 +44,9 @@ Each feature has a fixed number. A new feature goes at the end of its group with
 | F2.11 | Storeys: a floor inside the room below, a step inside one storey, an upper room over nothing | `validate` | ✅ |
 | F2.12 | A dragged room snaps to the edges of the rooms beside it | `plan.html` | ✅ |
 | F2.13 | Who cuts whom: a change that makes or ends an L shape says so | `set`, `move`, `edge` | ✅ |
-| F2.14 | A change that brings a new `validate` error is saved and named, with exit code 2; one that makes a room bigger than the lot is refused | every change | ✅ |
-| F2.15 | Doors at a corner, upper-floor doors to nothing, turned rooms, windows past the end of their wall | `validate` | ✅ |
+| F2.14 | A change that brings a new `validate` error is saved and named (exit code 2 in the CLI, `problems` in the server's answer); one that makes a room bigger than the lot is refused. House settings too: a lot the rooms no longer fit is refused | every change, from the CLI or the browser | ✅ |
+| F2.15 | Doors at a corner, upper-floor doors to nothing, turned rooms, windows past the end of their wall or off it | `validate` | ✅ |
+| F2.17 | Areas more than 10% away from the reference (the deed, the listing) | `validate` (`reference-area`) | ✅ |
 | F2.16 | Moving a shared wall by its inside measure moves the rooms on the other side of it too | `edge --inside` | ✅ |
 
 ## F3 3D
@@ -119,6 +121,8 @@ Each feature has a fixed number. A new feature goes at the end of its group with
 | F7.11 | A save that does not reach the server stays on the page and is sent again when the server is back | `plan.html` | ✅ |
 | F7.12 | A drag that moves a room and the doors on its sides is one save, all or nothing | `plan.html`, `POST api/scenarios/<id>/items` | ✅ |
 | F7.13 | Two processes writing the same file: the second waits its turn, up to 20 seconds, then stops with exit code 5 (busy) | every change | ✅ |
+| F7.14 | Put an existing house folder back in the config (a new clone, another machine) | `houses --add` | ✅ |
+| F7.15 | A change to the house settings from the CLI reaches the open pages too | `serve` | ✅ |
 
 ## F8 For AI agents
 
@@ -134,7 +138,7 @@ Each feature has a fixed number. A new feature goes at the end of its group with
 
 | # | Feature | Where | State |
 |---|---|---|---|
-| F9.1 | Plan as SVG | `export --svg` | ✅ |
+| F9.1 | Plan as SVG, each room labelled with its inside measure and usable floor | `export --svg` | ✅ |
 | F9.2 | Plan as DXF (R12, metres with `$INSUNITS`, one layer per kind, one level above the other, accents as `\U+XXXX`) | `export --dxf` | ✅ |
 | F9.3 | 3D model as glTF (.glb), with named nodes | `export --gltf` | ✅ |
 | F9.4 | Static site of the pages, read-only, with an editable copy in the visitor's browser; notes and photos not on show left out unless asked | `export --static [--with-notes] [--all-photos]` | ✅ |

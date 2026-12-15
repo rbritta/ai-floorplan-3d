@@ -180,8 +180,20 @@ test('live updates: a change from the CLI reaches the page', async () => {
     if (done) break;
     if (value) text += dec.decode(value);
   }
+  // a change to house.json reaches the pages of that house too
+  const hv = open(dir).changeHouse(h => void (h.name = 'Example, renamed')).version;
+  const until2 = Date.now() + 5000;
+  while (!text.includes(`"house":${hv}`) && Date.now() < until2) {
+    const { value, done } = await Promise.race([
+      reader.read(),
+      new Promise(ok => setTimeout(() => ok({ value: undefined }), 500)),
+    ]);
+    if (done) break;
+    if (value) text += dec.decode(value);
+  }
   ctl.abort();
   assert.match(text, new RegExp(`"version":${v}`));
+  assert.match(text, new RegExp(`"house":${hv}`));
 });
 
 test('copies a scenario from the browser', async () => {
@@ -289,5 +301,47 @@ test('several changes in one write, all or nothing; a room takes its windows; a 
   } finally {
     console.error = orig;
     fs.rmSync(broken);
+  }
+});
+
+test('the server refuses what the CLI refuses, and says what a save brought', async () => {
+  const k = item('kitchen');
+  const big = await send('PUT', 'api/scenarios/current/items/kitchen', { item: { ...k, w: 400 }, base: k });
+  assert.equal(big.status, 400);
+  assert.match((await big.json()).error, /bigger than the lot/);
+  const d = item('d-back');
+  const r = await send('PUT', 'api/scenarios/current/items/d-back', { item: { ...d, y: 15 }, base: d });
+  assert.equal(r.status, 200);
+  assert.deepEqual(
+    (await r.json()).problems.map(p => [p.id, p.code]),
+    [['d-back', 'door-not-on-wall']],
+  );
+});
+
+test('a room off the plan takes its windows; a base with its keys in another order is the same item', async () => {
+  open(dir).change('current', c => {
+    c.items.find(i => i.id === 'bedroom').onPlan = false;
+    c.items.push({ id: 'w-bed', name: 'W', type: 'window', room: 'bedroom', wall: 'x-', w: 1 });
+  });
+  const bed = item('bedroom'),
+    reordered = Object.fromEntries(Object.entries(bed).reverse());
+  const r = await send('DELETE', 'api/scenarios/current/items/bedroom', { base: reordered });
+  assert.equal(r.status, 200);
+  assert.deepEqual((await r.json()).removed, ['bedroom', 'w-bed']);
+  assert.ok(!item('w-bed'));
+  // a refusal names no path of this machine
+  const lock = path.join(dir, 'scenarios', 'current.json.lock');
+  fs.writeFileSync(lock, JSON.stringify({ pid: process.pid, host: os.hostname(), token: 'held', at: Date.now() }));
+  process.env.FLOORPLAN3D_LOCK_WAIT = '0.3';
+  try {
+    const h = item('hall');
+    const busy = await send('PUT', 'api/scenarios/current/items/hall', { item: { ...h, notes: 'b' }, base: h });
+    assert.equal(busy.status, 423);
+    const msg = (await busy.json()).error;
+    assert.match(msg, /current\.json is busy/);
+    assert.ok(!msg.includes(dir), msg);
+  } finally {
+    delete process.env.FLOORPLAN3D_LOCK_WAIT;
+    fs.rmSync(lock);
   }
 });

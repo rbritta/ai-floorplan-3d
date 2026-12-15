@@ -7,8 +7,8 @@
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
-import { ROOT, open, readConfig, fail, ID, ITEM_ID, mergeItem, removeItem, insideFolder } from './house.js';
-import { esc, isRoom, isWindow } from './core.js';
+import { ROOT, open, readConfig, fail, ID, ITEM_ID, mergeItem, removeWithWindows, insideFolder } from './house.js';
+import { esc } from './core.js';
 import { readCatalog } from './photos.js';
 
 const MIME = {
@@ -44,6 +44,14 @@ export const hostName = h => {
   return t.replace(/:\d+$/, '');
 };
 
+/** A message for the browser: a path of this machine goes as its last name only (current.json, not C:\\Users\\...). */
+export const withoutPaths = m =>
+  String(m).replace(/(?:[A-Za-z]:)?(?:[\\/][^\s"'\\/:]+)*[\\/]([^\s"'\\/:]+)/g, (p, last) =>
+    /^(?:[A-Za-z]:)?[\\/]/.test(p) && /[\\/].*[\\/]/.test(p) ? last : p,
+  );
+/** The errors a write brought (saved all the same), for the page to say. */
+const said = r =>
+  r.problems && r.problems.length ? { problems: r.problems.map(p => ({ id: p.id, code: p.code, msg: p.msg })) } : {};
 /** What a page sends to change an item: the id, and the item as it last saw it (null when it creates one). */
 function checkChange(id, o) {
   if (typeof id !== 'string' || !ITEM_ID.test(id)) throw fail('an item id: letters, digits, "-" and "_"');
@@ -66,11 +74,7 @@ function applyChange(c, id, item, base) {
       return { item: null, removed: [] };
     }
     if (!base) throw fail(`${id}: say which version you remove (base): reload`, 409);
-    const gone = removeItem(c, id, base),
-      removed = [id];
-    if (isRoom(gone))
-      for (const w of c.items.filter(x => isWindow(x) && x.room === id)) removed.push(removeItem(c, w.id).id);
-    return { item: null, removed };
+    return { item: null, removed: removeWithWindows(c, id, base) };
   }
   return { item: mergeItem(c, id, { ...item, id }, base), removed: [] };
 }
@@ -117,22 +121,41 @@ export function createServer({ config = readConfig() } = {}) {
     }
     for (const res of l) res.write(`data: ${JSON.stringify({ version: v })}\n\n`);
   };
+  // house.json changed (the CLI's house-set, base, material): every page of that house reads it again
+  const notifyHouse = hid => {
+    let v = 0;
+    try {
+      v = house(hid).house.version || 0;
+    } catch {
+      return;
+    }
+    for (const [k, l] of listeners)
+      if (k.startsWith(hid + '/')) for (const res of l) res.write(`data: ${JSON.stringify({ house: v })}\n\n`);
+  };
   const watch = hid => {
     if (watching.has(hid)) return;
-    const dir = path.join(house(hid).folder, 'scenarios'),
-      t = {};
+    const folder = house(hid).folder,
+      t = {},
+      ws = [];
+    watching.set(hid, ws);
     try {
-      watching.set(
-        hid,
-        fs.watch(dir, (ev, f) => {
+      ws.push(
+        fs.watch(path.join(folder, 'scenarios'), (ev, f) => {
           if (!f || !f.endsWith('.json')) return;
           const sid = f.slice(0, -5);
           clearTimeout(t[sid]);
           t[sid] = setTimeout(() => notify(hid, sid), 80);
         }),
       );
+      ws.push(
+        fs.watch(folder, (ev, f) => {
+          if (f !== 'house.json') return;
+          clearTimeout(t[' house']);
+          t[' house'] = setTimeout(() => notifyHouse(hid), 80);
+        }),
+      );
     } catch {
-      watching.set(hid, null);
+      // no live updates for this house (a folder that cannot be watched): the pages still load and save
     }
   };
 
@@ -306,7 +329,7 @@ export function createServer({ config = readConfig() } = {}) {
             },
             { origin: 'browser', always: o.changes.some(ch => ch.item == null), signal: gone.signal },
           );
-          return reply(res, 200, { ok: true, version: r.version, items, removed });
+          return reply(res, 200, { ok: true, version: r.version, items, removed, ...said(r) });
         }
         if ((q = rest.match(/^api\/scenarios\/([a-z0-9-]+)\/items\/([A-Za-z0-9_-]+)$/)) && ITEM_ID.test(q[2])) {
           if (req.method === 'POST') throw fail('method not allowed', 405);
@@ -323,7 +346,7 @@ export function createServer({ config = readConfig() } = {}) {
             },
             { origin: 'browser', always: req.method === 'DELETE', signal: gone.signal },
           );
-          return reply(res, 200, { ok: true, version: r.version, item: x.item, removed: x.removed });
+          return reply(res, 200, { ok: true, version: r.version, item: x.item, removed: x.removed, ...said(r) });
         }
         if (req.method === 'POST' && rest === 'api/scenarios') {
           const o = await body(req);
@@ -342,14 +365,15 @@ export function createServer({ config = readConfig() } = {}) {
       const st = e.status || 500;
       if (st >= 500) console.error('[ai-floorplan-3d]', e.stack || e.message);
       // a server error stays in the log: its text can hold paths of this machine
-      if (!res.headersSent) reply(res, st, { error: st >= 500 ? 'server error (see the server log)' : e.message });
+      if (!res.headersSent)
+        reply(res, st, { error: st >= 500 ? 'server error (see the server log)' : withoutPaths(e.message) });
       else res.end();
     }
   });
   // closing the server releases what keeps the process alive: the fs.watch handles and the live connections
   srv.on('close', () => {
     for (const g of pending) g.abort();
-    for (const w of watching.values()) if (w) w.close();
+    for (const ws of watching.values()) for (const w of ws) w.close();
     watching.clear();
     for (const l of listeners.values()) for (const r of l) r.end();
   });

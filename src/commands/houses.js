@@ -9,15 +9,38 @@ export default [
   {
     name: 'houses',
     group: 'Houses',
-    usage: 'houses [--default <id>] [--remove <id>]',
+    usage: 'houses [--default <id>] [--remove <id>] [--add <id> <folder>]',
     help: 'houses in config.local.json (FLOORPLAN3D_CONFIG points elsewhere); * = the one used without --house',
     more:
       '--default <id> makes that house the one used without --house. --remove <id> takes it out of the config only:\n' +
-      'its folder stays where it is, and new-house or an edit of the config brings it back.',
-    options: { default: 'text', remove: 'text' },
+      'its folder stays where it is. --add <id> <folder> puts a house folder that already exists (a new clone, another\n' +
+      'machine) back in the config.',
+    args: [0, 1],
+    options: { default: 'text', remove: 'text', add: 'text' },
     globals: ['json'],
-    run: ({ out, opts }) => {
-      if (opts.default != null && opts.remove != null) throw fail('--default or --remove, one at a time');
+    run: ({ out, opts, args }) => {
+      if ([opts.default, opts.remove, opts.add].filter(x => x != null).length > 1)
+        throw fail('--default, --remove or --add, one at a time');
+      if (opts.add != null) {
+        const id = opts.add,
+          file = configPath();
+        if (!ID.test(id)) throw fail('the id: lowercase letters, digits and hyphens');
+        if (!args[0]) throw fail('houses --add <id> <folder>: the folder that has the house.json');
+        const dir = path.resolve(args[0]);
+        if (!fs.existsSync(path.join(dir, 'house.json'))) throw fail(`there is no house.json in ${dir}`, 404);
+        readJson(path.join(dir, 'house.json')); // a broken one is named now, not at the next command
+        withLock(file, () => {
+          const raw = fs.existsSync(file) ? readJson(file) : { port: 3127, houses: [] };
+          if ((raw.houses || []).some(h => h.id === id)) throw fail(`house ${id} is already in ${file}`, 409);
+          const rel = path.relative(path.dirname(path.resolve(file)), dir);
+          const where = !rel.startsWith('..') && !path.isAbsolute(rel) ? rel || '.' : dir;
+          const houses = [...(raw.houses || []), { id, folder: where.replace(/\\/g, '/') }];
+          const known = houses.some(h => h.id === raw.default);
+          writeJson(file, { ...raw, houses, ...(known ? {} : { default: id }) });
+        });
+        return out(`house ${id} (${dir}) added to ${file}`, { ok: true, id, folder: dir });
+      }
+      if (args.length) throw fail('houses takes a folder only with --add');
       if (opts.default != null || opts.remove != null) {
         const id = opts.default ?? opts.remove,
           file = configPath();
@@ -126,7 +149,12 @@ export default [
         };
         fs.mkdirSync(path.join(dir, 'photos', 'thumbs'), { recursive: true });
         writeJson(path.join(dir, 'house.json'), house);
-        writeJson(path.join(dir, 'scenarios', 'current.json'), { name: T.asItIs, version: 1, items: [] });
+        writeJson(path.join(dir, 'scenarios', 'current.json'), {
+          name: T.asItIs,
+          version: 1,
+          updated: new Date().toISOString(),
+          items: [],
+        });
         register(raw);
       });
       // the rest of the config stays as written; the new folder is relative to the config when it is below it,

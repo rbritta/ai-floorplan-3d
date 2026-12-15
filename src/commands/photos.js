@@ -47,7 +47,9 @@ export default [
         l
           .map(
             f =>
-              `${f.id.padEnd(8)} ${(f.items.join(',') || '—').padEnd(28)} ${f.description || ''}${f.source ? `  [${f.source}]` : ''}`,
+              `${f.id.padEnd(8)} ${(f.items.join(',') || '—').padEnd(28)} ${f.description || ''}` +
+              (f.tags && f.tags.length ? `  #${f.tags.join(' #')}` : '') +
+              (f.source ? `  [${f.source}]` : ''),
           )
           .join('\n') || 'none',
         l,

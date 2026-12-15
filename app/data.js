@@ -63,15 +63,38 @@ function server(info, onChange, onStatus, text, onBack) {
     const c = await r.json();
     onChange(c.items, c);
   };
+  // house.json changed elsewhere (the CLI): the page reads it again, into the same object the page holds
+  let houseStale = false;
+  const reloadHouse = async () => {
+    const r = await fetch('api/house', { cache: 'no-store' });
+    if (!r.ok) throw await failed(r);
+    const i = await r.json();
+    for (const k of Object.keys(house)) delete house[k];
+    Object.assign(house, i.house, { _photos: i.photos });
+    houseStale = false;
+  };
   const listen = () => {
     if (es) es.close();
     es = new EventSource('api/events/' + encodeURIComponent(sid));
     let lost = false;
     const later = () => {
       clearTimeout(t);
-      t = setTimeout(() => load().catch(e => onStatus(text('error') + e.message)), 60);
+      t = setTimeout(
+        () =>
+          (houseStale ? reloadHouse() : Promise.resolve()).then(load).catch(e => onStatus(text('error') + e.message)),
+        60,
+      );
     };
-    es.onmessage = later;
+    es.onmessage = e => {
+      let d = {};
+      try {
+        d = JSON.parse(e.data);
+      } catch {
+        // an event with no data: read the scenario again
+      }
+      if (d.house != null && d.house !== (house.version || 0)) houseStale = true;
+      later();
+    };
     es.onerror = () => {
       lost = true;
       onStatus(text('reconnecting'));
@@ -81,6 +104,7 @@ function server(info, onChange, onStatus, text, onBack) {
       // this page) is read again
       if (lost) {
         onBack();
+        houseStale = true;
         later();
       }
       lost = false;
@@ -148,19 +172,33 @@ function staticCopy(house, site, onChange, onStatus, text) {
   const edit = param('edit') === '1';
   let sid = param('scenario') || site.defaultScenario;
   const key = () => `floorplan3d:${house.id}:${sid}`;
+  // the visitor's copy says which version of the file it started from: a newer file wins, and the page says so
+  let version = null;
+  const mine = () => {
+    try {
+      const o = JSON.parse(localStorage.getItem(key()) || 'null');
+      return o && Array.isArray(o.items) && o.version === version ? o.items : null;
+    } catch {
+      return null; // broken: start again from the file
+    }
+  };
   const load = async () => {
     const r = await fetch(`scenarios/${encodeURIComponent(sid)}.json`, { cache: 'no-store' });
     if (!r.ok) throw await failed(r);
     const c = await r.json();
-    let items = c.items || [];
-    if (edit)
-      try {
-        items = JSON.parse(localStorage.getItem(key()) || 'null') || items;
-      } catch {
-        /* the saved copy is broken: start again from the file */
+    version = c.version ?? null;
+    let items = c.items || [],
+      dropped = false;
+    if (edit) {
+      const own = mine();
+      if (own) items = own;
+      else if (localStorage.getItem(key()) != null) {
+        localStorage.removeItem(key());
+        dropped = true;
       }
+    }
     onChange(items, { ...c, id: sid });
-    onStatus(text(edit ? 'yourCopy' : 'readOnlyCopy'));
+    onStatus(text(dropped ? 'copyOutdated' : edit ? 'yourCopy' : 'readOnlyCopy'));
   };
   return {
     mode: 'static',
@@ -174,16 +212,11 @@ function staticCopy(house, site, onChange, onStatus, text) {
     reload: load,
     async save(id, item) {
       if (!edit) return { ok: true };
-      let l = [];
-      try {
-        l = JSON.parse(localStorage.getItem(key()) || 'null');
-      } catch {
-        l = null;
-      }
+      let l = mine();
       if (!l) l = (await (await fetch(`scenarios/${encodeURIComponent(sid)}.json`)).json()).items || [];
       l = l.filter(r => r.id !== id);
       if (item) l.push({ ...item, id });
-      localStorage.setItem(key(), JSON.stringify(l));
+      localStorage.setItem(key(), JSON.stringify({ version, items: l }));
       return { ok: true };
     },
     async switchTo(id) {

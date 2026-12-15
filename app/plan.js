@@ -552,9 +552,11 @@ async function write(ids) {
   if (!changes.length) return;
   for (const c of changes) inFlight.add(c.id);
   let failed = false,
-    conflict = false;
+    conflict = false,
+    problems = [];
   try {
     const r = (await saveMany(changes)) || {};
+    problems = r.problems || [];
     for (const ch of changes) {
       const saved = r.items && r.items[ch.id];
       if (saved && R[ch.id]) {
@@ -582,8 +584,10 @@ async function write(ids) {
     else {
       console.error(err);
       status(T.saveError + err.message);
-      // refused (an invalid field): sending it again would not help; anything else is tried again
-      if (err.status >= 400 && err.status < 500) for (const c of changes) unsent.delete(c.id);
+      // refused (an invalid field): sending it again would not help; anything else (busy, too many, a timeout,
+      // no answer) is tried again
+      if (err.status >= 400 && err.status < 500 && ![408, 423, 429].includes(err.status))
+        for (const c of changes) unsent.delete(c.id);
       else keepUnsent(changes.map(c => c.id));
     }
   } finally {
@@ -605,7 +609,13 @@ async function write(ids) {
     return;
   }
   if (!failed && !conflictShown && !unsent.size && !waiting.size && !inFlight.size)
-    status(D.mode === 'local' ? T.thisDeviceOnly : T.saved);
+    status(
+      D.mode === 'local'
+        ? T.thisDeviceOnly
+        : problems.length
+          ? T.savedWith + problems.map(p => `${p.id}: ${p.msg}`).join('; ')
+          : T.saved,
+    );
 }
 
 // ---------- actions ----------
@@ -618,9 +628,16 @@ function middle() {
 function maxOrder() {
   return Math.max(0, ...Object.values(R).map(r => r.order || 0));
 }
-const newId = p => p + Date.now().toString(36);
+// a readable id (room-3, door-2), as a person or an agent would write it: the first number free here
+const kindOf = t => (t === 'door' || t === 'window' || t === 'object' ? t : 'room');
+function newId(type) {
+  const p = kindOf(type);
+  let n = 1;
+  while (R[`${p}-${n}`] || BASE[`${p}-${n}`] !== undefined) n++;
+  return `${p}-${n}`;
+}
 function create(o) {
-  const id = newId(o.type === 'door' ? 'd' : o.type === 'window' ? 'w' : 'r');
+  const id = newId(o.type);
   R[id] = {
     id,
     onPlan: true,
@@ -674,7 +691,7 @@ function rotate90() {
 function duplicate() {
   const r = R[sel];
   if (!r) return;
-  const id = newId(isDoor(r) ? 'd' : isWindow(r) ? 'w' : 'r');
+  const id = newId(r.type);
   R[id] = { ...cp(r), id, name: r.name + T.copySuffix, photos: [], order: maxOrder() + 1 };
   if (!isWindow(r)) {
     R[id].x = r3(r.x + 0.5);

@@ -19,6 +19,7 @@ before(async () => {
     b = await browser();
   } catch (e) {
     noBrowser = e.message.split('\n')[0];
+    if (process.env.FLOORPLAN3D_REQUIRE_WEBGL === '1') throw new Error(`FLOORPLAN3D_REQUIRE_WEBGL: ${noBrowser}`);
     return;
   }
   try {
@@ -31,6 +32,9 @@ before(async () => {
   } finally {
     await b.close();
   }
+  // in CI, a runner that should render 3D fails instead of skipping without a word
+  if (process.env.FLOORPLAN3D_REQUIRE_WEBGL === '1' && noWebgl)
+    throw new Error(`FLOORPLAN3D_REQUIRE_WEBGL: ${noWebgl}`);
   tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'floorplan3d-test-'));
   fs.cpSync(new URL('../examples/example-house', import.meta.url), path.join(tmp, 'example'), { recursive: true });
   config = { houses: [{ id: 'example', folder: path.join(tmp, 'example') }] };

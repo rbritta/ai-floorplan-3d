@@ -1,8 +1,8 @@
 # ai-floorplan-3d
 
-Model a real house from its photos and aerial view, check the model against the photos in 3D, and try a renovation on a copy. The house is plain JSON; a plan editor and a 3D view run in the browser; and a CLI made for AI agents answers with what the JSON does not say: the measure between wall faces, which door joins which rooms, and what a person would see wrong on site. Every change is a version that can be brought back.
+A file format and a CLI that let your coding agent build a house plan from photos and an aerial view, measure it, and check it in 3D against the photos. There is no AI model inside: the agent you already use (Claude Code, Codex, Cursor or a script) does the looking, and the CLI gives it what the JSON does not say outright: the inside measurements of each room, which door connects which rooms, and what would look wrong on site.
 
-There is no AI model inside: the CLI is for the agent you already use (Claude Code, Codex, Cursor or a script), and everything works without one.
+The house is plain JSON, with a plan editor and a 3D view in the browser. Every change is a new version that can be restored, and a renovation can be tried on a copy.
 
 [![CI](https://github.com/rbritta/ai-floorplan-3d/actions/workflows/ci.yml/badge.svg)](https://github.com/rbritta/ai-floorplan-3d/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/github/license/rbritta/ai-floorplan-3d)](LICENSE)
 
@@ -17,7 +17,7 @@ There is no AI model inside: the CLI is for the agent you already use (Claude Co
 - **A 3D view** (`3d.html`): walls with their door and window openings, floors, ceilings, fences and the street around. Tap a room to walk in and see its photos beside it.
 - **A CLI** with everything the pages do, plus what an agent needs: validation, wall alignment, scenarios with history, a photo catalog, frames from a video and rendered images to look at.
 - **Exports:** the plan as SVG or DXF, the 3D model as glTF, and the pages as a static site for any web host, read-only.
-- **A local server** for several houses, with live updates: a change from the CLI shows up in every open tab, and two people changing the same thing get told instead of one losing their work (only with the server: the static site and the artifact mode keep one copy and write over it).
+- **A local server** for several houses, with live updates: a change from the CLI shows up in every open tab, and two people changing the same thing get told instead of one losing their work (only with the server: a static site keeps its edits in each visitor's browser).
 
 Node 22 or newer, no runtime dependencies. Three.js r147 is bundled in `app/vendor`. The pages are in English and Brazilian Portuguese.
 
@@ -37,12 +37,13 @@ npm test
 
 ```
 Example house · scenario As it is v1 · lot 10 × 20 m · walls 15 cm
-areas: rooms 80.4 m², usable 78.56, built 86.84, rooms + garage 88.8 (reference: built 80.0)
+areas: rooms 86.15 m², usable 83.25, built 92.07, rooms + garage 94.55 (reference: built 90.0)
 rooms:
   living "Living room" living: x 0.2–5, y 3–8 (4.8 × 5.0 m), 24.0 m² (usable 23.64, inside 4.8 × 4.93) open to kitchen floor wood ceiling 2.8
-  kitchen "Kitchen" living: x 5–9.8, y 3–8 (4.8 × 5.0 m), 24.0 m² (usable 24.0, inside 4.8 × 5.0) floor tile ceiling 2.8
+  kitchen "Kitchen" living: x 5–9.8, y 3–8 (4.8 × 5.0 m), 24.0 m² (usable 23.64, inside 4.8 × 4.93) floor tile ceiling 2.8
   bedroom "Bedroom" private: x 0.2–5, y 8–12 (4.8 × 4.0 m), 19.2 m² (usable 18.55, inside 4.72 × 3.93) floor wood ceiling 2.8
-  bathroom "Bathroom" bathroom: x 5–7.5, y 8.1–10.5 (2.5 × 2.4 m), 6.0 m² (usable 5.64, inside 2.42 × 2.33) floor bathroom ceiling 2.6
+  bathroom "Bathroom" bathroom: x 5–7.5, y 8.1–10.5 (2.5 × 2.4 m), 6.0 m² (usable 5.46, inside 2.35 × 2.33) floor bathroom ceiling 2.6
+  laundry "Laundry" service: x 7.5–9.8, y 8–10.5 (2.3 × 2.5 m), 5.75 m² (usable 5.23, inside 2.23 × 2.35) floor tile ceiling 2.6
   hall "Hall" circulation: x 5–9.8, y 10.5–12 (4.8 × 1.5 m), 7.2 m² (usable 6.73, inside 4.72 × 1.43) floor wood ceiling 2.8
 outdoor:
   garage "Garage" garage: x 7–10, y 0–2.8 (3.0 × 2.8 m), 8.4 m² floor concrete
@@ -50,20 +51,22 @@ outdoor:
 objects:
   table "Table" object: x 6.5–8, y 6.4–7.4 (1.5 × 1.0 m), 1.5 m² height 0.75
 doors:
-  d-bedroom "Living ↔ bedroom" swing 0.8 m on line y=8 from 1.6 to 2.4 between living and bedroom
-  d-bathroom "Hall ↔ bathroom" swing 0.7 m on line y=10.5 from 5.85 to 6.55 between bathroom and hall
-  d-back "Back door" swing 0.9 m on line y=12 from 8.15 to 9.05 between hall and outside
-  d-entry "Entry" pivot 1.0 m on line y=3 from 2 to 3 between outside and living
+  d-bedroom "Living ↔ bedroom" swing 0.8 m on line y=8 from 1.6 to 2.4 between living and bedroom, opens into bedroom (hinge at x=1.6)
+  d-bathroom "Hall ↔ bathroom" swing 0.7 m on line y=10.5 from 5.85 to 6.55 between bathroom and hall, opens into bathroom (hinge at x=5.85)
+  d-laundry "Hall ↔ laundry" swing 0.8 m on line y=10.5 from 8.25 to 9.05 between laundry and hall, opens into laundry (hinge at x=8.25)
+  d-back "Back door" swing 0.9 m on line y=12 from 8.15 to 9.05 between hall and outside, opens into hall (hinge at x=8.15)
+  d-entry "Entry" pivot 1.0 m on line y=3 from 2 to 3 between outside and living, opens into living (pivot at x=2.25)
 windows:
   w-living "Living room window" in living wall y- 1.5 m center x=1.2 sill 0.9 top 2.2
 ```
 
-*rooms* is the room rectangles; *usable*, their floor without the walls; *built*, floor and walls; *rooms + garage* adds the garages. *inside* is what a tape measures from wall face to wall face ([how walls are placed](FORMAT.md#rooms-outdoor-areas-and-objects); `edge <room> <side> <metres> --inside` takes a tape measure as it is). `validate` finds what a person would see on site: walls drawn twice a few centimetres apart, a door off its wall or wider than it, a room with no way in from outside, an outer wall past the lot line. The example house has a mistake on purpose:
+*rooms* is the room rectangles; *usable*, their floor without the walls; *built*, floor and walls; *rooms + garage* adds the garages. *inside* is what a tape measure reads from wall face to wall face ([how walls are placed](FORMAT.md#rooms-outdoor-areas-and-objects); `edge <room> <side> <metres> --inside` takes a tape measure as it is). `validate` finds what a person would see on site: walls drawn twice a few centimetres apart, a door off its wall or wider than it, a room with no way in from outside, an outer wall past the lot line. The example house has a mistake on purpose:
 
 ```
 $ node bin/cli.js validate
 warning kitchen            10 cm between its y+ (8) and the y- of bathroom (8.1): touch them (one shared wall) or leave a wall's thickness (15 cm) between them (align fixes it)
 warning bedroom            edge y- (8) is 10 cm from edge y- of bathroom (8.1): on site this is probably one wall line (align fixes it)
+warning bathroom           edge y- (8.1) is 10 cm from edge y- of laundry (8): on site this is probably one wall line (align fixes it)
 $ node bin/cli.js align --apply
 line 8: bathroom y- 8.1
 aligned · version 2
@@ -71,18 +74,30 @@ $ node bin/cli.js validate
 no problems
 ```
 
-Every change is saved as a new version; `history` lists them with the note of each change (`--note "why"`) and `restore v1` brings one back. Each history keeps 400 versions: the first one and the newest 399; the plan editor saves on every drag, so its versions are kept at most one every 2 minutes. Exit codes: 0 done, 1 error, 2 `validate` found errors (or a change brought one: it is saved and named), 3 not found, 4 conflict, 5 busy (another process held the file; try again); with `--json`, an error comes out as JSON too.
+Every change is saved as a new version; `history` lists them with the note of each change (`--note "why"`) and `restore v1` restores one. A history keeps 400 versions: the first and the newest 399. The plan editor saves on every drag, so it keeps at most one version every 2 minutes.
+
+| Exit code | Meaning |
+|---|---|
+| 0 | done |
+| 1 | error (wrong arguments, an invalid value) |
+| 2 | `validate` found errors, or a change introduced one (it is saved, and the error is named) |
+| 3 | not found |
+| 4 | conflict: someone wrote after the version you read (`--if-version`), or the id exists |
+| 5 | busy: another process held the file for too long; try again |
+
+With `--json`, an error comes out as JSON too.
 
 ![The plan editor with the example house: rooms in colour on a metre grid with their walls, doors with their swing, and the list of rooms with their areas and usable floor](docs/example-plan.jpg)
 
 ### Optional tools
 
-`render`, `sheet`, `compare` and `export --gltf` use the installed Chrome through `playwright-core` (`npm i --no-save playwright-core` in this folder). `import` and `frames` use `ffmpeg`. Each is found through its variable, then `config.local.json`, then the usual lookup (`node_modules`, `PATH`):
+`render`, `sheet`, `compare` and `export --gltf` use the installed Chrome through `playwright-core` (`npm i --no-save playwright-core@1.63.0` in this folder: the version the CI tests). `import` and `frames` use `ffmpeg`. Each is found through its variable, then `config.local.json`, then the usual lookup (`node_modules`, `PATH`):
 
 | variable | in the config | what it says |
 |---|---|---|
 | `FLOORPLAN3D_PLAYWRIGHT` | `playwright` | folder of `playwright-core` |
 | `FLOORPLAN3D_FFMPEG` | `ffmpeg` | the `ffmpeg` executable |
+| `FLOORPLAN3D_CHROME` | `chrome` | a Chrome or Chromium executable, when the installed Chrome (or Edge) is not the one to use |
 | `FLOORPLAN3D_CONFIG` | | another `config.local.json` |
 | `FLOORPLAN3D_HOUSE` | `default` | the house to use when `--house` is not given (with one house in the config, that one) |
 | `FLOORPLAN3D_LOCK_WAIT` | | seconds a write waits for another process before it stops with "busy" (exit code 5); 20 when not set |
@@ -105,7 +120,9 @@ The loop that built the first real house with this tool:
 
 Use it when an AI agent should build or change the plan of a real house from photos and measurements, and keep the record of what came from where: a purchase, a renovation, a talk with an architect. A house is a few rooms in a JSON file, every change is a version, and the agent checks its own work with images.
 
-Use something else to design: [Sweet Home 3D](https://www.sweethome3d.com) for furnishing and interior views by hand, SketchUp or Blender for modelling shapes freely, a BIM tool (Revit, ArchiCAD, FreeCAD) for construction documents. Here walls come from rectangles at 0° or 90°, there is no roof or stairs yet, and the DXF and glTF exports are for taking the plan to those tools, not for building from it.
+To capture a house in minutes with a phone, a LiDAR scanner app such as [magicplan](https://www.magicplan.app) or Apple's RoomPlan measures better than photos do; this tool is for the record an agent keeps and checks afterwards, and for houses you can only see in photos.
+
+Use something else to design: [Sweet Home 3D](https://www.sweethome3d.com) for furnishing and interior views by hand, SketchUp or Blender for modelling shapes freely, a BIM tool (Revit, ArchiCAD, FreeCAD) for construction documents. Here walls come from rectangles at 0° or 90°, every wall has one thickness (outer and inner alike), there is no roof or stairs yet, and the DXF and glTF exports are for taking the plan to those tools, not for building from it.
 
 ## Behind a proxy
 

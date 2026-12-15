@@ -60,7 +60,7 @@ test('options: --k=v, booleans never take the next word, did-you-mean', async ()
   assert.deepEqual(p.args, ['show', 'table']);
   assert.throws(() => parse(['summary', '--scenaro', 'x'], GLOBAL), /did you mean --scenario/);
   assert.throws(() => parse(['align', '--tol', 'abc'], { ...GLOBAL, tol: 'number' }), /number/);
-  assert.equal((await json('items', '--type=door')).length, 4);
+  assert.equal((await json('items', '--type=door')).length, 5);
 });
 
 test('arguments: too few and too many say the usage', async () => {
@@ -74,10 +74,10 @@ test('summary, items, area', async () => {
   const d = await json('summary');
   assert.equal(d.scenario.version, 1);
   assert.ok(d.rooms.find(r => r.id === 'living').usable > 23);
-  assert.equal((await json('items', '--type', 'door')).length, 4);
+  assert.equal((await json('items', '--type', 'door')).length, 5);
   const a = await json('area');
-  assert.equal(a.rooms, 80.4);
-  assert.equal(a.roomsAndGarage, 88.8);
+  assert.equal(a.rooms, 86.15);
+  assert.equal(a.roomsAndGarage, 94.55);
   assert.ok(a.usable < a.rooms && a.built > a.rooms);
 });
 
@@ -621,6 +621,11 @@ test('houses: --default, --remove and new-house --keep-default work on the confi
     assert.equal(JSON.parse(fs.readFileSync(cfg, 'utf8')).default, 'three', 'a broken default is not kept');
     await say('houses', '--default', 'one');
     assert.equal(JSON.parse(fs.readFileSync(cfg, 'utf8')).default, 'one');
+    // a house folder that already exists goes back in (two was taken out above)
+    await say('houses', '--add', 'two', path.join(tmp, 'h-two'));
+    assert.ok(JSON.parse(fs.readFileSync(cfg, 'utf8')).houses.some(h => h.id === 'two'));
+    await assert.rejects(say('houses', '--add', 'two', path.join(tmp, 'h-two')), /already in/);
+    await assert.rejects(say('houses', '--add', 'four', tmp), /no house\.json/);
   } finally {
     if (was === undefined) delete process.env.FLOORPLAN3D_CONFIG;
     else process.env.FLOORPLAN3D_CONFIG = was;
@@ -701,4 +706,79 @@ test('edges as summary gives them, known floors, busy files, photo links on rest
     new RegExp(`you had ${now - 1}`),
   );
   assert.equal((await jsonIn(d, 'copy', 'reno', 'Reno', '--if-version', String(now))).ok, true);
+});
+
+test('the outputs in the README are what the CLI prints', async () => {
+  const md = fs.readFileSync(new URL('../README.md', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+  const d = copyOf('readme');
+  const sum = md.split('`summary` gives the plan as text')[1].split('```\n')[1];
+  assert.equal((await runIn(d, 'summary')).out.trim(), sum.trim());
+  const session = md.match(/```\n(\$ node bin\/cli\.js validate\n[\s\S]*?)```/)[1];
+  const steps = session.split(/^\$ node bin\/cli\.js /m).filter(Boolean);
+  assert.ok(steps.length >= 3);
+  for (const s of steps) {
+    const [cmd, ...want] = s.trimEnd().split('\n');
+    assert.equal((await runIn(d, ...cmd.split(' '))).out.trim(), want.join('\n').trim(), cmd);
+  }
+});
+
+test('a shared wall measured from inside moves the rooms beyond it; the config and the history say what they hold', async () => {
+  const d = copyOf('round-5');
+  await runIn(d, 'align', '--apply');
+  // the kitchen shares its y+ side with the bathroom and the laundry: the wall moves, and both follow it
+  const r = await jsonIn(d, 'edge', 'kitchen', 'y+', '4.1', '--inside');
+  assert.deepEqual(r.movedAlong.sort(), ['bathroom', 'laundry']);
+  const s = await jsonIn(d, 'summary');
+  assert.equal(s.rooms.find(x => x.id === 'kitchen').inside[1], 4.1);
+  for (const id of ['bathroom', 'laundry']) assert.equal(s.rooms.find(x => x.id === id).y[0], r.at, id);
+  // the photo catalog comes back from its history
+  fs.writeFileSync(
+    path.join(d, 'photos', 'photos.json'),
+    JSON.stringify({ format: 1, photos: { 'f-01': { file: 'f-01.jpg' } } }),
+  );
+  await runIn(d, 'describe', 'f-01', 'first');
+  await runIn(d, 'describe', 'f-01', 'second');
+  await runIn(d, 'restore', 'photos', 'v1');
+  assert.equal((await jsonIn(d, 'photos'))[0].description, 'first');
+  // why a scenario was removed shows in its history; a copy has its date
+  await runIn(d, 'copy', 'reno', 'Reno');
+  assert.notEqual((await jsonIn(d, 'history', '--scenario', 'reno')).now.at, null);
+  await runIn(d, 'scenario-remove', 'reno', '--note', 'not now');
+  assert.match(JSON.stringify((await jsonIn(d, 'history', '--scenario', 'reno')).versions), /not now/);
+  // an option for another kind of export is refused, not left out
+  await assert.rejects(runIn(d, 'export', '--dxf', path.join(tmp, 'p.dxf'), '--level', '3'), /--level goes with --svg/);
+  await assert.rejects(runIn(d, 'export', '--svg', path.join(tmp, 'p.svg'), '--all-photos'), /goes with --static/);
+  // an option that took the command's name as its value: no command, an error
+  assert.equal((await spawn(['--house', 'validate'])).code, 1);
+  // only an image goes under the plan: a static copy takes that file along
+  await assert.rejects(
+    runIn(d, 'house-set', 'baseImage={"file":"scenarios/current.json","x":0,"y":0,"width":5,"height":5}'),
+    /JPEG, PNG or WebP/,
+  );
+  // a house change the rooms do not fit is refused, like a room bigger than the lot
+  await assert.rejects(runIn(d, 'house-set', 'lot.width=3'), /bigger than the lot/);
+});
+
+test('config: tools by a relative path are found next to it, allowedHosts is a list', () => {
+  const f = path.join(tmp, 'cfg-tools.json');
+  fs.writeFileSync(f, JSON.stringify({ houses: [], playwright: './pw/playwright-core', ffmpeg: 'ffmpeg' }));
+  const c = readConfig(f);
+  assert.equal(c.playwright, path.join(tmp, 'pw', 'playwright-core'));
+  assert.equal(c.ffmpeg, 'ffmpeg', 'a bare name stays a name, found on the PATH');
+  fs.writeFileSync(f, JSON.stringify({ houses: [], allowedHosts: 'plans.example.org' }));
+  assert.throws(() => readConfig(f), /allowedHosts is a list/);
+});
+
+test('a lock with this process number that this process does not hold is left over after 2 minutes', () => {
+  const d = copyOf('same-pid'),
+    f = path.join(d, 'scenarios', 'current.json');
+  fs.writeFileSync(f + '.lock', JSON.stringify({ pid: process.pid, host: os.hostname(), token: 'old', at: 0 }));
+  const old = new Date(Date.now() - 10 * 60000);
+  fs.utimesSync(f + '.lock', old, old);
+  const t0 = Date.now();
+  assert.equal(
+    withLock(f, () => 'done'),
+    'done',
+  );
+  assert.ok(Date.now() - t0 < 2000);
 });

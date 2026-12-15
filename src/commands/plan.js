@@ -1,7 +1,7 @@
 // Commands that read and change the plan of the open scenario.
 import fs from 'node:fs';
 import path from 'node:path';
-import { byId, need, putItem, removeItem, setFields, openBetween, fail } from '../house.js';
+import { byId, need, putItem, removeWithWindows, setFields, openBetween, fail } from '../house.js';
 import {
   TYPES,
   parseValue,
@@ -302,6 +302,12 @@ export default [
       if (i === undefined) throw fail(`side: ${WALLS.join(', ')}`);
       if (!Number.isFinite(v)) throw fail('edge <id> <side> <value>: the value is in metres');
       if (opts.inside && !(v >= 0.3)) throw fail('--inside: the measure inside the room, in metres');
+      const lot = house().house.lot || {},
+        most = Math.max(lot.width || 0, lot.depth || 0);
+      if (opts.inside ? most && v > most : Math.abs(v) > 500)
+        throw fail(
+          `${v} m is more than ${opts.inside ? `the lot (${most} m)` : '500 m'}: sizes are in metres (${v} cm is ${r3(v / 100)} m)`,
+        );
       let moved = [],
         ls = '',
         at = v,
@@ -396,9 +402,20 @@ export default [
       if (!ITEM_ID.test(id))
         throw fail(`id "${id}": ASCII letters, digits, "-" and "_", starting with a letter or digit (e.g. suite-2)`);
       let rot = null,
-        far = false;
+        far = false,
+        same = false,
+        where = null;
       const r = change(c => {
-        if (byId(c, id)) throw fail(`${id} already exists (set changes it, remove takes it out)`, 409);
+        const cur = byId(c, id);
+        if (cur) {
+          // the same add again (a retry) changes nothing; another item under that id is a conflict
+          const eq = (a, b) =>
+            typeof a === 'number' && typeof b === 'number'
+              ? Math.abs(a - b) < 0.001
+              : JSON.stringify(a) === JSON.stringify(b);
+          if (cur.type === type && Object.entries(fields).every(([k, v]) => eq(cur[k], v))) return void (same = true);
+          throw fail(`${id} already exists (set changes it, remove takes it out)`, 409);
+        }
         knownFloor(fields, houseFor(house().house, c));
         const base =
           type === 'door'
@@ -407,6 +424,25 @@ export default [
               ? { wall: 'x+', w: 1.2, sill: 0.9, top: 2.2 }
               : { rot: 0 };
         if (type === 'window' && !fields.room) throw fail('a window needs room=<room id>');
+        if (type === 'door' && fields.level === undefined && Number.isFinite(fields.x) && Number.isFinite(fields.y)) {
+          // a door where rooms of two storeys meet the spot: which floor is it on?
+          const idx = index(c.items),
+            [x0, y0] = [fields.x, fields.y];
+          const ls = [
+            ...new Set(
+              c.items
+                .filter(
+                  o =>
+                    isRoom(o) &&
+                    (([a, b, e, f]) => x0 >= a - 0.3 && x0 <= e + 0.3 && y0 >= b - 0.3 && y0 <= f + 0.3)(box(o)),
+                )
+                .map(o => levelOf(o, idx)),
+            ),
+          ].sort((a, b) => a - b);
+          if (ls.length > 1)
+            throw fail(`there are rooms of levels ${ls.join(' and ')} here: say which (level=${ls[ls.length - 1]})`);
+          if (ls.length === 1 && ls[0]) fields.level = ls[0];
+        }
         if (type === 'door' && fields.rot === undefined && Number.isFinite(fields.x) && Number.isFinite(fields.y)) {
           const w = nearestWall(c.items, fields);
           far = !w || w.d > 0.3;
@@ -414,15 +450,21 @@ export default [
         }
         const order = Math.max(0, ...c.items.map(x => x.order || 0)) + 1;
         putItem(c, { name: id, type, onPlan: true, photos: [], notes: '', order, ...base, ...fields, id });
+        if (type === 'door') where = summaryData(houseFor(house().house, c), c.items).doors.find(x => x.id === id);
       });
+      if (same) return done(`${id} is already there as given`, r);
       done(
         `${id} created` +
           (far
             ? ' (no room edge within 30 cm: rot 0 kept; validate says whether it stands on a wall)'
             : rot === 90
               ? ' (rot 90: on a wall along y)'
-              : ''),
+              : '') +
+          (where && where.between
+            ? `, between ${where.between.join(' and ')}${where.level ? ` (level ${where.level})` : ''}`
+            : ''),
         r,
+        where ? { between: where.between, level: where.level } : {},
       );
     },
   },
@@ -436,11 +478,10 @@ export default [
     run: ({ args, change, done }) => {
       let gone = [];
       const r = change(c => {
-        const item = removeItem(c, args[0]);
-        if (isRoom(item) || TYPES[item.type]?.room)
-          gone = c.items.filter(x => isWindow(x) && x.room === item.id).map(x => removeItem(c, x.id).id);
+        gone = removeWithWindows(c, args[0]);
       });
-      done(`${args[0]} removed${gone.length ? ` with ${gone.join(', ')}` : ''}`, r, { removed: [args[0], ...gone] });
+      const more = gone.slice(1);
+      done(`${args[0]} removed${more.length ? ` with ${more.join(', ')}` : ''}`, r, { removed: gone });
     },
   },
   {

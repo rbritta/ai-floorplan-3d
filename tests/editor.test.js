@@ -66,9 +66,15 @@ test(
     p.on('pageerror', e => errors.push(e.message));
     await p.goto(base + 'plan.html');
     await p.waitForFunction(() => window.floorplan3d && window.floorplan3d.ready > 0);
-    // the server is unreachable for the first two saves
+    // the server is unreachable for the first save, and busy (423, another process holds the file) for the second
     let refused = 0;
-    await p.route('**/api/scenarios/current/items', route => (refused++ < 2 ? route.abort() : route.continue()));
+    await p.route('**/api/scenarios/current/items', route => {
+      refused++;
+      if (refused === 1) return route.abort();
+      if (refused === 2)
+        return route.fulfill({ status: 423, contentType: 'application/json', body: '{"error":"busy"}' });
+      return route.continue();
+    });
     const x0 = item('table').x;
     await drag(p, 'table', 120);
     assert.ok(await until(() => refused >= 1), 'the first save was tried');

@@ -34,6 +34,9 @@ jobs:
         run: npm i --no-save playwright-core@1.63.0
       - name: Tests
         run: npm run test:coverage
+        env:
+          # the Linux runners have WebGL: there the 3D tests must run, not skip
+          FLOORPLAN3D_REQUIRE_WEBGL: ${{ runner.os == 'Linux' && '1' || '' }}
       - name: Publication guard (English only, no personal data)
         run: npm run check:public
       - name: The CLI works on the example house

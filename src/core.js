@@ -285,6 +285,9 @@ export function checkHouse(h) {
   if (img) {
     if (!isInnerPath(img.file))
       add('error', 'baseImage.file', 'baseImage.file is a path inside the house folder, such as base/aerial.jpg');
+    // only an image: a static copy takes this file along, and it must not be a way to take any other file out
+    else if (!/\.(jpe?g|png|webp)$/i.test(img.file))
+      add('error', 'baseImage.file', 'baseImage.file is a JPEG, PNG or WebP image');
     for (const k of ['x', 'y', 'width', 'height'])
       if (img[k] === undefined) add('error', `baseImage.${k}`, `baseImage needs ${k}`);
   }
@@ -765,9 +768,11 @@ export function areas(items, house, builds) {
   const list = builds || buildLevels(house, items);
   for (const b of list) {
     const here = items.filter(r => levelOf(r, byId) === b.level);
-    rooms += unionArea(here, isRoom);
+    const mine = unionArea(here, isRoom);
+    rooms += mine;
     roomsAndGarage += unionArea(here, r => isRoom(r) || r.type === 'garage');
-    usable += b.cells.floor * b.g.S * b.g.S;
+    // the grid counts whole cells: never more floor than the rooms have
+    usable += Math.min(b.cells.floor * b.g.S * b.g.S, mine);
     built += (b.cells.floor + b.cells.wall) * b.g.S * b.g.S;
   }
   return { rooms: r6(rooms), usable: r6(usable), built: r6(built), roomsAndGarage: r6(roomsAndGarage) };
@@ -1749,7 +1754,7 @@ export function validate(house, items) {
         add(
           'warning',
           d.id,
-          `it leads outside at level ${dl}, where there is nothing to step on: add the balcony or terrace (an outdoor area on that level), or a stair`,
+          `it leads outside at level ${dl}, where there is nothing to step on: add the balcony or terrace (an outdoor area on that level)`,
           'door-to-nothing',
         );
       }
@@ -1831,11 +1836,12 @@ export function validate(house, items) {
     let placedOk = true;
     if (j.center != null && (j.center < side.a - 0.001 || j.center > side.b + 0.001)) {
       placedOk = false;
+      // not on its wall at all: as broken as a door on no wall
       add(
-        'warning',
+        'error',
         j.id,
-        `center ${j.center} is outside its wall (${r3(side.a)} to ${r3(side.b)})`,
-        'window-off-wall',
+        `center ${j.center} is outside its wall (${r3(side.a)} to ${r3(side.b)}): the window is not on the wall`,
+        'window-not-on-wall',
       );
     } else if (!j.full && (j.w || 1.2) > side.b - side.a + 0.001)
       add('warning', j.id, `${j.w} m wide on a wall of ${fmt(side.b - side.a)} m`, 'window-wider');
@@ -2034,6 +2040,20 @@ export function validate(house, items) {
 
   // a plan spread far apart is worked out on a coarser grid
   for (const b of builds) if (b.g.coarse) add('warning', null, coarseNote(b, builds.length > 1), 'coarse-grid');
+  // the areas against the reference (the deed, the listing): more than 10% apart is worth a look
+  const ref = house && house.references && house.references.areas;
+  if (ref && builds.length) {
+    const got = areas(placed, house, builds);
+    for (const k of ['usable', 'built'])
+      if (ref[k] > 0 && Math.abs(got[k] - ref[k]) > ref[k] * 0.1)
+        add(
+          'warning',
+          null,
+          `${k} area ${fmt(got[k])} m² is ${Math.round((Math.abs(got[k] - ref[k]) / ref[k]) * 100)}% ${got[k] > ref[k] ? 'above' : 'below'} the reference (${fmt(ref[k])} m²${ref.source ? `, ${ref.source}` : ''}): a room missing, one drawn twice, or the outer walls traced on the wrong side`,
+          'reference-area',
+          { area: k, value: r6(got[k]), reference: ref[k] },
+        );
+  }
   return out;
 }
 
@@ -2054,6 +2074,26 @@ function coarseNote(b, multi) {
  * The plan as data: house, scenario (with its version), lot, levels, areas, and each room, outdoor area, object, door
  * and window with its position, area and where it stands. `summary` writes it as text; `summary --json` prints it.
  */
+/**
+ * Where a door's leaf goes: `side` 1 opens towards -y at rot 0 (+x at rot 90), -1 the other way; the hinge is at the
+ * low end of the door's line, or the high end with `flip`. { opensInto: room id or 'outside', hinge } for a swing or
+ * pivot door; nothing for a sliding door or an opening.
+ */
+function swing(d, rooms) {
+  const kind = d.opens || 'swing';
+  if (kind !== 'swing' && kind !== 'pivot') return {};
+  const l = d.side === -1 ? -1 : 1,
+    a = ((Number(d.rot) || 0) * Math.PI) / 180,
+    px = d.x + 0.35 * l * Math.sin(a),
+    py = d.y - 0.35 * l * Math.cos(a),
+    // a pivot door turns on an axis halfway between its middle and its end
+    hx = ((d.flip ? 1 : -1) * (d.w || 0.8)) / (kind === 'pivot' ? 4 : 2);
+  const into =
+    rooms.find(r => isRoom(r) && inBox(box(r), px, py)) || rooms.find(r => isOutdoor(r) && inBox(box(r), px, py));
+  const hinge = Math.abs(Math.cos(a)) > 0.5 ? d.x + hx * Math.cos(a) : d.y + hx * Math.sin(a);
+  return { opensInto: into ? into.id : 'outside', hinge: r3(hinge) };
+}
+
 export function summaryData(house, items, scenario = null) {
   const lot = (house && house.lot) || {},
     builds = buildLevels(house, items),
@@ -2064,6 +2104,11 @@ export function summaryData(house, items, scenario = null) {
   };
   const usable = Object.assign({}, ...builds.map(b => b.usable)),
     inside = Object.assign({}, ...builds.map(b => b.inside));
+  // the rooms and areas on a door's level, the smaller first (in an L, the smaller room takes the overlap)
+  const placedHere = d =>
+    items
+      .filter(r => (isRoom(r) || isOutdoor(r)) && onPlan(r) && levelOf(r, byId) === levelOf(d, byId))
+      .sort((a, b) => a.w * a.h - b.w * b.h);
   const placed = r => {
     const [a, b, c, e] = box(r),
       cut = holes(r, items);
@@ -2114,6 +2159,7 @@ export function summaryData(house, items, scenario = null) {
           level: levelOf(d, byId),
           line: { axis: l.o === 'v' ? 'x' : 'y', at: r3(l.c), from: r3(l.a), to: r3(l.b) },
           between: res && res.ok ? res.rooms.map(x => x || 'outside') : null,
+          ...swing(d, placedHere(d)),
         };
       }),
     windows: items
@@ -2186,6 +2232,9 @@ export function summary(house, items, scenario) {
     x =>
       `${x.id} "${x.name}" ${x.opens} ${fmt(x.w)} m on line ${x.line.axis}=${x.line.at} from ${x.line.from} to ${x.line.to}` +
       (x.between ? ` between ${x.between.join(' and ')}` : ' NOT ON A WALL') +
+      (x.opensInto
+        ? `, opens into ${x.opensInto} (${x.opens === 'pivot' ? 'pivot' : 'hinge'} at ${x.line.axis === 'x' ? 'y' : 'x'}=${x.hinge})`
+        : '') +
       at(x),
   );
   sec(

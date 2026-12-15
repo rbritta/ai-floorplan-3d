@@ -11,9 +11,11 @@ import { readConfig, open, fail, pickHouse } from './house.js';
 import { createServer } from './server.js';
 import { esc, levels } from './core.js';
 
-/** Chrome through playwright-core. */
+/** Chrome through playwright-core: the one FLOORPLAN3D_CHROME (or "chrome" in the config) names, else Chrome, else Edge. */
 export async function browser() {
-  const where = process.env.FLOORPLAN3D_PLAYWRIGHT || readConfig().playwright || 'playwright-core';
+  const cfg = readConfig(),
+    where = process.env.FLOORPLAN3D_PLAYWRIGHT || cfg.playwright || 'playwright-core',
+    exe = process.env.FLOORPLAN3D_CHROME || cfg.chrome || null;
   let chromium;
   try {
     ({ chromium } = createRequire(import.meta.url)(where));
@@ -24,17 +26,19 @@ export async function browser() {
       500,
     );
   }
-  try {
-    return await chromium.launch({
-      channel: 'chrome',
-      args: ['--use-gl=angle', '--enable-unsafe-swiftshader', '--allow-file-access-from-files'],
-    });
-  } catch (e) {
-    throw fail(
-      `Chrome did not start (${e.message.split('\n')[0]}). Install Google Chrome, or run "npx playwright install chrome".`,
-      500,
-    );
-  }
+  const args = ['--use-gl=angle', '--enable-unsafe-swiftshader', '--allow-file-access-from-files'];
+  let first = null;
+  for (const how of exe ? [{ executablePath: exe }] : [{ channel: 'chrome' }, { channel: 'msedge' }])
+    try {
+      return await chromium.launch({ ...how, args });
+    } catch (e) {
+      first = first || e;
+    }
+  throw fail(
+    `${exe ? exe : 'Chrome or Edge'} did not start (${first.message.split('\n')[0]}). Install Google Chrome, ` +
+      'or point FLOORPLAN3D_CHROME (or "chrome" in config.local.json) to a Chrome or Chromium executable.',
+    500,
+  );
 }
 const shot = (p, f) =>
   /\.jpe?g$/i.test(f)

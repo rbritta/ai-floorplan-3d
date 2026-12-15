@@ -38,6 +38,15 @@ const onLevel = (items, level) => {
 };
 
 /** The plan of one level as an SVG drawing, 100 units per metre, y growing towards the back as on the editor. */
+/**
+ * The measure written on a room: what a tape reads inside it (wall face to wall face), as on an architect's plan,
+ * with its usable floor; the rectangle where there is no single inside measure (an L, a turned room, an area outside).
+ */
+function measure(b, r, w, h, by) {
+  const m = b.inside && b.inside[r.id];
+  return m ? `${fmt(m[0])}${by}${fmt(m[1])} (${fmt(b.usable[r.id])} m²)` : `${fmt(w)}${by}${fmt(h)}`;
+}
+
 export function toSvg(house, items, { level = null } = {}) {
   const lv = pickLevel(items, level),
     here = onLevel(items, lv),
@@ -104,7 +113,7 @@ export function toSvg(house, items, { level = null } = {}) {
     const [x0, y0, x1, y1] = box(r),
       fs1 = Math.max(18, Math.min(40, Math.min(x1 - x0, y1 - y0) * 12));
     parts.push(
-      `<text x="${r3(((x0 + x1) / 2) * U)}" y="${r3(((y0 + y1) / 2) * U)}" font-size="${r3(fs1)}" text-anchor="middle" fill="#1f2328">${esc(r.name)}<tspan x="${r3(((x0 + x1) / 2) * U)}" dy="${r3(fs1 * 1.1)}" font-size="${r3(fs1 * 0.75)}" fill="#59636e">${fmt(x1 - x0)} × ${fmt(y1 - y0)}</tspan></text>`,
+      `<text x="${r3(((x0 + x1) / 2) * U)}" y="${r3(((y0 + y1) / 2) * U)}" font-size="${r3(fs1)}" text-anchor="middle" fill="#1f2328">${esc(r.name)}<tspan x="${r3(((x0 + x1) / 2) * U)}" dy="${r3(fs1 * 1.1)}" font-size="${r3(fs1 * 0.75)}" fill="#59636e">${measure(b, r, x1 - x0, y1 - y0, ' × ')}</tspan></text>`,
     );
   }
   return (
@@ -200,7 +209,7 @@ export function toDxf(house, items) {
         bx[0] + 0.15,
         Y((bx[1] + bx[3]) / 2),
         0.25,
-        `${r.name} ${fmt(bx[2] - bx[0])} x ${fmt(bx[3] - bx[1])}`,
+        `${r.name} ${measure(b, r, bx[2] - bx[0], bx[3] - bx[1], ' x ')}`,
       );
     }
     for (const d of here.filter(isDoor)) {

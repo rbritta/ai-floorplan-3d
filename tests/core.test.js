@@ -161,6 +161,7 @@ test('edge pairs, alignment and validate agree on the example', () => {
   const pairs = edgePairs(items);
   assert.deepEqual(pairs.map(p => [p.kind, p.a, p.b]).sort(), [
     ['gap', 'kitchen', 'bathroom'],
+    ['step', 'bathroom', 'laundry'],
     ['step', 'bedroom', 'bathroom'],
   ]);
   const { changes, skipped } = proposeAlignment(items, { house });
@@ -191,7 +192,7 @@ test('window line, summary and finish defaults', () => {
   const s = summary(house, items, { name: 'As it is' });
   assert.match(s, /living "Living room" living/);
   assert.match(s, /d-bedroom .* between living and bedroom/);
-  assert.match(s, /areas: rooms 80\.4 m²/);
+  assert.match(s, /areas: rooms 86\.15 m²/);
   assert.equal(floorOf(byId.bedroom, house), 'wood');
   assert.equal(floorOf({ type: 'bathroom' }, { defaults: { floors: { bathroom: 'banho' } } }), 'banho');
 });
@@ -256,7 +257,7 @@ test('validate: a room with no way in, a wall past the lot, a door wider than it
       .filter(p => /no way in/.test(p.msg))
       .map(p => p.id)
       .sort(),
-    ['bathroom', 'hall'],
+    ['bathroom', 'hall', 'laundry'],
   );
   const lot = { lot: { width: 10, depth: 10 } };
   const plan = [
@@ -307,7 +308,7 @@ test('summary data: version, usable area per room, doors between rooms', () => {
   assert.equal(living.area, 24);
   assert.ok(living.usable > 23 && living.usable < 24);
   assert.deepEqual(d.doors.find(x => x.id === 'd-back').between, ['hall', 'outside']);
-  assert.equal(d.areas.roomsAndGarage, 88.8);
+  assert.equal(d.areas.roomsAndGarage, 94.55);
   assert.match(summary(house, items, { name: 'As it is', version: 7 }), /scenario As it is v7/);
 });
 
@@ -395,6 +396,22 @@ test('validate: codes, a wall running into a door, storeys', () => {
     { id: 'w', name: 'w', type: 'window', room: 'a', wall: 'x+', w: 1.2, center: 4.8 },
   ]).find(p => p.id === 'w');
   assert.equal(past && past.code, 'window-off-wall');
+  const gone = validate(lot, [
+    room('a', 1, 1, 5, 5),
+    way[0],
+    { id: 'w', name: 'w', type: 'window', room: 'a', wall: 'x+', w: 1.2, center: 51 },
+  ]).find(p => p.id === 'w');
+  assert.deepEqual([gone.level, gone.code], ['error', 'window-not-on-wall']);
+  // the built area far from the reference (a deed, a listing)
+  const deed = { ...lot, references: { areas: { source: 'deed', built: 10 } } };
+  const ref = validate(deed, [room('a', 1, 1, 5, 5), way[0]]).find(p => p.code === 'reference-area');
+  assert.equal(ref && ref.area, 'built');
+  assert.match(ref.msg, /85% above the reference \(10\.0 m², deed\)/);
+  assert.ok(
+    !validate({ ...lot, references: { areas: { built: 17.5 } } }, [room('a', 1, 1, 5, 5), way[0]]).some(
+      p => p.code === 'reference-area',
+    ),
+  );
 });
 
 test('a door on another level stays when a room side moves', () => {

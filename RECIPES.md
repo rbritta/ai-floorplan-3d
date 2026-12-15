@@ -54,7 +54,7 @@ Ready-made flows for the tasks that come up again and again. Every command is `n
 
 1. `add private loft x=.. y=.. w=.. h=.. level=3`: the level is the floor's height in metres.
 2. Doors and the rooms of that floor take the same `level`; windows follow their room.
-3. `summary` and `area` count every level; `render --level 3` and `render --page plan --level 3` show that floor alone.
+3. `summary` and `area` count every level; `render --page plan --level 3` shows that floor alone; `render --level 3` shows the 3D up to that floor, with the ones above it hidden, to look inside.
 
 ## Take the house to other tools
 
@@ -72,7 +72,8 @@ Ready-made flows for the tasks that come up again and again. Every command is `n
    - `house-set 'surroundings+={"name":"Street","x0":-30,"x1":42,"y0":-12,"y1":0,"level":-0.02,"color":"#55585c"}'` adds a rectangle on the ground;
    - `house-set 'labels+={"text":"Main St","x":6,"y":-6,"style":"street"}'` writes on the plan (y=-6: in the street, in front of the lot);
    - `house-set surroundings.2.color=#606366` changes one entry; `house-set surroundings.2=` removes it.
-4. Rooms: `add living living-room x=.. y=.. w=.. h=..`, or draw them in the browser (`serve`, then `/h/<id>/`). `validate` says when a room has no way in from outside.
+   - The JSON above needs its double quotes to reach the CLI. bash, zsh and PowerShell 7 (`pwsh`) keep them inside single quotes; Windows PowerShell 5.1 strips them, so there use `pwsh`, or escape each one (`'labels+={\"text\":\"Main St\"}'`).
+4. Rooms: `add living living-room x0=.. x1=.. y0=.. y1=..` (or `x= y= w= h=`, the centre and size), or draw them in the browser (`serve`, then `/h/<id>/`). A room's rectangle is the inside face of its outer walls: the outer wall is drawn outside it. So when you trace the outline of the house on the aerial photo (the roof, the outer face of the walls), draw each room a wall's thickness (`defaults.wallThickness`, 15 cm unless set) inside that outline on every side that faces outside, or the house comes out 30 cm too wide and too long. Where two rooms meet, the edge is the middle of the wall between them. `validate` says when a room has no way in from outside, and when the areas are far from `references.areas` (the deed, the listing).
 5. Photos: follow "Import loose photos" and "Pull photos from a video".
 
 ## Save tokens

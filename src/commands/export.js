@@ -35,6 +35,11 @@ export default [
     run: async ctx => {
       const o = ctx.opts;
       if (!o.svg && !o.dxf && !o.gltf && !o.static) throw fail('say what to export: --svg, --dxf, --gltf or --static');
+      // an option for an export that was not asked for would be silently left out
+      if (o.level != null && !o.svg)
+        throw fail('--level goes with --svg (the DXF has every level, one above the other)');
+      for (const k of ['all-photos', 'with-notes', 'no-photos'])
+        if (o[k] && !o.static) throw fail(`--${k} goes with --static`);
       const H = ctx.house(),
         c = H.scenario(ctx.scenarioId()),
         h = houseFor(H.house, c),

@@ -27,6 +27,8 @@ import {
   suggest,
   houseFor,
   HOUSE_ID,
+  validate,
+  buildLevels,
 } from './core.js';
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -61,13 +63,21 @@ export function readConfig(file = configPath(), { lenient = false } = {}) {
     if (seen.has(x.id)) throw bad(`house ${x.id} is in it twice`);
     seen.add(x.id);
   }
+  if (
+    raw.allowedHosts != null &&
+    !(Array.isArray(raw.allowedHosts) && raw.allowedHosts.every(x => typeof x === 'string'))
+  )
+    throw bad('allowedHosts is a list of host names, such as ["plans.example.org"]');
   let problem = null;
   if (raw.default != null && !seen.has(raw.default)) {
     problem = `default is ${JSON.stringify(raw.default)}, which is not one of its houses (${[...seen].join(', ')}): houses --default <id> sets it`;
     if (!lenient) throw bad(problem);
   }
-  // a relative folder is relative to the config file itself
+  // a relative folder is relative to the config file itself, and so is a tool given as a path
   const houses = (raw.houses || []).map(x => ({ ...x, folder: path.resolve(dir, x.folder) }));
+  for (const k of ['playwright', 'ffmpeg', 'chrome'])
+    if (typeof raw[k] === 'string' && (raw[k].startsWith('.') || /[\\/]/.test(raw[k])))
+      raw[k] = path.resolve(dir, raw[k]);
   if (problem) {
     const rest = { ...raw };
     delete rest.default;
@@ -144,6 +154,8 @@ const LOCK_WAIT = 20000,
   // a lock written on another machine (a shared folder), whose process cannot be asked, is left over after this
   LOCK_STALE_ELSEWHERE = 120000;
 const HOST = os.hostname();
+/** The tokens of the locks this process holds now. */
+const holding = new Set();
 const alive = pid => {
   try {
     process.kill(pid, 0);
@@ -165,8 +177,9 @@ const readLock = lock => {
  */
 function stale(lock, held) {
   const age = Date.now() - fs.statSync(lock).mtimeMs;
+  // our own pid on a lock we do not hold: an earlier process that had the same number (a container restarted)
   if (held && held.host === HOST && Number.isInteger(held.pid))
-    return held.pid !== process.pid && (!alive(held.pid) || age > LOCK_STALE_ELSEWHERE);
+    return (held.pid !== process.pid && !alive(held.pid)) || (age > LOCK_STALE_ELSEWHERE && !holding.has(held.token));
   return held ? age > LOCK_STALE_ELSEWHERE : age > 10000; // no owner written: give the writer 10 s
 }
 /**
@@ -181,6 +194,7 @@ function takeLock(lock) {
       fs.writeFileSync(lock, JSON.stringify({ pid: process.pid, host: HOST, token, at: new Date().toISOString() }), {
         flag: 'wx',
       });
+      holding.add(token);
       return token;
     } catch (e) {
       if (e.code !== 'EEXIST' && !BUSY.has(e.code)) throw e;
@@ -208,6 +222,7 @@ function takeLock(lock) {
 }
 /** Takes the lock away, if it is still ours. */
 function dropLock(lock, token) {
+  holding.delete(token);
   const held = readLock(lock);
   if (held && held.token !== token) return;
   retry(() => fs.rmSync(lock, { force: true }));
@@ -318,7 +333,8 @@ export function historyOf(dir) {
             file,
             version: m && m[8] ? Number(m[8]) : null,
             origin: (m && m[9]) || null,
-            note: (data && data.note) || null,
+            // a removed scenario's last version carries why it was removed
+            note: (data && (data.removedBecause || data.note)) || null,
             written: (data && data.updated) || null,
             replaced: m ? `${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}:${m[6]}.${m[7] || '000'}Z` : null,
           };
@@ -489,7 +505,7 @@ export function open(folder) {
           if (old.house) c.house = old.house;
           else delete c.house;
         },
-        { origin, always: true, note: why, ifVersion },
+        { origin, always: true, note: why, ifVersion, check: false },
       );
       return { ...r, relinked, keptLinks };
     },
@@ -526,7 +542,7 @@ export function open(folder) {
      * Changes house.json in a synchronous function, with the same lock, version and history as a scenario.
      * `ifVersion` and `note` work as in change().
      */
-    changeHouse(change, { ifVersion = null, note = null, origin = 'cli' } = {}) {
+    changeHouse(change, { ifVersion = null, note = null, origin = 'cli', check = true } = {}) {
       return withLock(houseFile, () => {
         const h = readHouse(),
           before = JSON.stringify(h),
@@ -534,9 +550,28 @@ export function open(folder) {
         if (ifVersion != null && version !== ifVersion)
           throw fail(`house.json changed (version ${version}, you had ${ifVersion})`, 409);
         const r = change(h);
-        if (JSON.stringify(h) === before) return { version, changed: false, r };
+        if (JSON.stringify(h) === before) return { version, changed: false, r, problems: [] };
         if (h.format !== FORMAT) throw fail('format cannot change');
         const old = JSON.parse(before);
+        let problems = [];
+        if (check) {
+          // the same rules as a scenario change: a house setting that is invalid now is refused, a room the new lot
+          // is too small for is refused, and any other error it brings to a scenario is saved and named
+          checkHouseChange(old, h);
+          for (const s of api.scenarios()) {
+            let c;
+            try {
+              c = api.scenario(s.id);
+            } catch {
+              continue; // a scenario that does not read is not this change's doing
+            }
+            const was = errorKeys(validate(houseFor(old, c), c.items));
+            for (const p of validate(houseFor(h, c), c.items))
+              if (p.level === 'error' && !was.has(`${p.id} ${p.code}`)) problems.push({ ...p, scenario: s.id });
+          }
+          const big = problems.find(p => p.code === 'bigger-than-lot');
+          if (big) throw fail(`${big.id} (scenario ${big.scenario}): ${big.msg}`);
+        }
         houseHistory.keep(old, { origin: old.origin, always: true, version: old.version || 0 });
         h.version = version + 1;
         h.updated = new Date().toISOString();
@@ -545,7 +580,7 @@ export function open(folder) {
         else delete h.note;
         writeJson(houseFile, h);
         api.house = h;
-        return { version: h.version, changed: true, r };
+        return { version: h.version, changed: true, r, problems };
       });
     },
     houseHistory: () => houseHistory.list(),
@@ -553,23 +588,31 @@ export function open(folder) {
     restoreHouse(file, { ifVersion = null, note = null } = {}) {
       if (!file) throw fail('restore house <version>: a file name or v<number> (see history house)');
       const old = houseHistory.read(file),
-        stamp = new Set(HOUSE_STAMP.filter(k => k !== 'format'));
+        written = new Set(HOUSE_STAMP.filter(k => k !== 'format'));
       return api.changeHouse(
         h => {
-          for (const k of Object.keys(h)) if (!stamp.has(k)) delete h[k];
-          for (const [k, v] of Object.entries(old)) if (!stamp.has(k)) h[k] = v;
+          for (const k of Object.keys(h)) if (!written.has(k)) delete h[k];
+          for (const [k, v] of Object.entries(old)) if (!written.has(k)) h[k] = v;
         },
-        { ifVersion, origin: 'restore', note: `back to version ${old.version ?? '?'}` + (note ? `: ${note}` : '') },
+        {
+          ifVersion,
+          origin: 'restore',
+          note: `back to version ${old.version ?? '?'}` + (note ? `: ${note}` : ''),
+          check: false,
+        },
       );
     },
   };
-  function changeNow(id, change, { ifVersion = null, origin = 'cli', always = false, note = null } = {}) {
+  function changeNow(id, change, { ifVersion = null, origin = 'cli', always = false, note = null, check = true } = {}) {
     const c = api.scenario(id);
     if (ifVersion != null && c.version !== ifVersion)
       throw fail(`the scenario changed (version ${c.version}, you had ${ifVersion})`, 409);
     const before = JSON.stringify(c);
-    const r = change(c);
-    if (JSON.stringify(c) === before) return { version: c.version, changed: false, r };
+    const g = check
+        ? guarded(x => houseFor(api.house, x), c, change)
+        : { r: change(c), problems: [], insideChanged: [] },
+      { r } = g;
+    if (JSON.stringify(c) === before) return { version: c.version, changed: false, r, problems: [], insideChanged: [] };
     const { id: _id, ...old } = JSON.parse(before);
     scenarioHistory(id).keep(old, { origin: old.origin, writer: origin, always, version: old.version });
     c.version += 1;
@@ -579,7 +622,7 @@ export function open(folder) {
     else delete c.note;
     const { id: _id2, ...data } = c;
     writeJson(fileS(id), data);
-    return { version: c.version, changed: true, r };
+    return { version: c.version, changed: true, r, problems: g.problems, insideChanged: g.insideChanged };
   }
   function checkNew(to) {
     if (!isId(to)) throw fail('the new scenario id: lowercase letters, digits and hyphens');
@@ -594,10 +637,12 @@ export function open(folder) {
     // checked on the very copy it makes: what is copied is the version asked for
     if (ifVersion != null && c.version !== ifVersion)
       throw fail(`the scenario changed (version ${c.version}, you had ${ifVersion})`, 409);
+    const now = new Date().toISOString();
     writeJson(fileS(to), {
       name: name || to,
       base: from,
-      copiedAt: new Date().toISOString(),
+      copiedAt: now,
+      updated: now,
       version: before + 1,
       origin: 'copy',
       note: (`copy of ${from} v${c.version}` + (note ? `: ${note}` : '')).slice(0, 200),
@@ -714,9 +759,11 @@ export function removeItem(c, id, base = null) {
   const i = c.items.findIndex(r => r.id === id);
   if (i < 0) throw fail(`${id} does not exist`, 404);
   if (base) {
-    const { id: _a, ...now } = c.items[i],
-      { id: _b, ...was } = base;
-    if (JSON.stringify(cleanItem(now)) !== JSON.stringify(cleanItem(was)))
+    // field by field: the same item with its keys in another order is the same item
+    const { id: _a, ...now } = cleanItem(c.items[i]),
+      { id: _b, ...was } = cleanItem(base);
+    const keys = new Set([...Object.keys(now), ...Object.keys(was)]);
+    if ([...keys].some(k => JSON.stringify(now[k]) !== JSON.stringify(was[k])))
       throw fail(`${id} was changed meanwhile: reload`, 409);
   }
   const [r] = c.items.splice(i, 1);
@@ -726,6 +773,14 @@ export function removeItem(c, id, base = null) {
       if (!o.openTo.length) delete o.openTo;
     }
   return r;
+}
+/** Removes an item, and a room's windows with it (on the plan or off it): the ids removed, the item's first. */
+export function removeWithWindows(c, id, base = null) {
+  const r = removeItem(c, id, base),
+    gone = [id];
+  if (TYPES[r.type] && TYPES[r.type].room)
+    for (const w of c.items.filter(x => x.type === 'window' && x.room === id)) gone.push(removeItem(c, w.id).id);
+  return gone;
 }
 
 /** Sets fields (undefined removes one) and checks the result. */
@@ -871,6 +926,38 @@ export function setHousePath(h, dotted, value, { append = false, overlay = false
 }
 
 /** Refuses a change to the house settings that adds an error (checkHouse); errors that were there before stay allowed. */
+const errorKeys = list => new Set(list.filter(p => p.level === 'error').map(p => `${p.id} ${p.code}`));
+/**
+ * Runs a change on a scenario and says what it did beyond itself: every item it touched must pass checkItem; an
+ * error it brings (not one there before) is returned in `problems`, except a room bigger than the lot, which is a
+ * size given in centimetres and is refused; `insideChanged` lists the untouched rooms whose inside measure changed
+ * (a wall they share moved). The CLI and the server both write through here.
+ */
+function guarded(houseOf, c, change) {
+  const insideOf = () => Object.assign({}, ...buildLevels(houseOf(c), c.items).map(b => b.inside));
+  const was = errorKeys(validate(houseOf(c), c.items)),
+    items = new Map(c.items.map(i => [i.id, JSON.stringify(i)])),
+    before = JSON.stringify(c),
+    inside = insideOf(),
+    r = change(c);
+  if (JSON.stringify(c) === before) return { r, problems: [], insideChanged: [] };
+  const touched = c.items.filter(i => items.get(i.id) !== JSON.stringify(i));
+  for (const i of touched) {
+    const p = checkItem(i);
+    if (p.length) throw fail(`${i.id}: ${p.map(q => q.msg).join('; ')}`);
+  }
+  const problems = validate(houseOf(c), c.items).filter(p => p.level === 'error' && !was.has(`${p.id} ${p.code}`));
+  const big = problems.find(p => p.code === 'bigger-than-lot');
+  if (big) throw fail(`${big.id}: ${big.msg}`);
+  const now = insideOf(),
+    mine = new Set(touched.map(i => i.id)),
+    same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  const insideChanged = Object.keys(now)
+    .filter(id => !mine.has(id) && inside[id] && now[id] && !same(inside[id], now[id]))
+    .map(id => ({ id, was: inside[id], now: now[id] }));
+  return { r, problems, insideChanged };
+}
+
 export function checkHouseChange(before, after) {
   const was = new Set(
     checkHouse(before)

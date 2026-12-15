@@ -2,6 +2,13 @@
 
 Each house is a folder. `config.local.json` in the repository says where it is; that file is local and stays out of git.
 
+```json
+{ "port": 3127, "default": "my-house", "houses": [{ "id": "my-house", "folder": "../houses/my-house" }],
+  "allowedHosts": ["plans.example.org"], "playwright": "./node_modules/playwright-core", "ffmpeg": "ffmpeg", "chrome": null }
+```
+
+`houses` lists each house's id and folder (a relative folder or tool path is relative to the config file); `default` is the one used without `--house`; `allowedHosts` the names the server answers besides `127.0.0.1` (see [SECURITY.md](SECURITY.md)); `playwright`, `ffmpeg` and `chrome` where those tools are, when not in the usual places. `new-house` and `houses --add | --default | --remove` write it, so it rarely needs editing by hand.
+
 ```
 <house folder>/
   house.json             what does not change between scenarios: lot, surroundings, fences, materials, aerial photo, references
@@ -10,12 +17,13 @@ Each house is a folder. `config.local.json` in the repository says where it is; 
   photos/<id>.jpg        the photo; photos/thumbs/<id>.jpg is its thumbnail
   base/                  aerial photo or scanned plan used as the editor background
   renders/               images from render, sheet and compare (unless --out says otherwise)
-  history/<scenario>/    earlier versions of each scenario (the CLI and the server save here before every change)
+  history/<scenario>/    earlier versions of each scenario (the CLI and the server save here before every change),
+                         named by when they were put there, in UTC: 20261215-054930323-v29-cli.json
   history/_house/        earlier versions of house.json
   history/_photos/       earlier versions of the photo catalog
 ```
 
-A history file is `<date>-<time>[-v<version>][-<origin>].json`: the version and who wrote it (`cli`, `browser`, `restore`). Each history keeps up to 400 files and always the oldest one; versions from the plan editor are kept at most one every 2 minutes, because a drag saves on every gesture.
+A history file is `<date>-<time>[-v<version>][-<origin>].json`: the version and who wrote it (`cli`, `browser`, `restore`, `copy`). Each history keeps up to 400 files and always the oldest one; versions from the plan editor are kept at most one every 2 minutes, because a drag saves on every gesture.
 
 **Units:** metres. The origin is the corner of the lot at the front street that is on the left of the plan, which is drawn seen from above with the street at the top. **x** grows to the right of the plan, along the front; **y** grows towards the back. Standing on the street and facing the lot, x=0 is on your right.
 
@@ -25,7 +33,7 @@ A history file is `<date>-<time>[-v<version>][-<origin>].json`: the version and 
 { "name": "As it is", "version": 12, "updated": "2026-12-15T01:00:00Z", "origin": "cli", "note": "kitchen wall measured", "base": null, "house": { ... }, "items": [ ... ] }
 ```
 
-`version` goes up on every write. `base` is the scenario it was copied from. `origin` says who wrote last: `cli`, `browser` or `restore`. `note` is what that write was, from `--note` (absent when none was given); `history` shows it for each version.
+`version` goes up on every write. `base` is the scenario it was copied from. `origin` says who wrote last: `cli`, `browser`, `restore` or `copy` (a copy also has `copiedAt`, when it was made). `note` is what that write was, from `--note` (absent when none was given); `history` shows it for each version.
 
 `house` (optional) holds settings of this scenario only, merged over `house.json`: a renovation with another floor material, a thicker wall or a new fence. Objects merge key by key; a `null` removes the key. The CLI writes it with `--in-scenario` on `house-set`, `material`, `fence-add` and `fence-remove`.
 
@@ -70,8 +78,8 @@ A history file is `<date>-<time>[-v<version>][-<origin>].json`: the version and 
 | `w` | width of the opening |
 | `rot` | 0 = wall along x; 90 = wall along y |
 | `opens` | `swing`, `slide`, `pivot` or `none` (a doorway without a door) |
-| `side` | 1 or -1: which way the leaf opens |
-| `flip` | `true` moves the hinge (or the sliding direction) to the other end |
+| `side` | 1 or -1: which way the leaf opens. At `rot` 0, 1 opens towards -y (towards the street) and -1 towards +y; at 90, 1 opens towards +x and -1 towards -x. `summary` says it in words: "opens into bedroom" |
+| `flip` | `false`: the hinge is at the low end of the door's line (the smaller x, or y at 90); `true` moves it, or the sliding direction, to the other end. `summary` gives the hinge's coordinate |
 | `height` | height of the opening. Default 2.1; pivot 2.4 |
 | `color` | colour of the leaf, like `#8a5a35` |
 | `level` | the level of the wall it is in |
@@ -144,15 +152,17 @@ Each problem has a level (`error`: broken; `warning`: probably wrong), the item 
 | `unknown-field` | warning | an item has a field the format does not know (a typo, usually; it says the field it meant) |
 | `bigger-than-lot` | error | a room bigger than the lot: sizes are metres |
 | `door-not-on-wall` | error | a door with no wall under at least half of it |
+| `window-not-on-wall` | error | a window whose center is past the ends of its wall |
 | `outside-lot`, `past-lot` | warning | an item, or an outer wall, past the lot line |
 | `gap`, `step`, `overlap`, `strip` | warning | edges a few cm apart, rooms drawn over each other, a sliver between them (`dist`); `align` fixes most |
 | `door-off-line`, `door-wider`, `door-across-wall` | warning | a door off its wall line (`dist`), wider than the wall (`cover`), or with a wall running into it (`at`) |
 | `door-corner` | warning | a door that reaches the end of its wall: it needs 5 cm of wall beside it for the frame |
 | `door-to-nothing` | warning | a door on an upper floor that opens to the outside with no balcony or outdoor area on that level; it does not count as a way in |
-| `window-room`, `window-off-wall`, `window-no-wall`, `window-wider`, `window-top` | warning | a window without its room, off its wall or past its end (`dist`), without a wall, wider than the wall it is on (`cover`), or above the ceiling |
+| `window-room`, `window-off-wall`, `window-no-wall`, `window-wider`, `window-top` | warning | a window without its room, running past the end of its wall, without a wall, wider than the wall it is on (`cover`), or above the ceiling |
 | `rotated` | warning | a room turned by an angle other than 0, 90, 180 or 270: its walls come out in steps, and the checks between rooms leave it out |
 | `openings-overlap` | warning | two openings over each other |
 | `no-way-in` | warning | no chain of doors or open walls from outside |
 | `open-to` | warning | `openTo` names a room that does not touch |
 | `level-cut`, `level-step`, `floating` | warning | a floor inside the height of a room below, a step inside one storey, or nothing under most of an upper room (`share`) |
+| `reference-area` | warning | the usable or built area is more than 10% away from `references.areas` (`area`, `value`, `reference`) |
 | `coarse-grid`, `base-image` | warning | the grid is coarse for a far room; the aerial photo is missing |

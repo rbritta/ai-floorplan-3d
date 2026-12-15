@@ -24,11 +24,8 @@ function edit(ctx, fn) {
       if (Object.keys(over).length) c.house = over;
       else delete c.house;
     });
-  return ctx.house().changeHouse(h => {
-    const was = copy(h);
-    fn(h, h);
-    checkHouseChange(was, h);
-  }, ctx.guard());
+  // house.js checks the result (checkHouseChange) and what it does to every scenario
+  return ctx.house().changeHouse(h => void fn(h, h), ctx.guard());
 }
 const where = ctx => (ctx.opts['in-scenario'] ? ` in scenario ${ctx.scenarioId()}` : '');
 /**
