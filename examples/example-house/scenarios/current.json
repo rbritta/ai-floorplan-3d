@@ -59,7 +59,8 @@
   { "id": "bed-3", "name": "Bed", "type": "object", "x": 9.9, "y": 14.35, "w": 1.4, "h": 1.9, "rot": 0, "onPlan": true, "height": 0.5, "color": "#ece6dc" },
   { "id": "terrace-table", "name": "Terrace table", "type": "object", "x": 3.75, "y": 18.4, "w": 2.5, "h": 1.0, "rot": 0, "onPlan": true, "height": 0.75, "color": "#c09a70" },
   { "id": "grill", "name": "Grill counter", "type": "object", "x": 0.6, "y": 18.9, "w": 0.6, "h": 4.0, "rot": 0, "onPlan": true, "height": 0.9, "color": "#ddd6cb" },
-  { "id": "car", "name": "Car", "type": "object", "x": 11.7, "y": 17.6, "w": 4.4, "h": 1.8, "rot": 0, "onPlan": true, "height": 1.45, "color": "#a9b6c4" },
+  { "id": "car", "name": "Car", "type": "object", "x": 11.7, "y": 17.625, "w": 4.2, "h": 1.75, "rot": 0, "onPlan": true, "height": 0.75, "color": "#a9b6c4" },
+  { "id": "car-cabin", "name": "Car cabin", "type": "object", "x": 11.35, "y": 17.625, "w": 2.3, "h": 1.55, "rot": 0, "onPlan": true, "height": 1.4, "color": "#c3ccd6" },
   { "id": "lounger-1", "name": "Lounger", "type": "object", "x": 13.125, "y": 22.85, "w": 0.65, "h": 1.9, "rot": 0, "onPlan": true, "height": 0.35, "color": "#f4f1ec" },
   { "id": "lounger-2", "name": "Lounger", "type": "object", "x": 14.025, "y": 22.85, "w": 0.65, "h": 1.9, "rot": 0, "onPlan": true, "height": 0.35, "color": "#f4f1ec" }
  ]

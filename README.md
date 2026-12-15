@@ -78,7 +78,8 @@ objects:
   bed-3 "Bed" object: x 9.2–10.6, y 13.4–15.3 (1.4 × 1.9 m), 2.66 m² height 0.5
   terrace-table "Terrace table" object: x 2.5–5, y 17.9–18.9 (2.5 × 1.0 m), 2.5 m² height 0.75
   grill "Grill counter" object: x 0.3–0.9, y 16.9–20.9 (0.6 × 4.0 m), 2.4 m² height 0.9
-  car "Car" object: x 9.5–13.9, y 16.7–18.5 (4.4 × 1.8 m), 7.92 m² height 1.45
+  car "Car" object: x 9.6–13.8, y 16.75–18.5 (4.2 × 1.75 m), 7.35 m² height 0.75
+  car-cabin "Car cabin" object: x 10.2–12.5, y 16.85–18.4 (2.3 × 1.55 m), 3.57 m² height 1.4
   lounger-1 "Lounger" object: x 12.8–13.45, y 21.9–23.8 (0.65 × 1.9 m), 1.24 m² height 0.35
   lounger-2 "Lounger" object: x 13.7–14.35, y 21.9–23.8 (0.65 × 1.9 m), 1.24 m² height 0.35
 doors:
