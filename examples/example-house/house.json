@@ -4,42 +4,269 @@
  "name": "Example house",
  "locale": "en",
  "defaultScenario": "current",
- "lot": { "width": 10, "depth": 20, "notes": "A made-up house, for the tests and to show the format." },
+ "lot": {
+  "width": 15,
+  "depth": 25,
+  "notes": "An example on a corner lot: the front street at the top, the side street on the right."
+ },
  "defaults": {
   "ceilingHeight": 2.8,
   "wetCeilingHeight": 2.6,
   "wall": "wall",
   "ceiling": "ceiling",
   "beam": "beam",
-  "floors": { "living": "tile", "private": "wood", "bathroom": "bathroom", "service": "tile", "circulation": "wood", "garage": "concrete", "outdoor": "concrete" }
+  "floors": {
+   "living": "tile",
+   "private": "wood",
+   "bathroom": "bathroom",
+   "service": "tile",
+   "circulation": "wood",
+   "garage": "concrete",
+   "outdoor": "concrete"
+  }
  },
  "materials": {
-  "wood": { "color": "#c9a37c", "name": "Wood floor" },
-  "tile": { "color": "#e9e4db", "name": "Light porcelain tile" },
-  "tileGrey": { "color": "#b9b5ae", "name": "Grey porcelain tile" },
-  "bathroom": { "color": "#dedad3", "name": "Bathroom tile" },
-  "concrete": { "color": "#a5a49f", "name": "Concrete" },
-  "grass": { "color": "#6e9a48", "name": "Grass" },
-  "water": { "color": "#2f7fc1", "name": "Pool", "glossy": true },
-  "stone": { "color": "#d8cbb0", "name": "Stone edging" },
-  "wall": { "color": "#f1eee8", "name": "Wall" },
-  "ceiling": { "color": "#f3f1ec", "name": "Ceiling" },
-  "beam": { "color": "#a8784e", "name": "Wooden beam" },
-  "relief": { "pattern": "relief", "name": "3D cladding" }
+  "wood": {
+   "color": "#d6bb98",
+   "name": "Light oak floor"
+  },
+  "tile": {
+   "color": "#efebe4",
+   "name": "Light porcelain tile"
+  },
+  "tileGrey": {
+   "color": "#d9d4cc",
+   "name": "Warm grey tile"
+  },
+  "bathroom": {
+   "color": "#e7e3dc",
+   "name": "Bathroom tile"
+  },
+  "concrete": {
+   "color": "#cfccc5",
+   "name": "Concrete"
+  },
+  "pavers": {
+   "color": "#d7d2c8",
+   "name": "Pavers"
+  },
+  "grass": {
+   "color": "#a3c585",
+   "name": "Grass"
+  },
+  "water": {
+   "color": "#86cbe0",
+   "name": "Pool",
+   "glossy": true
+  },
+  "stone": {
+   "color": "#e6dcc8",
+   "name": "Stone"
+  },
+  "wall": {
+   "color": "#f6f3ee",
+   "name": "Wall"
+  },
+  "ceiling": {
+   "color": "#f8f6f2",
+   "name": "Ceiling"
+  },
+  "beam": {
+   "color": "#c29b74",
+   "name": "Wood (beams and ceiling)"
+  },
+  "relief": {
+   "color": "#ece6dc",
+   "pattern": "relief",
+   "name": "3D cladding"
+  }
  },
  "surroundings": [
-  { "name": "Ground", "x0": -30, "x1": 40, "y0": -30, "y1": 50, "level": -0.03, "color": "#8f9478" },
-  { "name": "Lot", "x0": 0, "x1": 10, "y0": 0, "y1": 20, "level": 0, "color": "#7fa05a" },
-  { "name": "Street", "x0": -30, "x1": 40, "y0": -9, "y1": -2, "level": -0.01, "color": "#5f5a55" },
-  { "name": "Sidewalk", "x0": -30, "x1": 40, "y0": -2, "y1": 0, "level": 0, "color": "#cfcac0" }
+  {
+   "name": "Ground",
+   "x0": -40,
+   "x1": 55,
+   "y0": -40,
+   "y1": 65,
+   "level": -0.03,
+   "color": "#cdd3bd"
+  },
+  {
+   "name": "Lot",
+   "x0": 0,
+   "x1": 15,
+   "y0": 0,
+   "y1": 25,
+   "level": 0,
+   "color": "#b2cb95"
+  },
+  {
+   "name": "Front street",
+   "x0": -40,
+   "x1": 55,
+   "y0": -10.7,
+   "y1": -2.9,
+   "level": -0.01,
+   "color": "#9b9894"
+  },
+  {
+   "name": "Side street",
+   "x0": 19.5,
+   "x1": 27.3,
+   "y0": -40,
+   "y1": 65,
+   "level": -0.01,
+   "color": "#9b9894"
+  },
+  {
+   "name": "Front sidewalk",
+   "x0": -40,
+   "x1": 19.5,
+   "y0": -2.9,
+   "y1": 0,
+   "level": 0,
+   "color": "#e8e3d9"
+  },
+  {
+   "name": "Side sidewalk",
+   "x0": 15,
+   "x1": 19.5,
+   "y0": -2.9,
+   "y1": 65,
+   "level": 0,
+   "color": "#e8e3d9"
+  }
  ],
  "fences": [
-  { "name": "Front railing", "from": [0, 0], "to": [7, 0], "type": "railing" },
-  { "name": "Gate", "from": [7, 0], "to": [10, 0], "type": "gate" },
-  { "name": "Left wall", "from": [0, 0], "to": [0, 20], "type": "wall" },
-  { "name": "Right wall", "from": [10, 0], "to": [10, 20], "type": "wall" },
-  { "name": "Back wall", "from": [0, 20], "to": [10, 20], "type": "wall" }
+  {
+   "name": "Front railing",
+   "from": [
+    0,
+    0
+   ],
+   "to": [
+    15,
+    0
+   ],
+   "type": "railing"
+  },
+  {
+   "name": "Corner railing",
+   "from": [
+    15,
+    0
+   ],
+   "to": [
+    15,
+    5.4
+   ],
+   "type": "railing"
+  },
+  {
+   "name": "Feature wall",
+   "from": [
+    13.4,
+    5.4
+   ],
+   "to": [
+    15,
+    5.4
+   ],
+   "type": "feature",
+   "height": 3.8,
+   "thickness": 0.2,
+   "material": "relief"
+  },
+  {
+   "name": "Side wall",
+   "from": [
+    15,
+    5.4
+   ],
+   "to": [
+    15,
+    16.45
+   ],
+   "type": "wall",
+   "color": "#ece7df"
+  },
+  {
+   "name": "Garage gate",
+   "from": [
+    15,
+    16.45
+   ],
+   "to": [
+    15,
+    20.45
+   ],
+   "type": "gate",
+   "gateColor": "#9a948c"
+  },
+  {
+   "name": "Side wall (back)",
+   "from": [
+    15,
+    20.45
+   ],
+   "to": [
+    15,
+    25
+   ],
+   "type": "wall",
+   "color": "#ece7df"
+  },
+  {
+   "name": "Back wall",
+   "from": [
+    0,
+    25
+   ],
+   "to": [
+    15,
+    25
+   ],
+   "type": "wall",
+   "color": "#ece7df"
+  },
+  {
+   "name": "Left wall",
+   "from": [
+    0,
+    0
+   ],
+   "to": [
+    0,
+    25
+   ],
+   "type": "wall",
+   "color": "#ece7df"
+  }
  ],
- "labels": [ { "text": "Example Street", "x": 5, "y": -1, "style": "street" } ],
- "references": { "areas": { "source": "design", "built": 90 } }
+ "labels": [
+  {
+   "text": "Front Street",
+   "x": 7.5,
+   "y": -1.4,
+   "style": "street"
+  },
+  {
+   "text": "Side Street",
+   "x": 16.4,
+   "y": 12.5,
+   "angle": 90,
+   "style": "street"
+  }
+ ],
+ "north": {
+  "x": 17.6,
+  "y": -1.5,
+  "angle": -30
+ },
+ "references": {
+  "areas": {
+   "source": "design",
+   "built": 240
+  }
+ }
 }

@@ -1,4 +1,5 @@
 app/vendor/
 examples/
+tests/fixtures/
 *.md
 eslint.config.mjs

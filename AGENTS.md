@@ -34,7 +34,7 @@ Step-by-step recipes are in [RECIPES.md](RECIPES.md): checking against photos, s
 - **Before you say you are done:** run `validate` and a `render`, and look at the image.
 - **Data:** each house's data lives in its own folder (`config.local.json` says where) and never goes into git. The repository holds only code and the example house, which is made up.
 - **Language:** code, comments, commands and docs are in English. House content (room names, notes, descriptions) is in whatever language the owner uses; the pages show their own words in the house's `locale` (`app/strings.js`).
-- **Tests** use a temporary copy of `examples/example-house` and never touch a real house (`npm test`).
+- **Tests** use a temporary copy of `tests/fixtures/small-house` and never touch a real house (`npm test`). `examples/example-house` is the house the README, the demo and `new-house --example` show; a test checks that the README outputs are what the CLI prints for it.
 - **Public repository**: everything committed is in English (the `pt-BR` strings in `app/strings.js` aside) and holds no personal data. `npm run check:public` checks files, paths and commit messages; CI runs it too.
 
 ## Where things are

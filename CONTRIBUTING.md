@@ -7,7 +7,7 @@ Thanks for looking. Issues and pull requests are welcome.
 Node 22 or newer. There is nothing to install for the core and the tests:
 
 ```
-npm test                 # every test, on a temporary copy of examples/example-house
+npm test                 # every test, on a temporary copy of tests/fixtures/small-house
 npm run check:public     # the publication guard
 ```
 

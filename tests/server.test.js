@@ -12,7 +12,7 @@ let tmp, dir, cfg, srv, port, base;
 before(async () => {
   tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'floorplan3d-test-'));
   dir = path.join(tmp, 'example');
-  fs.cpSync(new URL('../examples/example-house', import.meta.url), dir, { recursive: true });
+  fs.cpSync(new URL('./fixtures/small-house', import.meta.url), dir, { recursive: true });
   cfg = path.join(tmp, 'config.json');
   fs.writeFileSync(
     cfg,

@@ -13,7 +13,9 @@ import { imageSize, fromPoints } from '../src/commands/settings.js';
 import { insideFolder, withLock, open as openFolder } from '../src/house.js';
 
 const CLI = fileURLToPath(new URL('../bin/cli.js', import.meta.url));
-const EXAMPLE = fileURLToPath(new URL('../examples/example-house', import.meta.url));
+// the tests work on the small house in tests/fixtures; the example in examples/ is the one the README and the demo show
+const EXAMPLE = fileURLToPath(new URL('./fixtures/small-house', import.meta.url));
+const SHOWCASE = fileURLToPath(new URL('../examples/example-house', import.meta.url));
 let tmp, dir;
 const oldEnv = {};
 const copyOf = name => {
@@ -713,7 +715,8 @@ test('edges as summary gives them, known floors, busy files, photo links on rest
 
 test('the outputs in the README are what the CLI prints', async () => {
   const md = fs.readFileSync(new URL('../README.md', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
-  const d = copyOf('readme');
+  const d = path.join(tmp, 'readme');
+  fs.cpSync(SHOWCASE, d, { recursive: true });
   const sum = md.split('`summary` gives the plan as text')[1].split('```\n')[1];
   assert.equal((await runIn(d, 'summary')).out.trim(), sum.trim());
   const session = md.match(/```\n(\$ node bin\/cli\.js validate\n[\s\S]*?)```/)[1];

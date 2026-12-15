@@ -25,7 +25,7 @@ before(async () => {
   }
   tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'floorplan3d-test-'));
   dir = path.join(tmp, 'example');
-  fs.cpSync(new URL('../examples/example-house', import.meta.url), dir, { recursive: true });
+  fs.cpSync(new URL('./fixtures/small-house', import.meta.url), dir, { recursive: true });
   srv = createServer({ config: { houses: [{ id: 'example', folder: dir }] } });
   await new Promise(ok => srv.listen(0, '127.0.0.1', ok));
   base = `http://127.0.0.1:${srv.address().port}/h/example/`;

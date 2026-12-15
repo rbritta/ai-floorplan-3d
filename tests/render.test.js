@@ -36,7 +36,7 @@ before(async () => {
   if (process.env.FLOORPLAN3D_REQUIRE_WEBGL === '1' && noWebgl)
     throw new Error(`FLOORPLAN3D_REQUIRE_WEBGL: ${noWebgl}`);
   tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'floorplan3d-test-'));
-  fs.cpSync(new URL('../examples/example-house', import.meta.url), path.join(tmp, 'example'), { recursive: true });
+  fs.cpSync(new URL('./fixtures/small-house', import.meta.url), path.join(tmp, 'example'), { recursive: true });
   config = { houses: [{ id: 'example', folder: path.join(tmp, 'example') }] };
 });
 after(() => tmp && fs.rmSync(tmp, { recursive: true, force: true }));

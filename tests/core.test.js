@@ -30,9 +30,9 @@ import {
   checkHouse,
 } from '../src/core.js';
 
-const house = JSON.parse(fs.readFileSync(new URL('../examples/example-house/house.json', import.meta.url)));
+const house = JSON.parse(fs.readFileSync(new URL('./fixtures/small-house/house.json', import.meta.url)));
 const items = JSON.parse(
-  fs.readFileSync(new URL('../examples/example-house/scenarios/current.json', import.meta.url)),
+  fs.readFileSync(new URL('./fixtures/small-house/scenarios/current.json', import.meta.url)),
 ).items;
 const byId = index(items);
 /** Wall rectangles that contain the point. */
