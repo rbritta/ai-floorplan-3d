@@ -718,7 +718,24 @@ test('the outputs in the README are what the CLI prints', async () => {
   const d = path.join(tmp, 'readme');
   fs.cpSync(SHOWCASE, d, { recursive: true });
   const sum = md.split('`summary` gives the plan as text')[1].split('```\n')[1];
-  assert.equal((await runIn(d, 'summary')).out.trim(), sum.trim());
+  // the README cuts each part to its first items (two rooms, one of the rest) and says how many more there are
+  const cut = [];
+  let part = null;
+  const close = () => {
+    if (!part) return;
+    const keep = part.title === 'rooms:' ? 2 : 1;
+    cut.push(part.title, ...part.items.slice(0, keep));
+    if (part.items.length > keep) cut.push(`  … ${part.items.length - keep} more`);
+  };
+  for (const line of (await runIn(d, 'summary')).out.trim().split('\n')) {
+    if (line.startsWith('  ')) part.items.push(line);
+    else if (line.endsWith(':')) {
+      close();
+      part = { title: line, items: [] };
+    } else cut.push(line);
+  }
+  close();
+  assert.equal(cut.join('\n'), sum.trim());
   const session = md.match(/```\n(\$ node bin\/cli\.js validate\n[\s\S]*?)```/)[1];
   const steps = session.split(/^\$ node bin\/cli\.js /m).filter(Boolean);
   assert.ok(steps.length >= 3);
