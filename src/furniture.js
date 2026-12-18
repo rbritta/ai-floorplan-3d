@@ -94,10 +94,24 @@ export const FURNITURE = table({
     accent: '#262626',
   },
   dishwasher: {
-    about: 'dishwasher under a counter: stainless front, handle and control strip, with the worktop over it (accent)',
+    about:
+      'built-in dishwasher: a stainless door between the sides of the cabinets around it (color), plinth and worktop (accent) like a counter; 0.3 m or more deeper than the unit (0.6), the door lies open in front, as long as that extra depth, with the lower rack pulled out',
     size: [0.6, 0.6, 0.9],
-    color: '#c3c8cc',
+    color: '#d8c4a6',
     accent: '#262626',
+  },
+  oven: {
+    about:
+      "built-in oven: stainless front with a dark window, control strip and handle; put it where a counter's doors are, its front just past them, and give z (about 0.15 under a counter)",
+    size: [0.6, 0.56, 0.6],
+    color: '#c3c8cc',
+    accent: '#1c1c1c',
+  },
+  microwave: {
+    about: 'microwave on a counter or a shelf: body, door with a dark window and a control panel; give z',
+    size: [0.48, 0.38, 0.28],
+    color: '#c3c8cc',
+    accent: '#1c1c1c',
   },
   'oven-tower': {
     about:
@@ -502,7 +516,33 @@ const P = (u0, u1, v0, v1, z0, z1, c, o = {}) => ({ u0, u1, v0, v1, z0, z1, c, .
 const m = Math.min;
 const WHITE = '#f7f6f3',
   CHROME = '#c3c8cc',
+  STEEL = '#b4babf',
   DARK = '#262626';
+/** A wire basket (a dishwasher's rack): a grid at the bottom, posts and a rim. */
+const rack = (u0, u1, v0, v1, z0, z1, part) => {
+  const b = 0.008,
+    g = '#9aa0a6',
+    out = [];
+  for (let k = 0; k <= 5; k++) {
+    const u = u0 + ((u1 - u0 - b) * k) / 5;
+    out.push(P(u, u + b, v0, v1, z0, z0 + b, g, { part }));
+  }
+  for (const v of [v0, (v0 + v1 - b) / 2, v1 - b]) out.push(P(u0, u1, v, v + b, z0, z0 + b, g, { part }));
+  for (const [u, v] of [
+    [u0, v0],
+    [u1 - b, v0],
+    [u0, v1 - b],
+    [u1 - b, v1 - b],
+  ])
+    out.push(P(u, u + b, v, v + b, z0, z1, g, { part }));
+  out.push(
+    P(u0, u1, v0, v0 + b, z1 - b, z1, g, { part }),
+    P(u0, u1, v1 - b, v1, z1 - b, z1, g, { part }),
+    P(u0, u0 + b, v0, v1, z1 - b, z1, g, { part }),
+    P(u1 - b, u1, v0, v1, z1 - b, z1, g, { part }),
+  );
+  return out;
+};
 
 function legs(W, D, z1, c, size = 0.05, inset = 0.04) {
   const l = m(size, W / 4, D / 4),
@@ -521,7 +561,9 @@ function doors(u0, u1, v0, v1, z0, z1, width, c, handles = null) {
   for (let i = 0; i < n; i++) {
     const a = u0 + i * dw,
       b = a + dw;
-    out.push(P(a + 0.004, b - 0.004, v0, v1, z0, z1, c, { part: 'door' }));
+    out.push(P(a + 0.005, b - 0.005, v0, v1, z0, z1, c, { part: 'door' }));
+    // a dark groove between two doors, so they read apart
+    if (i) out.push(P(a - 0.005, a + 0.005, v0, v1 - 0.004, z0, z1, shade(c, -0.45), { part: 'gap' }));
     if (handles) {
       const x = i % 2 ? a + 0.05 : b - 0.07;
       out.push(P(x, x + 0.02, v1, handles.v1, handles.z0, handles.z1, handles.c, { part: 'handle' }));
@@ -773,14 +815,82 @@ const SHAPES = {
   },
   dishwasher(W, D, H, c, a) {
     const t = 0.04,
-      pl = m(0.1, H * 0.12);
+      pl = m(0.1, H * 0.12),
+      u = m(0.6, D), // the unit; what is deeper is floor for the open door
+      f = 0.018, // the sides of the cabinets around it
+      hh = H - t - pl, // the door
+      open = D - u >= 0.3,
+      inner = shade(STEEL, 0.08),
+      out = [
+        P(0, W, 0, u - 0.07, 0, pl, DARK, { part: 'plinth' }),
+        P(0, f, 0, u - 0.01, pl, H - t, c, { part: 'side' }),
+        P(W - f, W, 0, u - 0.01, pl, H - t, c, { part: 'side' }),
+        P(0, W, 0, u, H - t, H, a, { part: 'top' }),
+      ];
+    if (!open)
+      return [
+        ...out,
+        P(f, W - f, 0, u - 0.03, pl, H - t, shade(STEEL, -0.3), { part: 'tub' }),
+        P(f + 0.003, W - f - 0.003, u - 0.03, u - 0.01, pl + 0.005, H - t - 0.005, STEEL, {
+          gloss: true,
+          part: 'door',
+        }),
+        P(f + 0.01, W - f - 0.01, u - 0.012, u - 0.008, H - t - 0.08, H - t - 0.02, DARK, { part: 'controls' }),
+        P(W * 0.25, W * 0.75, u - 0.01, u, H - t - 0.12, H - t - 0.1, CHROME, { part: 'handle' }),
+      ];
+    // open: the tub, the upper rack inside, the door lying in front and the lower rack pulled out onto it, with plates
+    const L = m(D, u + hh), // the door as long as the room given to it
+      r0 = f + 0.025,
+      r1 = W - f - 0.025,
+      lz = pl + 0.04,
+      plates = Math.max(2, Math.floor((r1 - r0 - 0.04) / 0.06));
+    out.push(
+      P(f, W - f, 0.02, 0.04, pl, H - t, inner, { part: 'tub' }),
+      P(f, W - f, 0.04, u - 0.01, pl, pl + 0.015, inner, { part: 'tub' }),
+      P(f, W - f, 0.04, u - 0.01, H - t - 0.015, H - t, inner, { part: 'tub' }),
+      P(f, f + 0.01, 0.04, u - 0.01, pl, H - t, inner, { part: 'tub' }),
+      P(W - f - 0.01, W - f, 0.04, u - 0.01, pl, H - t, inner, { part: 'tub' }),
+      ...rack(r0, r1, 0.06, u - 0.05, pl + hh * 0.55, pl + hh * 0.72, 'upper rack'),
+      P(f + 0.003, W - f - 0.003, u, L, pl, pl + 0.03, STEEL, { gloss: true, part: 'door' }),
+      ...rack(r0, r1, u - 0.2, m(L - 0.02, u + 0.25), lz, lz + 0.14, 'lower rack'),
+    );
+    for (let k = 0; k < plates; k++) {
+      const x = r0 + 0.03 + ((r1 - r0 - 0.06) * k) / Math.max(1, plates - 1);
+      out.push(
+        P(x, x + 0.012, u - 0.1, u + 0.1, lz + 0.01, lz + 0.21, WHITE, {
+          shape: 'cylinder',
+          axis: 'u',
+          part: 'plate',
+        }),
+      );
+    }
+    return out;
+  },
+  oven(W, D, H, c, a) {
     return [
-      P(0, W, 0, D - 0.07, 0, pl, DARK, { part: 'plinth' }),
-      P(0, W, 0, D - 0.03, pl, H - t, shade(c, -0.15), { part: 'body' }),
-      P(0.005, W - 0.005, D - 0.03, D - 0.01, pl + 0.01, H - t - 0.01, c, { gloss: true, part: 'door' }),
-      P(0.01, W - 0.01, D - 0.012, D - 0.008, H - t - 0.09, H - t - 0.02, DARK, { part: 'controls' }),
-      P(W * 0.2, W * 0.8, D - 0.01, D, H - t - 0.13, H - t - 0.11, CHROME, { part: 'handle' }),
-      P(0, W, 0, D, H - t, H, a, { part: 'top' }),
+      P(0, W, 0, D - 0.02, 0, H, DARK, { part: 'body' }),
+      P(0, W, D - 0.02, D - 0.004, 0, H, c, { gloss: true, part: 'front' }),
+      P(0.06, W - 0.06, D - 0.006, D, H * 0.08, H * 0.7, a, { gloss: true, part: 'window' }),
+      P(0.05, W - 0.05, D - 0.004, D, H * 0.73, H * 0.76, CHROME, { part: 'handle' }),
+      P(0.03, W - 0.03, D - 0.006, D, H * 0.82, H * 0.96, a, { part: 'controls' }),
+      P(W * 0.1, W * 0.1 + 0.04, D - 0.006, D, H * 0.87, H * 0.87 + 0.04, CHROME, {
+        shape: 'cylinder',
+        axis: 'v',
+        part: 'knob',
+      }),
+      P(W * 0.9 - 0.04, W * 0.9, D - 0.006, D, H * 0.87, H * 0.87 + 0.04, CHROME, {
+        shape: 'cylinder',
+        axis: 'v',
+        part: 'knob',
+      }),
+    ];
+  },
+  microwave(W, D, H, c, a) {
+    return [
+      P(0, W, 0, D - 0.01, 0, H, c, { gloss: true, part: 'body' }),
+      P(0.01, W * 0.72, D - 0.01, D - 0.004, 0.012, H - 0.012, c, { gloss: true, part: 'door' }),
+      P(0.04, W * 0.62, D - 0.004, D, 0.04, H - 0.04, a, { gloss: true, part: 'window' }),
+      P(W * 0.75, W - 0.02, D - 0.01, D - 0.005, 0.025, H - 0.025, a, { part: 'controls' }),
     ];
   },
   'oven-tower'(W, D, H, c, a) {

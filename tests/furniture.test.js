@@ -133,3 +133,20 @@ test('a piece turned off the grid is drawn on its own box, to be turned around i
   assert.deepEqual(partsBox(chair, [0, 0, 1, 1]), [4.6, 4.7, 5.4, 5.3]);
   assert.deepEqual(partsBox({ ...chair, rot: 180 }, [0, 0, 1, 1]), [0, 0, 1, 1]);
 });
+
+test('a dishwasher deep enough lies its door open in front, inside its box', () => {
+  const at = (D, item = {}) => {
+    const it = { id: 'd', type: 'object', kind: 'dishwasher', facing: 'y-', x: 3, y: 4, w: 0.6, h: D, ...item },
+      b = [2.7, 4 - D / 2, 3.3, 4 + D / 2];
+    return { parts: furnitureParts(it, b), b };
+  };
+  const shut = at(0.6).parts;
+  assert.ok(!shut.some(p => p.part === 'plate'), 'shut: no plates');
+  assert.ok(shut.filter(p => p.part === 'side').length === 2, 'the cabinets around it show');
+  const { parts, b } = at(1.4);
+  const door = parts.find(p => p.part === 'door');
+  assert.ok(door.z1 - door.z0 < 0.05, 'the door lies flat');
+  assert.ok(door.y1 - door.y0 > 0.6, 'in front of the unit');
+  assert.ok(parts.some(p => p.part === 'plate') && parts.some(p => p.part === 'lower rack'));
+  for (const p of parts) assert.ok(p.y0 >= b[1] - E && p.y1 <= b[3] + E, `${p.part}: y inside`);
+});
