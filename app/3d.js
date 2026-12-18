@@ -793,17 +793,29 @@ function pos(p, t) {
   ctl.target.set(...t);
   ctl.update();
 }
-function setView(v) {
+/**
+ * Shows the house as Front (with roof), No roof, Low walls or From above. `keep` (a view picked by hand) leaves the
+ * camera where it is: only From above moves it, straight over the point it looks at, as far away as it was.
+ */
+function setView(v, keep = false) {
+  const was = view;
   view = v;
   inside = null;
-  lamp.intensity = 0;
   const W = house.lot.width,
     Dp = house.lot.depth;
   viewPicker();
-  if (v === 'front') pos([W + 10, 13, -11], [W / 2 - 0.5, 1, Dp * 0.4]);
-  else if (v === 'top') pos([W / 2, Dp * 1.44, Dp / 2 + 0.01], [W / 2, 0, Dp / 2]);
-  else pos([W + 7, 20, -9], [W / 2, 0, Dp * 0.48]);
-  ctl.minDistance = 1;
+  if (!keep) {
+    lamp.intensity = 0;
+    if (v === 'front') pos([W + 10, 13, -11], [W / 2 - 0.5, 1, Dp * 0.4]);
+    else if (v === 'top') pos([W / 2, Dp * 1.44, Dp / 2 + 0.01], [W / 2, 0, Dp / 2]);
+    else pos([W + 7, 20, -9], [W / 2, 0, Dp * 0.48]);
+  } else if (v === 'top' && was !== 'top') {
+    const t = ctl.target,
+      d = Math.max(8, cam.position.distanceTo(t));
+    pos([t.x, t.y + d, t.z + 0.01], [t.x, t.y, t.z]);
+  }
+  // walked into a room, the eye may be closer to what it looks at than an outside view allows
+  ctl.minDistance = Math.min(1, cam.position.distanceTo(ctl.target));
   ctl.maxDistance = 120;
   build();
 }
@@ -968,7 +980,7 @@ addEventListener('keydown', e => {
 /** A view picked by hand: kept in a take being recorded. */
 function userView(v) {
   if (REC) REC.act({ act: 'view', v });
-  setView(v);
+  setView(v, true);
 }
 /** The View selector shows the view, or the room walked into (an extra line, gone on the next view). */
 function viewPicker() {
@@ -1222,7 +1234,7 @@ async function replayAct(e) {
           .filter(x => x.box),
       );
     }
-  } else if (e.act === 'view') setView(e.v);
+  } else if (e.act === 'view') setView(e.v, true);
   else if (e.act === 'enter') enter(e.id);
   else if (e.act === 'select') {
     sel = e.id || null;
@@ -1289,6 +1301,10 @@ window.floorplan3d = {
   },
   get items() {
     return Object.values(R);
+  },
+  /** Where the camera is and the point it looks at. */
+  get camera() {
+    return { p: cam.position.toArray(), t: ctl.target.toArray() };
   },
 };
 boot();

@@ -210,3 +210,33 @@ test(
     await p.close();
   },
 );
+
+test(
+  'picking a view by hand leaves the camera where it is; From above looks down on the same spot',
+  { timeout: 60000 },
+  async t => {
+    if (skip) return t.skip(skip);
+    const p = await b.newPage({ viewport: { width: 1400, height: 900 } });
+    const errors = [];
+    p.on('pageerror', e => errors.push(e.message));
+    await p.goto(base + '3d.html?lang=en');
+    await p.waitForFunction(() => window.floorplan3d && window.floorplan3d.ready > 0);
+    await p.evaluate(() => window.floorplan3d.pos([20, 9, -4], [6, 0, 10]));
+    const near = (a, b) => a.every((v, i) => Math.abs(v - b[i]) < 0.05);
+    const here = await p.evaluate(() => window.floorplan3d.camera);
+    for (const v of ['front', 'low', 'open']) {
+      await p.selectOption('#view', v);
+      const c = await p.evaluate(() => window.floorplan3d.camera);
+      assert.ok(near(c.p, here.p) && near(c.t, here.t), `${v} kept the camera`);
+    }
+    await p.selectOption('#view', 'top');
+    const c = await p.evaluate(() => window.floorplan3d.camera);
+    assert.ok(near(c.t, here.t), 'the same spot');
+    assert.ok(
+      Math.abs(c.p[0] - c.t[0]) < 0.05 && Math.abs(c.p[2] - c.t[2]) < 0.05 && c.p[1] > c.t[1] + 7,
+      'straight above it',
+    );
+    assert.deepEqual(errors, []);
+    await p.close();
+  },
+);

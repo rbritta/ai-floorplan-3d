@@ -6,6 +6,7 @@
 - `basins` on a sink or a vanity: how many basins it has.
 - Shaggy rugs: kind `shag-rug`, a deep, fuzzy pile in 3D.
 - 3D page: one *View* selector instead of four buttons, the renovation picked in the scenario selector, *Night* a button in the top bar; the side panel in sections that fold (Layers, Videos, and *Where each thing comes from* at its foot); *Labels* is a layer like the others.
+- 3D page: picking a view by hand (Front, No roof, Low walls) leaves the camera where it is; From above looks straight down on the spot the camera was looking at.
 - Record in a format: the whole view, landscape 16:9, portrait 9:16 or square; what stays out is darkened while you frame it, and the video is that part only (1920 pixels on its long side).
 - Railings with `curb` (the low base; 0 leaves it out, for a gate of bars), rattan chairs (`wicker-chair`, leaning back from 0.95 m deep) and gas cylinders (`gas-bottle`, presets `gas-p13`, `gas-p45`).
 - Kitchen appliances: `dishwasher` (under a counter, with its worktop), `oven-tower` (tall cabinet with a built-in oven and a microwave) and `water-filter`.
