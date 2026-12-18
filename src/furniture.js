@@ -141,6 +141,13 @@ export const FURNITURE = table({
     color: '#dccfb9',
     accent: '#dccfb9',
   },
+  shower: {
+    about:
+      'shower area: a floor tray with a drain, the mixer, riser and head on the back wall; color = tray, accent = metal; add a glass screen apart',
+    size: [0.9, 0.9, 2.1],
+    color: '#cfc8bc',
+    accent: '#c3c8cc',
+  },
   toilet: {
     about: 'bowl, seat and tank against the back',
     size: [0.38, 0.65, 0.8],
@@ -792,6 +799,18 @@ const SHAPES = {
       );
     }
     return out;
+  },
+  shower(W, D, H, c, a) {
+    const mu = W / 2,
+      head = m(0.25, D * 0.3);
+    return [
+      P(0, W, 0, D, 0, 0.02, c, { part: 'tray' }),
+      P(mu - 0.06, mu + 0.06, D / 2 - 0.06, D / 2 + 0.06, 0.02, 0.025, '#8b8f93', { part: 'drain' }),
+      P(mu - 0.05, mu + 0.05, 0, 0.04, 1.05, 1.15, a, { part: 'mixer' }),
+      P(mu - 0.012, mu + 0.012, 0, 0.03, 1.15, H - 0.08, a, { part: 'riser' }),
+      P(mu - 0.012, mu + 0.012, 0, head, H - 0.1, H - 0.08, a, { part: 'arm' }),
+      P(mu - 0.1, mu + 0.1, head - 0.1, head + 0.1, H - 0.14, H - 0.1, a, { shape: 'cylinder', part: 'head' }),
+    ];
   },
   toilet(W, D, H, c) {
     const seat = m(0.42, H * 0.55),

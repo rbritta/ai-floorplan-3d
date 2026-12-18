@@ -13,7 +13,7 @@
 - Folding doors (`opens: fold`), and sliding doors in several panels (`leaves`), with glass panes (`glass`): balcony doors.
 - In 3D, objects stand on the top of the floor, so a rug shows.
 - An open side can be closed with glass below its beam (window `glass` with `open`).
-- Wardrobes with sliding doors (`opens: slide`) and a door count (`leaves`, also on cabinets); pieces turned off the grid (`rot: 45`), drawn turned in 3D and on the plan; an `office-chair` kind; `place` takes the centre along the wall as `x=` or `y=`.
+- Wardrobes with sliding doors (`opens: slide`) and a door count (`leaves`, also on cabinets); pieces turned off the grid (`rot: 45`), drawn turned in 3D and on the plan; `office-chair` and `shower` kinds; `place` takes the centre along the wall as `x=` or `y=`.
 - The example house is furnished with drawn kinds.
 - Open pages reload themselves when the server serves newer page code.
 
