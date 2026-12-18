@@ -285,6 +285,8 @@ export function staticCopy(H, dir, { photos = true, allPhotos = false, notes = f
   const list = H.scenarios().filter(s => !s.error),
     shown = new Set(),
     models = new Set();
+  // photos of the streets and sidewalks (house.json surroundings) go too
+  for (const g of H.house.surroundings || []) for (const f of g.photos || []) shown.add(f);
   for (const s of list) {
     // an overlay goes out with its base's items worked in: the static pages read one file per scenario
     const { id: _id, ...c } = H.scenario(s.id);

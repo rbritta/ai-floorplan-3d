@@ -508,6 +508,26 @@ test('--if-version and --note on every kind of change; names like constructor fi
   await assert.rejects(runIn(d, 'describe', 'f-01', 'b', '--if-version', '0'), /version 1, you had 0/);
 });
 
+test('a street or sidewalk of house.json takes photos by its id, and the static copy carries them', async () => {
+  const d = copyOf('outside-photos'),
+    site = path.join(tmp, 'site-outside');
+  fs.writeFileSync(path.join(d, 'photos', 'f-01.jpg'), 'jpeg');
+  fs.writeFileSync(
+    path.join(d, 'photos', 'photos.json'),
+    JSON.stringify({ format: 1, photos: { 'f-01': { file: 'f-01.jpg' } } }),
+  );
+  await assert.rejects(runIn(d, 'link', 'sidewalk', 'f-01'), /does not exist/);
+  await runIn(d, 'house-set', 'surroundings.3.id=sidewalk');
+  assert.match((await runIn(d, 'link', 'sidewalk', 'f-01')).out, /f-01 on sidewalk/);
+  assert.deepEqual((await jsonIn(d, 'house')).house.surroundings[3].photos, ['f-01']);
+  assert.match((await runIn(d, 'photos')).out, /^f-01 +sidewalk/m);
+  await jsonIn(d, 'export', '--static', site);
+  assert.ok(fs.existsSync(path.join(site, 'photos', 'f-01.jpg')));
+  await runIn(d, 'unlink', 'sidewalk', 'f-01');
+  assert.equal((await jsonIn(d, 'house')).house.surroundings[3].photos, undefined);
+  await assert.rejects(runIn(d, 'house-set', 'surroundings.3.photos=7'), /list/);
+});
+
 test('the static copy takes only the photos on show and leaves the notes out', async () => {
   const d = copyOf('static-photos'),
     site = path.join(tmp, 'site-photos');

@@ -7,6 +7,20 @@ const ordered = (cat, list) => {
   const ks = Object.keys(cat.photos);
   return [...new Set(list)].sort((p, q) => ks.indexOf(p) - ks.indexOf(q));
 };
+/** A surrounding of house.json (a street, a sidewalk) with that id: photos of what is outside the lot go on it. */
+const outside = (h, id) => (h.surroundings || []).find(s => s.id === id);
+/** Changes the photos of a surrounding with that id, if the scenario has no item with it; null when there is none. */
+function onOutside(ctx, id, fn) {
+  const { house, scenarioId } = ctx;
+  if (
+    house()
+      .scenario(scenarioId())
+      .items.some(r => r.id === id) ||
+    !outside(house().house, id)
+  )
+    return null;
+  return house().changeHouse(h => void fn(outside(h, id)), ctx.guard());
+}
 const known = (cat, ids) => {
   const missing = ids.filter(f => !cat.photos[f]);
   if (missing.length) throw fail(`no photo ${missing.join(', ')} in the catalog (see photos)`, 404);
@@ -33,7 +47,10 @@ export default [
     options: { unassigned: 'bool', room: 'text', undescribed: 'bool' },
     run: ({ house, scenarioId, opts, out }) => {
       const cat = readCatalog(house().folder),
-        where = whereShown(house().scenario(scenarioId()).items);
+        where = whereShown([
+          ...house().scenario(scenarioId()).items,
+          ...(house().house.surroundings || []).filter(s => s.id),
+        ]);
       const l = Object.entries(cat.photos)
         .map(([id, f]) => ({ id, ...f, items: where[id] || [] }))
         .filter(
@@ -61,18 +78,22 @@ export default [
     group: 'Photos',
     writes: true,
     usage: 'link <item> <photo> [photo...]',
-    help: 'says the photos show the item (room, door, window...)',
+    help: 'says the photos show the item (room, door, window..., or a street or sidewalk of house.json by its id)',
     args: [2, Infinity],
-    run: ({ house, args, change, done }) => {
-      const cat = readCatalog(house().folder),
+    run: ctx => {
+      const { house, args, change, done } = ctx,
+        cat = readCatalog(house().folder),
         ids = args.slice(1);
       known(cat, ids);
       done(
         `${ids.join(', ')} on ${args[0]}`,
-        change(c => {
-          const r = need(c, args[0]);
-          r.photos = ordered(cat, [...(r.photos || []), ...ids]);
-        }),
+        onOutside(ctx, args[0], s => {
+          s.photos = ordered(cat, [...(s.photos || []), ...ids]);
+        }) ||
+          change(c => {
+            const r = need(c, args[0]);
+            r.photos = ordered(cat, [...(r.photos || []), ...ids]);
+          }),
       );
     },
   },
@@ -81,18 +102,25 @@ export default [
     group: 'Photos',
     writes: true,
     usage: 'unlink <item> <photo> [photo...]',
-    help: 'removes the photos from the item',
+    help: 'removes the photos from the item (or from a street or sidewalk of house.json)',
     args: [2, Infinity],
-    run: ({ args, change, done }) => {
-      const ids = args.slice(1);
+    run: ctx => {
+      const { args, change, done } = ctx,
+        ids = args.slice(1);
       done(
         `${ids.join(', ')} off ${args[0]}`,
-        change(c => {
-          const r = need(c, args[0]),
-            missing = ids.filter(f => !(r.photos || []).includes(f));
+        onOutside(ctx, args[0], s => {
+          const missing = ids.filter(f => !(s.photos || []).includes(f));
           if (missing.length) throw fail(`${args[0]} does not have ${missing.join(', ')}`, 404);
-          r.photos = (r.photos || []).filter(f => !ids.includes(f));
-        }),
+          s.photos = (s.photos || []).filter(f => !ids.includes(f));
+          if (!s.photos.length) delete s.photos;
+        }) ||
+          change(c => {
+            const r = need(c, args[0]),
+              missing = ids.filter(f => !(r.photos || []).includes(f));
+            if (missing.length) throw fail(`${args[0]} does not have ${missing.join(', ')}`, 404);
+            r.photos = (r.photos || []).filter(f => !ids.includes(f));
+          }),
       );
     },
   },

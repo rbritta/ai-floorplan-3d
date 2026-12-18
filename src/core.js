@@ -159,6 +159,7 @@ const ENTRIES = table({
     notes: 'text',
   },
   surroundings: {
+    id: 'text',
     name: 'text',
     'x0!': 'number',
     'x1!': 'number',
@@ -167,6 +168,8 @@ const ENTRIES = table({
     level: 'number',
     color: 'color',
     material: 'text',
+    photos: 'list',
+    notes: 'text',
   },
   labels: { 'text!': 'text', 'x!': 'number', 'y!': 'number', angle: 'number', style: ['street'] },
   outlines: { name: 'text', points: 'points', rect: 'rect', thin: 'bool' },
@@ -230,7 +233,9 @@ function checkEntry(at, o, spec) {
                           v.length >= 3 &&
                           v.every(q => Array.isArray(q) && q.length === 2 && q.every(isNum))
                         ) && 'a list of at least 3 [x, y]'
-                      : false;
+                      : kind === 'list'
+                        ? !(Array.isArray(v) && v.every(q => typeof q === 'string')) && 'a list of texts'
+                        : false;
     if (bad) out.push([p, `${p} must be ${bad} (got ${JSON.stringify(v)})`]);
   }
   return out;

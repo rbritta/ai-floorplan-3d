@@ -328,6 +328,7 @@ function build() {
   // surroundings: ground, streets, sidewalks, the lot's lawn
   part = 'ground';
   for (const s of H.surroundings || []) {
+    part = s.id ? `ground ${s.id}` : 'ground';
     const b = cube(
       s.x0,
       s.x1,
@@ -339,6 +340,8 @@ function build() {
       false,
     );
     if (b) b.receiveShadow = true;
+    // a street or sidewalk with an id is picked by a tap, like an item: its panel shows its photos
+    if (b && s.id) b.userData.id = s.id;
   }
   const wm = finish(d.wall || 'wall'),
     glass = mat('#9cc7de', { transparent: true, opacity: 0.35, roughness: 0.05, metalness: 0.2 }),
@@ -800,9 +803,26 @@ renderer.domElement.addEventListener('pointerup', e => {
 });
 
 // ---------- side panel ----------
+/** The panel of a street or sidewalk of house.json: its name, size, notes and photos. */
+function outsidePanel(s, pn) {
+  const ps = s.photos || [];
+  pn.innerHTML = `<h2>${esc(s.name || s.id)}</h2><p class="mu">${f2(s.x1 - s.x0)} × ${f2(s.y1 - s.y0)} m</p>
+  <div class="bts"><button id="b-out">${esc(T.outside)}</button></div>
+  ${ps.length ? `<div class="ths">${ps.map((f, i) => `<button class="th" data-i="${i}"><img src="photos/thumbs/${esc(f)}.jpg" alt="${esc(f)}" loading="lazy"><span>${esc(f)}</span></button>`).join('')}</div>` : `<p class="mu">${esc(T.noPhoto)}</p>`}
+  ${s.notes ? `<div class="note">${esc(s.notes)}</div>` : ''}`;
+  $('#b-out').addEventListener('click', () => setView('open'));
+  for (const t of pn.querySelectorAll('.th'))
+    t.addEventListener('click', () => {
+      lbL = ps;
+      lbI = +t.dataset.i;
+      lightbox();
+    });
+}
 function panel() {
   const r = sel && R[sel],
     pn = $('#pn');
+  const out = !r && sel && (H.surroundings || []).find(s => s.id === sel);
+  if (out) return outsidePanel(out, pn);
   const used = new Set(
     Object.values(R)
       .filter(x => onPlan(x) && (isRoom(x) || isOutdoor(x)))
