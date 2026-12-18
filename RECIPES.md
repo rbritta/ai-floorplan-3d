@@ -50,6 +50,12 @@ Every object is in a layer: `camera` in `cameras`, `floodlight`, `pendant` and `
 2. `items --layer cameras` lists them; `render --only cameras,lights --view top` shows only those; `render --night` turns the lights on.
 3. On the pages, the *Layers* menu shows or hides each layer, and *Night* turns the lights on.
 
+## Look at the street around the house
+
+1. Put the plan on the Earth once: the latitude and longitude of the corner x=0 y=0 of the lot (from the city cadastre, or a map) with `house-set geo.lat=... geo.lon=...`, and the north arrow (`north.angle`). `geo` then lists the corners of the lot: check them against the map.
+2. `geo <x> <y>` for a point on the street or the sidewalk gives a Street View link from there, looking at the lot (`--toward x,y` to look elsewhere). In 3D, tap the street and use *Street View from here*.
+3. Street View images are for looking: Google's terms do not let them be kept. To keep a view, photograph the place or `import` your own pictures, then `link` them to the street or sidewalk (give it an `id` in `surroundings`) so a tap on it shows them.
+
 ## Sort the photos by room
 
 1. `sheet --unassigned` puts the photos without a room into one image, with the id on each.

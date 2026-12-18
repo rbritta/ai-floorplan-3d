@@ -12,6 +12,7 @@
 - Kinds `cooktop` (for islands), `wall` (a stub or half wall, with a slatted finish in its accent; up to the ceiling) and `guitar`; a sink from 0.8 m wide has two basins; a `structure` layer.
 - Folding doors (`opens: fold`), and sliding doors in several panels (`leaves`), with glass panes (`glass`): balcony doors.
 - In 3D, objects stand on the top of the floor, so a rug shows.
+- The plan on the Earth (house.json `geo`): `geo <x> <y>` gives latitude, longitude and links to the map and to Street View from there; a *Street View from here* button in 3D. Left out of the static copy.
 - Streets and sidewalks (`surroundings` with an `id`) take photos with `link`; a tap on them in 3D shows the views from outside, and the static copy carries them.
 - An open side can be closed with glass below its beam (window `glass` with `open`).
 - Wardrobes with sliding doors (`opens: slide`) and a door count (`leaves`, also on cabinets); pieces turned off the grid (`rot: 45`), drawn turned in 3D and on the plan; `office-chair` and `shower` kinds; `place` takes the centre along the wall as `x=` or `y=`, and says which window of that wall a piece stands in front of.

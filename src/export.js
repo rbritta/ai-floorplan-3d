@@ -252,7 +252,8 @@ export function staticCopy(H, dir, { photos = true, allPhotos = false, notes = f
     if (Array.isArray(o)) return o.map(clean);
     const out = {};
     for (const [k, v] of Object.entries(o))
-      if (!['notes', 'note', 'origin', 'source', 'sha1', 'removedBecause'].includes(k)) out[k] = clean(v);
+      // geo is where the house is: private, like the notes
+      if (!['notes', 'note', 'origin', 'source', 'sha1', 'removedBecause', 'geo'].includes(k)) out[k] = clean(v);
     return out;
   };
   const write = (rel, data) => {

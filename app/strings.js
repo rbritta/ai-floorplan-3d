@@ -36,6 +36,7 @@ const en = {
   ceiling: 'ceiling',
   walkIn: 'Walk in',
   outside: 'See from outside',
+  streetView: 'Street View from here',
   noPhoto: 'No photos.',
   // plan
   titlePlan: 'Plan',
@@ -258,6 +259,7 @@ const ptBR = {
   ceiling: 'pé-direito',
   walkIn: 'Entrar',
   outside: 'Ver de fora',
+  streetView: 'Street View daqui',
   noPhoto: 'Sem foto.',
   titlePlan: 'Planta',
   see3d: 'Ver em 3D',

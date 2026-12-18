@@ -28,6 +28,9 @@ import {
   floorOf,
   grid,
   checkHouse,
+  toGeo,
+  mapLinks,
+  headingOnPlan,
 } from '../src/core.js';
 
 const house = JSON.parse(fs.readFileSync(new URL('./fixtures/small-house/house.json', import.meta.url)));
@@ -431,4 +434,24 @@ test('a door on another level stays when a room side moves', () => {
       { id: 'd1', name: 'd1', type: 'door', x: 3, y: 5, w: 0.9, level: 3 },
     ];
   assert.deepEqual(carryOpenings(before, after, doors, 0.15), { d0: { y: 6 } });
+});
+
+test('the plan on the Earth: a point of the plan as lat, lon, and links to the map and Street View', () => {
+  // a 15 × 25 m lot whose top looks 31.8° east of north, its corner 0, 0 placed from a city cadastre
+  const h = { lot: { width: 15, depth: 25 }, north: { angle: -31.8 }, geo: { lat: -23.410793546, lon: -51.889833974 } };
+  const near = (p, lat, lon) =>
+    assert.ok(Math.abs(p.lat - lat) < 2e-6 && Math.abs(p.lon - lon) < 2e-6, JSON.stringify(p));
+  near(toGeo(h, 15, 0), -23.410865161, -51.88970936);
+  near(toGeo(h, 15, 25), -23.411056837, -51.889838692);
+  assert.equal(toGeo({ lot: h.lot }, 1, 1), null, 'no geo, no place');
+  assert.equal(headingOnPlan({}, [0, 10], [0, 0]), 0, 'without a north arrow the top of the plan is north');
+  assert.equal(headingOnPlan({}, [0, 0], [10, 0]), 90);
+  assert.equal(headingOnPlan(h, [0, 10], [0, 0]), 32);
+  const l = mapLinks(h, 20, 3);
+  assert.match(
+    l.streetView,
+    /^https:\/\/www\.google\.com\/maps\/@\?api=1&map_action=pano&viewpoint=-23\.\d+,-51\.\d+&heading=\d+/,
+  );
+  assert.match(l.osm, /openstreetmap\.org/);
+  assert.equal(mapLinks({}, 1, 1), null);
 });

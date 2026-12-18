@@ -133,6 +133,7 @@ export const HOUSE_KEYS = [
   'labels',
   'north',
   'layers',
+  'geo',
 ];
 /** Keys the tool writes on every change of house.json: not set by hand. */
 export const HOUSE_STAMP = ['format', 'version', 'updated', 'origin', 'note'];
@@ -141,6 +142,7 @@ export const HOUSE_FIELDS = table({
   defaults: ['ceilingHeight', 'wetCeilingHeight', 'wallThickness', 'parapet', 'wall', 'ceiling', 'beam', 'floors'],
   baseImage: ['file', 'x', 'y', 'width', 'height', 'opacity', 'angle', 'notes'],
   north: ['x', 'y', 'angle'],
+  geo: ['lat', 'lon', 'x', 'y'],
 });
 // the entries of the lists in house.json: { key: kind }, with required keys marked by "!"
 export const FENCE_TYPES = ['wall', 'railing', 'gate', 'feature'];
@@ -187,6 +189,8 @@ const RANGES = table({
   'baseImage.width': [0, 5000],
   'baseImage.height': [0, 5000],
   'baseImage.opacity': [0, 1, true],
+  'geo.lat': [-90, 90, true],
+  'geo.lon': [-180, 180, true],
 });
 const isNum = v => typeof v === 'number' && Number.isFinite(v);
 /** A path inside a folder: relative, with no ".." and no drive. */
@@ -2385,4 +2389,48 @@ export function summary(house, items, scenario) {
   );
   sec('off the plan', d.offPlan, r => `${r.id} "${r.name}" ${r.type}`);
   return lines.join('\n');
+}
+
+// ---------- the plan on the Earth ----------
+// house.json geo { lat, lon, x, y } says where one point of the plan is (x, y: 0, 0 by default); the north arrow
+// (north.angle) turns the plan. That is enough to put any point of the plan on a map, and to open Google Maps or
+// Street View there: links only, nothing is downloaded (Google's terms do not let Street View images be kept).
+const M_PER_DEGREE = 111320;
+/** The way along the plan, in metres east and north: dx to the right of the plan, up towards its top (y-). */
+function onEarth(h, dx, up) {
+  const t = (-((h.north && Number(h.north.angle)) || 0) * Math.PI) / 180; // bearing of the plan's top
+  return { east: dx * Math.cos(t) + up * Math.sin(t), north: -dx * Math.sin(t) + up * Math.cos(t) };
+}
+/** A point of the plan as { lat, lon }, or null when house.json has no geo. */
+export function toGeo(h, x, y) {
+  const g = h && h.geo;
+  if (!g || !isNum(g.lat) || !isNum(g.lon)) return null;
+  const { east, north } = onEarth(h, x - (g.x || 0), (g.y || 0) - y);
+  return {
+    lat: r6(g.lat + north / M_PER_DEGREE),
+    lon: r6(g.lon + east / (M_PER_DEGREE * Math.cos((g.lat * Math.PI) / 180))),
+  };
+}
+/** Compass heading (0 = north, clockwise) from one plan point to another. */
+export function headingOnPlan(h, [x0, y0], [x1, y1]) {
+  const { east, north } = onEarth(h, x1 - x0, y0 - y1);
+  return Math.round(((Math.atan2(east, north) * 180) / Math.PI + 360) % 360);
+}
+/**
+ * Links for a plan point: Google Maps and OpenStreetMap there, and Street View from there looking towards `toward`
+ * (the middle of the lot by default). Null when house.json has no geo.
+ */
+export function mapLinks(h, x, y, toward = null) {
+  const p = toGeo(h, x, y);
+  if (!p) return null;
+  const lot = h.lot || {},
+    heading = headingOnPlan(h, [x, y], toward || [(lot.width || 0) / 2, (lot.depth || 0) / 2]),
+    at = `${p.lat},${p.lon}`;
+  return {
+    ...p,
+    heading,
+    map: `https://www.google.com/maps/search/?api=1&query=${at}`,
+    streetView: `https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${at}&heading=${heading}&pitch=0&fov=80`,
+    osm: `https://www.openstreetmap.org/?mlat=${p.lat}&mlon=${p.lon}#map=20/${p.lat}/${p.lon}`,
+  };
 }

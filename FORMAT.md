@@ -138,6 +138,7 @@ A door has no `h`: the wall gives the depth of the opening. An older file with `
 | `references` | `areas: { source, usable, built }` and `outlines: [{ name, points: [[x,y]...] }` or `{ name, rect: [x0,y0,x1,y1], thin }]` |
 | `labels` | texts on the editor: `{ text, x, y, angle, style: "street" }` |
 | `north` | `{ x, y, angle }`: the north arrow on the plan, at x, y, turned by `angle` degrees. It does not turn the sun in the 3D view, whose light is fixed and only illustrative |
+| `geo` | `{ lat, lon, x, y }`: where one point of the plan is on the Earth (x and y are 0 when left out). With the north arrow it places every point: `geo <x> <y>` gives its latitude and longitude and links to Google Maps, OpenStreetMap and Street View from there, and in 3D a tap on a street, a sidewalk or an outdoor area shows a *Street View from here* button. Links only: nothing is downloaded. Private like the notes: the static copy leaves it out unless `--with-notes` |
 | `layers` | `{ key: { name, color, hidden } }`: the name and colour a layer shows in the *Layers* menu, and `hidden: true` to start hidden. Optional: the known layers have a name and colour of their own |
 
 Fence types:

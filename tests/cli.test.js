@@ -528,6 +528,22 @@ test('a street or sidewalk of house.json takes photos by its id, and the static 
   await assert.rejects(runIn(d, 'house-set', 'surroundings.3.photos=7'), /list/);
 });
 
+test('geo puts the plan on the Earth, with Street View links; the static copy leaves it out', async () => {
+  const d = copyOf('geo'),
+    site = path.join(tmp, 'site-geo');
+  await assert.rejects(runIn(d, 'geo'), /no geo/);
+  await assert.rejects(runIn(d, 'house-set', 'geo.lat=123'), /geo\.lat goes from -90 to 90/);
+  await runIn(d, 'house-set', 'geo.lat=-23.41', 'geo.lon=-51.89');
+  const g = await jsonIn(d, 'geo');
+  assert.equal(g.corners.length, 4);
+  assert.deepEqual([g.corners[0].lat, g.corners[0].lon], [-23.41, -51.89]);
+  const p = await jsonIn(d, 'geo', '5', '-3', '--toward', '5,10');
+  assert.equal(p.heading, 180, 'from the street, looking at the house');
+  assert.match(p.streetView, /map_action=pano&viewpoint=-23\.409973,-51\.889951&heading=180/);
+  await runIn(d, 'export', '--static', site);
+  assert.doesNotMatch(fs.readFileSync(path.join(site, 'house.json'), 'utf8'), /"geo"/);
+});
+
 test('the static copy takes only the photos on show and leaves the notes out', async () => {
   const d = copyOf('static-photos'),
     site = path.join(tmp, 'site-photos');

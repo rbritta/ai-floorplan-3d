@@ -20,6 +20,7 @@ import {
   fmt,
   esc,
   COLOR,
+  mapLinks,
 } from './core.js';
 import { furnitureParts, heightOf, layerOf, partsBox, turnOf } from './furniture.js';
 import { layersMenu, layerInfo, overlaySwitch } from './layers.js';
@@ -786,6 +787,14 @@ function enter(id, from = 'x-y-') {
 // ---------- picking by tap ----------
 const ray = new THREE.Raycaster(),
   mp = new THREE.Vector2();
+let tapAt = null; // where on the plan the last tap landed
+/** A button that opens Street View where the tap landed, looking at the lot, when house.json has geo. */
+const streetViewButton = () => {
+  const l = tapAt && mapLinks(H, tapAt[0], tapAt[1]);
+  return l ? `<button id="b-sv" data-url="${esc(l.streetView)}">${esc(T.streetView)}</button>` : '';
+};
+const wireStreetView = () =>
+  $('#b-sv')?.addEventListener('click', e => window.open(e.currentTarget.dataset.url, '_blank', 'noopener'));
 let down = null;
 renderer.domElement.addEventListener('pointerdown', e => {
   down = [e.clientX, e.clientY];
@@ -798,6 +807,7 @@ renderer.domElement.addEventListener('pointerup', e => {
   ray.setFromCamera(mp, cam);
   const h = ray.intersectObjects(G.children, true).find(x => x.object.userData.id);
   sel = h ? h.object.userData.id : null;
+  tapAt = h ? [h.point.x, h.point.z] : null;
   paint();
   panel();
 });
@@ -807,10 +817,11 @@ renderer.domElement.addEventListener('pointerup', e => {
 function outsidePanel(s, pn) {
   const ps = s.photos || [];
   pn.innerHTML = `<h2>${esc(s.name || s.id)}</h2><p class="mu">${f2(s.x1 - s.x0)} × ${f2(s.y1 - s.y0)} m</p>
-  <div class="bts"><button id="b-out">${esc(T.outside)}</button></div>
+  <div class="bts"><button id="b-out">${esc(T.outside)}</button>${streetViewButton()}</div>
   ${ps.length ? `<div class="ths">${ps.map((f, i) => `<button class="th" data-i="${i}"><img src="photos/thumbs/${esc(f)}.jpg" alt="${esc(f)}" loading="lazy"><span>${esc(f)}</span></button>`).join('')}</div>` : `<p class="mu">${esc(T.noPhoto)}</p>`}
   ${s.notes ? `<div class="note">${esc(s.notes)}</div>` : ''}`;
   $('#b-out').addEventListener('click', () => setView('open'));
+  wireStreetView();
   for (const t of pn.querySelectorAll('.th'))
     t.addEventListener('click', () => {
       lbL = ps;
@@ -845,11 +856,12 @@ function panel() {
     m = MAT[floorOf(r, H)] || {};
   const win = Object.values(R).filter(j => isWindow(j) && j.room === r.id);
   pn.innerHTML = `<h2>${esc(r.name)}</h2><p class="mu">${f2(c - a)} × ${f2(e - b)} m · ${esc(m.name || floorOf(r, H))}${m.source ? ` (${esc(m.source)})` : ''}${isRoom(r) ? ` · ${esc(T.ceiling)} ${f2(ceilingOf(r, H))} m` : ''}</p>
-  <div class="bts">${isRoom(r) ? `<button class="pri" id="b-in">${esc(T.walkIn)}</button>` : ''}<button id="b-out">${esc(T.outside)}</button></div>
+  <div class="bts">${isRoom(r) ? `<button class="pri" id="b-in">${esc(T.walkIn)}</button>` : ''}<button id="b-out">${esc(T.outside)}</button>${isOutdoor(r) ? streetViewButton() : ''}</div>
   ${ps.length ? `<div class="ths">${ps.map((f, i) => `<button class="th" data-i="${i}"><img src="photos/thumbs/${esc(f)}.jpg" alt="${esc(f)}" loading="lazy"><span>${esc(f)}</span></button>`).join('')}</div>` : `<p class="mu">${esc(T.noPhoto)}</p>`}
   ${win.length ? `<div class="note">${win.map(j => `<b>${esc(j.name)}</b>${j.photos && j.photos.length ? ` (${esc(j.photos.join(', '))})` : ''}${j.notes ? ': ' + esc(j.notes) : ''}`).join('<br>')}</div>` : ''}
   ${r.notes ? `<div class="note">${esc(r.notes)}</div>` : ''}`;
   $('#b-in')?.addEventListener('click', () => enter(r.id));
+  wireStreetView();
   $('#b-out').addEventListener('click', () => setView('open'));
   for (const t of pn.querySelectorAll('.th'))
     t.addEventListener('click', () => {
