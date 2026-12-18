@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- The example house is furnished room by room (drawn furniture, lights, cameras, a car as a glTF model, groups and layers) and has a second scenario, *After renovation*, kept as an overlay on the first: the demo and `new-house --example` show both.
 - Fixed, videos: `serve` no longer stops when ffmpeg is missing or fails early (the video ends as failed, with why); the server's queue leaves a video the `video` command is making, and takes again one left half made by a process that is gone; a take deleted while it is made stops; the same take is never made twice at once; a video watched and left half way lets go of its file.
 - A take that does not reach the server is kept: the page offers to send it again, to save it as `take.json` or to let it go. A take keeps at most 30 camera positions a second, and ends at 15 minutes however late the page stops.
 - Fixed, plan editor: a field typed and left by a click on another item was saved to that other item (and undo then made it a copy of the first); undo puts back only what its step changed, so it no longer takes away what someone else wrote meanwhile; a room deleted comes back with its windows; Delete asks again for each item; an object made a room is saved; an id deleted on the page is not given to a new item.

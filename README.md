@@ -4,7 +4,7 @@ A toolkit that lets an AI agent build a 3D model of a house and keep it accurate
 
 [![CI](https://github.com/rbritta/ai-floorplan-3d/actions/workflows/ci.yml/badge.svg)](https://github.com/rbritta/ai-floorplan-3d/actions/workflows/ci.yml) [![Release](https://img.shields.io/github/v/release/rbritta/ai-floorplan-3d)](https://github.com/rbritta/ai-floorplan-3d/releases) [![License: MIT](https://img.shields.io/github/license/rbritta/ai-floorplan-3d)](LICENSE)
 
-[![The example house in 3D with the roof off: a single-storey house on a corner lot with an office, three bedrooms, living room, kitchen, covered terrace, garage and pool, with the legend of floor materials on the side](docs/example-3d.jpg)](https://rbritta.github.io/ai-floorplan-3d/3d.html)
+[![The example house in 3D with the roof off: a single-storey house on a corner lot with an office, three bedrooms, living room, kitchen, covered terrace, garage and pool, furnished room by room, with the layers panel on the side](docs/example-3d.jpg)](https://rbritta.github.io/ai-floorplan-3d/3d.html)
 
 **Live demo:** the example house [in 3D](https://rbritta.github.io/ai-floorplan-3d/3d.html) and [on the plan](https://rbritta.github.io/ai-floorplan-3d/plan.html), a read-only copy made by `export --static` and served as plain files (`?edit=1` edits a copy kept in your browser).
 
@@ -39,23 +39,23 @@ npm test
 
 ```
 Example house · scenario As it is v1 · lot 15 × 25 m · walls 15 cm
-areas: rooms 231.91 m², usable 219.97, built 242.37, rooms + garage 276.14 (reference: built 240.0)
+areas: rooms 231.98 m², usable 219.78, built 242.45, rooms + garage 276.21 (reference: built 240.0)
 rooms:
-  office "Office" living: x 8.5–13.4, y 2.05–6.4 (4.9 × 4.35 m), L-shaped: cut by powder, net 20.08 m² (usable 19.36) floor tile ceiling 5.4
-  powder "Powder room" bathroom: x 7–8.95, y 2.05–4.8 (1.95 × 2.75 m), 5.36 m² (usable 4.82, inside 1.8 × 2.68) floor tile ceiling 2.6
-  … 13 more
+  office "Office" living: x 8.5–13.4, y 2.05–5.4 (4.9 × 3.35 m), L-shaped: cut by powder, net 15.52 m² (usable 14.87) floor tile ceiling 5.4
+  powder "Powder room" bathroom: x 7–8.95, y 2.05–4.05 (1.95 × 2.0 m), 3.9 m² (usable 3.47, inside 1.8 × 1.93) floor tile ceiling 2.6
+  … 14 more
 outdoor:
-  garage "Garage" garage: x 7.6–14.85, y 15.4–21.5 (7.25 × 6.1 m), 44.23 m² floor pavers
-  … 6 more
+  garage "Garage" garage: x 7.6–14.85, y 15.4–21.5 (7.25 × 6.1 m), L-shaped: cut by wall-garden, net 44.02 m² floor concrete
+  … 7 more
 objects:
   pool-pump "Pool pump" object: x 13.95–14.65, y 23.95–24.6 (0.7 × 0.65 m), 0.46 m² height 0.8
-  … 20 more
+  … 116 more
 doors:
-  d-entry "Front door" pivot 1.0 m on line x=13.4 from 4.2 to 5.2 between office and outside, opens into office (pivot at y=4.45)
-  … 15 more
+  d-entry "Front door" pivot 1.0 m on line x=13.4 from 4.2 to 5.2 between office and outside, opens into office (pivot at y=4.95)
+  … 16 more
 windows:
-  w-office "Office glass front" in office wall x+ 2.0 m center y=3.15 sill 0 top -0.3
-  … 5 more
+  w-office "Office glass front" in office wall x+ 2.1 m center y=3.1 sill 0 top 2.5
+  … 9 more
 ```
 
 *rooms* is the room rectangles; *usable*, their floor without the walls; *built*, floor and walls; *rooms + garage* adds the garages. *inside* is what a tape measure reads from wall face to wall face ([how walls are placed](FORMAT.md#rooms-outdoor-areas-and-objects); `edge <room> <side> <metres> --inside` takes a tape measure as it is). `validate` finds what a person would see on site: walls drawn twice a few centimetres apart, a door off its wall or wider than it, a room with no way in from outside, an outer wall past the lot line. A wall typed 10 cm off is the kind of thing it catches:
@@ -87,7 +87,7 @@ Every change is saved as a new version; `history` lists them with the note of ea
 
 With `--json`, an error comes out as JSON too.
 
-![The plan editor with the example house: rooms in colour on a metre grid with their walls, doors with their swing, furniture as boxes, and the list of rooms with their areas and usable floor](docs/example-plan.jpg)
+![The plan editor with the example house: rooms in colour on a metre grid with their walls, doors with their swing, furniture drawn from above, and the list of rooms with their areas and usable floor](docs/example-plan.jpg)
 
 ### Optional tools
 
@@ -134,7 +134,7 @@ House data (photos, plans, aerial photos) lives in each house's own folder, outs
 
 ## Background
 
-ai-floorplan-3d was made to keep the plan of a real house: traced over an aerial photo of the lot and checked room by room against 54 photos, with the loop in [What an agent does with it](#what-an-agent-does-with-it). That house and its photos stay private; the example here is not that house.
+ai-floorplan-3d was made to keep the plan of a real house: traced over an aerial photo of the lot and checked room by room against 54 photos, with the loop in [What an agent does with it](#what-an-agent-does-with-it). That house's photos, notes and address stay private: the example here has none of them.
 
 ## License
 

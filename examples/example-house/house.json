@@ -27,56 +27,55 @@
  },
  "materials": {
   "wood": {
-   "color": "#d6bb98",
-   "name": "Light oak floor"
+   "color": "#c9a37c",
+   "name": "Wood floor"
   },
   "tile": {
-   "color": "#efebe4",
+   "color": "#e9e4db",
    "name": "Light porcelain tile"
   },
   "tileGrey": {
-   "color": "#d9d4cc",
-   "name": "Warm grey tile"
+   "color": "#b9b5ae",
+   "name": "Grey porcelain tile"
   },
   "bathroom": {
-   "color": "#e7e3dc",
+   "color": "#dedad3",
    "name": "Bathroom tile"
   },
   "concrete": {
-   "color": "#cfccc5",
+   "color": "#a5a49f",
    "name": "Concrete"
   },
-  "pavers": {
-   "color": "#d7d2c8",
-   "name": "Pavers"
-  },
   "grass": {
-   "color": "#a3c585",
+   "color": "#6e9a48",
    "name": "Grass"
   },
+  "turf": {
+   "color": "#4f9c3a",
+   "name": "Artificial grass"
+  },
   "water": {
-   "color": "#86cbe0",
-   "name": "Pool",
-   "glossy": true
+   "color": "#2f7fc1",
+   "glossy": true,
+   "name": "Pool"
   },
   "stone": {
-   "color": "#e6dcc8",
-   "name": "Stone"
+   "color": "#d8cbb0",
+   "name": "Stone edge"
   },
   "wall": {
-   "color": "#f6f3ee",
+   "color": "#f1eee8",
    "name": "Wall"
   },
   "ceiling": {
-   "color": "#f8f6f2",
+   "color": "#f3f1ec",
    "name": "Ceiling"
   },
   "beam": {
-   "color": "#c29b74",
+   "color": "#a8784e",
    "name": "Wood (beams and ceiling)"
   },
   "relief": {
-   "color": "#ece6dc",
    "pattern": "relief",
    "name": "3D cladding"
   }
@@ -89,7 +88,7 @@
    "y0": -40,
    "y1": 65,
    "level": -0.03,
-   "color": "#cdd3bd"
+   "color": "#8f9478"
   },
   {
    "name": "Lot",
@@ -98,43 +97,47 @@
    "y0": 0,
    "y1": 25,
    "level": 0,
-   "color": "#b2cb95"
+   "color": "#7fa05a"
   },
   {
+   "id": "front-street",
    "name": "Front street",
    "x0": -40,
    "x1": 55,
-   "y0": -10.7,
-   "y1": -2.9,
+   "y0": -10.65,
+   "y1": -2.85,
    "level": -0.01,
-   "color": "#9b9894"
+   "color": "#5f5a55"
   },
   {
+   "id": "side-street",
    "name": "Side street",
-   "x0": 19.5,
-   "x1": 27.3,
+   "x0": 18,
+   "x1": 25.8,
    "y0": -40,
    "y1": 65,
    "level": -0.01,
-   "color": "#9b9894"
+   "color": "#5f5a55"
   },
   {
+   "id": "front-sidewalk",
    "name": "Front sidewalk",
    "x0": -40,
-   "x1": 19.5,
-   "y0": -2.9,
+   "x1": 18,
+   "y0": -2.85,
    "y1": 0,
    "level": 0,
-   "color": "#e8e3d9"
+   "color": "#cfcac0"
   },
   {
+   "id": "side-sidewalk",
    "name": "Side sidewalk",
    "x0": 15,
-   "x1": 19.5,
-   "y0": -2.9,
+   "x1": 18,
+   "y0": -2.85,
    "y1": 65,
    "level": 0,
-   "color": "#e8e3d9"
+   "color": "#cfcac0"
   }
  ],
  "fences": [
@@ -147,18 +150,6 @@
    "to": [
     15,
     0
-   ],
-   "type": "railing"
-  },
-  {
-   "name": "Corner railing",
-   "from": [
-    15,
-    0
-   ],
-   "to": [
-    15,
-    5.4
    ],
    "type": "railing"
   },
@@ -185,10 +176,11 @@
    ],
    "to": [
     15,
-    16.45
+    14
    ],
    "type": "wall",
-   "color": "#ece7df"
+   "height": 2.2,
+   "color": "#b9bab6"
   },
   {
    "name": "Garage gate",
@@ -200,8 +192,7 @@
     15,
     20.45
    ],
-   "type": "gate",
-   "gateColor": "#9a948c"
+   "type": "gate"
   },
   {
    "name": "Side wall (back)",
@@ -211,23 +202,23 @@
    ],
    "to": [
     15,
-    25
+    25.01
    ],
    "type": "wall",
-   "color": "#ece7df"
+   "height": 2.2,
+   "color": "#b9bab6"
   },
   {
    "name": "Back wall",
    "from": [
     0,
-    25
+    24.93
    ],
    "to": [
     15,
-    25
+    24.93
    ],
-   "type": "wall",
-   "color": "#ece7df"
+   "type": "wall"
   },
   {
    "name": "Left wall",
@@ -237,10 +228,102 @@
    ],
    "to": [
     0,
-    25
+    25.01
+   ],
+   "type": "wall"
+  },
+  {
+   "name": "Garden recess (front side)",
+   "from": [
+    15,
+    14
+   ],
+   "to": [
+    14.4,
+    14
    ],
    "type": "wall",
-   "color": "#ece7df"
+   "height": 2.2,
+   "color": "#b9bab6"
+  },
+  {
+   "name": "Garden recess (back)",
+   "from": [
+    14.4,
+    14
+   ],
+   "to": [
+    14.4,
+    16
+   ],
+   "type": "wall",
+   "height": 2.2,
+   "color": "#b9bab6"
+  },
+  {
+   "name": "Garden recess (gate side)",
+   "from": [
+    14.4,
+    16
+   ],
+   "to": [
+    15,
+    16
+   ],
+   "type": "wall",
+   "height": 2.2,
+   "color": "#b9bab6"
+  },
+  {
+   "name": "Side wall (before the gate)",
+   "from": [
+    15,
+    16
+   ],
+   "to": [
+    15,
+    16.45
+   ],
+   "type": "wall",
+   "height": 2.2,
+   "color": "#b9bab6"
+  },
+  {
+   "name": "Corner railing",
+   "from": [
+    15,
+    0
+   ],
+   "to": [
+    15,
+    4.3
+   ],
+   "type": "railing"
+  },
+  {
+   "name": "Front gate",
+   "from": [
+    15,
+    4.35
+   ],
+   "to": [
+    15,
+    5.27
+   ],
+   "type": "railing",
+   "curb": 0
+  },
+  {
+   "name": "Corner railing (after the gate)",
+   "from": [
+    15,
+    5.32
+   ],
+   "to": [
+    15,
+    5.4
+   ],
+   "type": "railing"
   }
  ],
  "labels": [
@@ -252,7 +335,7 @@
   },
   {
    "text": "Side Street",
-   "x": 16.4,
+   "x": 16.5,
    "y": 12.5,
    "angle": 90,
    "style": "street"
