@@ -17,6 +17,8 @@ import {
   fmt,
   ITEM_ID,
   toNumber,
+  isWindow,
+  windowLine,
 } from '../core.js';
 import { FURNITURE, PRESETS, LAYERS, KINDS, FACINGS, layerOf, heightOf } from '../furniture.js';
 import { pairs } from './plan.js';
@@ -48,6 +50,25 @@ function innerFaces(h, items, room) {
     T = wallThickness(h),
     cut = s => (sides[s] === 'shared' ? T / 2 : 0);
   return [x0 + cut('x-'), y0 + cut('y-'), x1 - cut('x+'), y1 - cut('y+')];
+}
+
+/** The windows of the room on the wall a piece stands against that it covers: along that wall and in height. */
+function coversWindows(house, items, room, wall, me) {
+  const [x0, y0, x1, y1] = box(me),
+    [a, b] = wall[0] === 'y' ? [x0, x1] : [y0, y1],
+    z0 = Number(me.z) || 0,
+    z1 = z0 + heightOf(me),
+    out = [];
+  if (me.kind === 'rug' || me.kind === 'curtain') return out;
+  for (const w of items) {
+    if (!isWindow(w) || w.room !== room.id || (w.wall || 'x+') !== wall) continue;
+    const l = windowLine(w, room);
+    if (!l) continue;
+    const sill = w.sill ?? 0.9,
+      top = (w.top ?? 2.2) < 0 ? ceilingOf(room, house) + w.top : (w.top ?? 2.2);
+    if (Math.min(b, l.b) - Math.max(a, l.a) > 0.02 && Math.min(z1, top) > Math.max(z0, sill)) out.push(w.id);
+  }
+  return out;
 }
 
 /** Objects on the same level whose footprint and height overlap the box, by how much (in cm, the smaller side). */
@@ -183,8 +204,8 @@ export default [
       'space between the wall and its back. Without wall= it stands in the middle of the room (or at x= y=), facing y+\n' +
       'unless facing= says. across= deep= height= change the size; any object field goes along (name=, color=, z=, layer=).\n' +
       'A model of the house (models lists them) goes in at its real size and is drawn from its glTF file in 3D.\n' +
-      'An id that exists is placed again, keeping its other fields. The answer says what it overlaps and where it sticks\n' +
-      'out of the room.',
+      'An id that exists is placed again, keeping its other fields. The answer says what it overlaps, where it sticks\n' +
+      'out of the room and which window of that wall it stands in front of.',
     args: [2, Infinity],
     run: ({ args, change, done, house }) => {
       const [id, what, ...rest] = args;
@@ -295,7 +316,8 @@ export default [
         const me = byId(c, id),
           [a, b, e, f] = box(me),
           hit = overlaps(c.items, me),
-          past = faces ? sticksOut(faces, me) : {};
+          past = faces ? sticksOut(faces, me) : {},
+          covers = room && own.wall ? coversWindows(h, c.items, room, own.wall, me) : [];
         extra = {
           ...(p.model ? { model: p.model } : {}),
           kind: p.kind,
@@ -305,6 +327,7 @@ export default [
           layer: layerOf(me),
           overlaps: hit,
           sticksOut: past,
+          covers,
         };
         said =
           ` at x ${r3(a)}–${r3(e)} y ${r3(b)}–${r3(f)} (${fmt(e - a)} × ${fmt(f - b)}), facing ${facing}` +
@@ -313,7 +336,8 @@ export default [
             ? `; sticks out of ${room.id} ${Object.entries(past)
                 .map(([s, cm]) => `${cm} cm on ${s}`)
                 .join(', ')}`
-            : '');
+            : '') +
+          (covers.length ? `; in front of window ${covers.join(', ')}` : '');
       });
       done(`${id} placed${said}`, r, extra);
     },
