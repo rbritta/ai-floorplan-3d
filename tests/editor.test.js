@@ -798,3 +798,34 @@ test(
     }
   },
 );
+
+test(
+  'the 3D draws a frame only when something in the picture changed, and skips the lamps out of reach',
+  { timeout: 120000 },
+  async t => {
+    if (skip || noWebgl) return t.skip(skip || noWebgl);
+    const p = await pageOf(base + '3d.html?lang=en&night=1', { width: 1000, height: 640 });
+    try {
+      const frames = () => p.evaluate(() => window.floorplan3d.frames);
+      await p.waitForTimeout(1200);
+      const still = await frames();
+      await p.waitForTimeout(1500);
+      assert.ok((await frames()) - still <= 2, 'a page left alone draws next to nothing');
+      // the camera, or what is picked: frames again
+      const before = await frames();
+      await p.evaluate(() => window.floorplan3d.pos([12, 9, -6], [5, 0, 8]));
+      assert.ok(await until(async () => (await frames()) > before, 3000), 'a camera that moved is drawn');
+      const picked = await frames();
+      await p.evaluate(() => window.floorplan3d.select('bedroom'));
+      assert.ok(await until(async () => (await frames()) > picked, 3000), 'an item picked is drawn');
+      // the vendored three.js still has the line this page changes (app/3d.js, at the top)
+      assert.match(
+        await p.evaluate(() => window.THREE.ShaderChunk.lights_fragment_begin),
+        /if \( directLight\.visible \) RE_Direct\(/,
+      );
+      assert.deepEqual(p.errors, []);
+    } finally {
+      await p.close();
+    }
+  },
+);

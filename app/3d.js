@@ -22,7 +22,7 @@ import {
   COLOR,
   mapLinks,
 } from './core.js';
-import { furnitureParts, heightOf, layerOf, partsBox, turnOf, variantsOf } from './furniture.js';
+import { furnitureParts, heightOf, layerOf, mergeLamps, partsBox, turnOf, variantsOf } from './furniture.js';
 import { layersMenu, layerInfo, keepOpen } from './layers.js';
 import {
   takeRecorder,
@@ -34,6 +34,7 @@ import {
   changes,
   meshBoxes,
   threeFlash,
+  pacer,
 } from './record.js';
 import { connect } from './data.js';
 import { pickLocale, stringsFor, applyStrings, fill } from './strings.js';
@@ -62,6 +63,12 @@ const f2 = n => fmt(n, locale);
 applyStrings(T);
 const stage = $('#stage');
 THREE.ColorManagement.legacyMode = false;
+// A lamp out of reach adds nothing to a point of the picture, yet the shader would work its whole light out there.
+// With a lamp in every room, a point of the house is in reach of a few of them: the others are skipped.
+THREE.ShaderChunk.lights_fragment_begin = THREE.ShaderChunk.lights_fragment_begin.replaceAll(
+  'RE_Direct( directLight, geometry, material, reflectedLight );',
+  'if ( directLight.visible ) RE_Direct( directLight, geometry, material, reflectedLight );',
+);
 /** Without WebGL there is no 3D: say so instead of loading forever. */
 function newRenderer() {
   try {
@@ -72,7 +79,8 @@ function newRenderer() {
   }
 }
 const renderer = newRenderer();
-renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+const FULL = Math.min(devicePixelRatio, 2);
+renderer.setPixelRatio(FULL);
 renderer.outputEncoding = THREE.sRGBEncoding;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -158,6 +166,15 @@ function cube(x0, x1, y0, y1, z0, z1, m, sh = true) {
 }
 // lights of the night view, filled while building
 let lamps = [];
+// what the loop draws next: `redraw()` asks for frames after anything that changes the picture
+let due = 3, // frames still to draw
+  moved = false, // the camera moved since the last frame
+  drawn = 0, // when the last frame was drawn
+  frames = 0; // frames drawn so far
+const PACE = pacer();
+function redraw(n = 2) {
+  due = Math.max(due, n);
+}
 const FACE_ANGLE = { 'x+': 0, 'y+': Math.PI / 2, 'x-': Math.PI, 'y-': -Math.PI / 2 };
 /**
  * A camera or floodlight with a target: its parts turn to look at the point, and the ground it covers shows as a
@@ -221,24 +238,34 @@ function aim(r, made, z) {
   fan.renderOrder = 2;
   G.add(fan);
 }
-/** Night view: sun and sky down, and a lamp at each light that is shown (a spot for a floodlight with a target). */
+/**
+ * Night view: sun and sky down, and a lamp at each light that is shown (a spot for a floodlight with a target). Lamps
+ * that stand close together shine as one (mergeLamps): every lamp is worked out at every point of the picture.
+ */
 function nightLights() {
   const on = LY.night;
   scene.background = new THREE.Color(on ? '#0f1824' : '#b9d3e6');
   sun.intensity = on ? 0.04 : 0.75;
+  // by night the sun is too weak for its shadows to show: leaving them out spares drawing the whole house once more
+  sun.castShadow = !on;
   hemi.intensity = on ? 0.12 : 0.8;
-  for (const { r, p, z } of lamps) {
-    const x = (p.x0 + p.x1) / 2,
-      y = (p.y0 + p.y1) / 2,
-      h = z + p.z0;
-    let l;
-    if (r.kind === 'floodlight' && r.target) {
-      l = new THREE.SpotLight('#fff1d0', 2.2, r.range || 14, ((r.fov || 60) * Math.PI) / 360, 0.4, 1.2);
-      l.target.position.set(r.target[0], z, r.target[1]);
-      G.add(l.target);
-    } else l = new THREE.PointLight('#ffe9c4', r.kind === 'strip' ? 0.35 : 0.8, r.kind === 'floodlight' ? 12 : 6, 1.6);
-    l.position.set(x, h - 0.05, y);
-    G.add(l);
+  const all = lamps.map(({ r, p, z }) => ({
+    x: (p.x0 + p.x1) / 2,
+    y: (p.y0 + p.y1) / 2,
+    h: z + p.z0 - 0.05,
+    power: r.kind === 'strip' ? 0.35 : 0.8,
+    reach: r.kind === 'floodlight' ? 12 : 6,
+    ...(r.kind === 'floodlight' && r.target ? { alone: true, r, z } : {}),
+  }));
+  for (const l of mergeLamps(all)) {
+    let o;
+    if (l.alone) {
+      o = new THREE.SpotLight('#fff1d0', 2.2, l.r.range || 14, ((l.r.fov || 60) * Math.PI) / 360, 0.4, 1.2);
+      o.target.position.set(l.r.target[0], l.z, l.r.target[1]);
+      G.add(o.target);
+    } else o = new THREE.PointLight('#ffe9c4', l.power, l.reach, 1.6);
+    o.position.set(l.x, l.h, l.y);
+    G.add(o);
   }
 }
 /** A round part of a piece of furniture (cylinder, ball or cone) filling its box. */
@@ -349,6 +376,7 @@ const area = r => r.w * r.h;
 // ---------- building the scene ----------
 // Each level is built by the core (walls, floors, openings) and raised to its elevation.
 function build() {
+  redraw();
   scene.remove(G);
   G.traverse(o => {
     if (o.geometry && !o.userData.shared) o.geometry.dispose();
@@ -455,7 +483,7 @@ function build() {
         const mesh = p.shape === 'box' ? cube(p.x0, p.x1, z + p.z0, z + p.z1, p.y0, p.y1, m) : solid(p, z, m);
         tag(mesh, r.id);
         if (mesh) made.push(mesh);
-        if (p.glow && LY.night && lamps.length < 48) lamps.push({ r, p, z });
+        if (p.glow && LY.night && lamps.length < 400) lamps.push({ r, p, z });
       }
       if (t) turn(made, r.x, r.y, t);
       else if (r.target) aim(r, made, z);
@@ -791,6 +819,7 @@ function placeLabels() {
   }
 }
 function paint() {
+  redraw();
   G.traverse(o => {
     if (o.isMesh && o.userData.id) {
       o.material = o.userData.base || (o.userData.base = o.material);
@@ -1054,17 +1083,39 @@ function resize() {
   renderer.setSize(w, h, false);
   cam.aspect = w / Math.max(h, 1);
   cam.updateProjectionMatrix();
+  redraw();
 }
 new ResizeObserver(resize).observe(stage);
 ctl.enableDamping = !matchMedia('(prefers-reduced-motion: reduce)').matches;
-function loop() {
+ctl.addEventListener('change', () => {
+  moved = true;
+  redraw();
+});
+/**
+ * A frame is drawn only when something in the picture changed: the camera, the house, what is picked, the size. A
+ * page left open costs nothing, by day or by night. While the camera moves on a machine that takes long over a frame,
+ * the frames have fewer points (pacer), and the whole picture comes back when the camera stops. A video is made
+ * of every frame, whole.
+ */
+function loop(now = performance.now()) {
   requestAnimationFrame(loop);
   // a replay sets the camera itself: the controls would pull it back into their limits
   if (!REPLAY) ctl.update();
-  FLASH.step();
+  if (FLASH.step()) redraw(1);
+  if (REC) REC.tick();
+  if (!REPLAY) {
+    if (PACE.owes(now)) redraw(1);
+    // every 2 s a frame is drawn anyway: nothing that changed the picture without saying so stays unseen
+    if (due <= 0 && now - drawn < 2000) return PACE.skip();
+    const ratio = FULL * PACE.frame(now, moved);
+    if (Math.abs(renderer.getPixelRatio() - ratio) > 1e-3) renderer.setPixelRatio(ratio);
+  }
+  due--;
+  moved = false;
+  drawn = now;
+  frames++;
   renderer.render(scene, cam);
   placeLabels();
-  if (REC) REC.tick();
 }
 
 let tb = 0,
@@ -1417,6 +1468,10 @@ window.floorplan3d = {
   },
   get items() {
     return Object.values(R);
+  },
+  /** Frames drawn so far: the number stands still while nothing in the picture changes. */
+  get frames() {
+    return frames;
   },
   /** Where the camera is and the point it looks at. */
   get camera() {

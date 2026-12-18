@@ -539,8 +539,10 @@ export function threeFlash(THREE, scene, clock) {
       live.push({ o, fill, edge, g, t0 });
     }
   };
+  /** Moves the flashes on; true while there is one, so the page draws the frame. */
   flash.step = () => {
-    const now = clock();
+    const now = clock(),
+      busy = live.length > 0;
     for (let i = live.length - 1; i >= 0; i--) {
       const m = live[i],
         t = Math.min(1, Math.max(0, (now - m.t0) / 1800)),
@@ -556,6 +558,66 @@ export function threeFlash(THREE, scene, clock) {
         live.splice(i, 1);
       }
     }
+    return busy;
   };
   return flash;
+}
+
+// ---------- the pace of the 3D page ----------
+
+/**
+ * The share of its full resolution (1 = all of it) the page draws with while the camera moves. A machine that takes
+ * long over a frame gets fewer points to draw, so turning the house stays smooth; when the camera stops, the page draws
+ * one whole picture. Nothing changes on a machine that keeps up.
+ *
+ * `frame(now, moving)` is called for every frame drawn (`now` in ms; `moving`: the camera moved since the frame before)
+ * and answers the share to draw it with. `skip()` is called when a turn of the loop draws nothing: the time until the
+ * next frame is then no measure of what a frame costs. A frame within `rest` ms of the camera's last move keeps the
+ * fewer points, so a short pause costs nothing; `owes(now)` says a whole picture is due: the camera stopped `rest` ms
+ * ago on a frame drawn with fewer points.
+ *
+ * Two frames in a row slower than `slow` ms bring the share down, towards `aim` ms a frame and never under `least`;
+ * forty in a row faster than `fast` ms bring it back up a step.
+ */
+export function pacer({ least = 0.5, slow = 50, fast = 20, aim = 33, rest = 250 } = {}) {
+  let share = 1, // while the camera moves
+    used = 1, // what the last frame was drawn with
+    last = 0, // when the last moving frame was drawn
+    chained = false, // the turn of the loop before this one drew a moving frame too
+    slows = 0,
+    fasts = 0;
+  return {
+    frame(now, moving) {
+      if (!moving) {
+        chained = false;
+        return (used = now - last < rest ? share : 1);
+      }
+      const dt = now - last;
+      if (chained) {
+        if (dt > slow) {
+          fasts = 0;
+          if (++slows >= 2) {
+            share = Math.max(least, share * Math.min(0.85, Math.max(0.5, Math.sqrt(aim / dt))));
+            slows = 0;
+          }
+        } else if (dt < fast) {
+          slows = 0;
+          if (++fasts >= 40) {
+            share = Math.min(1, share * 1.25);
+            fasts = 0;
+          }
+        } else slows = fasts = 0;
+      } else slows = fasts = 0;
+      last = now;
+      chained = true;
+      return (used = share);
+    },
+    skip() {
+      chained = false;
+    },
+    owes: now => used < 1 && now - last >= rest,
+    get share() {
+      return share;
+    },
+  };
 }

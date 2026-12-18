@@ -71,3 +71,40 @@ test('a video format keeps the biggest rectangle of its shape in the middle of t
   const f = cropFov(50, 900, 450);
   assert.ok(Math.abs(Math.tan((f * Math.PI) / 360) - Math.tan((50 * Math.PI) / 360) / 2) < 1e-9);
 });
+
+test('the pace of the 3D page: a machine that keeps up draws everything; a slow one fewer points while the camera moves', async () => {
+  const { pacer } = await import('../app/record.js');
+  let p = pacer(),
+    t = 0;
+  // 60 frames a second: nothing changes
+  for (let i = 0; i < 200; i++) assert.equal(p.frame((t += 16), true), 1);
+  assert.equal(p.owes(t + 1000), false);
+  // 200 ms a frame: after two slow frames in a row it draws fewer points, never under the least
+  p = pacer({ least: 0.5 });
+  t = 0;
+  assert.equal(p.frame((t += 200), true), 1, 'the first frame has nothing to compare with');
+  assert.equal(p.frame((t += 200), true), 1);
+  const less = p.frame((t += 200), true);
+  assert.equal(less, 0.5);
+  for (let i = 0; i < 20; i++) assert.equal(p.frame((t += 200), true), 0.5);
+  // the camera pauses: the frame right after keeps the fewer points, and a whole picture is owed a moment later
+  assert.equal(p.frame((t += 60), false), 0.5);
+  assert.equal(p.owes(t + 100), false);
+  assert.equal(p.owes(t + 400), true);
+  assert.equal(p.frame((t += 400), false), 1);
+  assert.equal(p.owes(t + 1000), false);
+  // it starts moving again with what it learned, and fast frames bring the points back a step at a time
+  assert.equal(p.frame((t += 5000), true), 0.5);
+  for (let i = 0; i < 45; i++) p.frame((t += 16), true);
+  assert.equal(p.share, 0.625);
+  // one slow frame alone (a hiccup) changes nothing, and neither does the time across a turn that drew nothing
+  p = pacer();
+  t = 0;
+  p.frame((t += 16), true);
+  p.frame((t += 300), true);
+  p.frame((t += 16), true);
+  p.skip();
+  p.frame((t += 900), true);
+  p.frame((t += 16), true);
+  assert.equal(p.share, 1);
+});

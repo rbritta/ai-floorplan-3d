@@ -1560,3 +1560,44 @@ export function furnitureParts(item, bounds0) {
     };
   });
 }
+
+// ---------- the lamps of the night view ----------
+
+/**
+ * Lamps that stand close together count as one, with their light added up, where their light is centred. Every lamp is
+ * worked out at every point of the picture, so three pendants over a table cost three times one lamp for a picture that
+ * looks the same. `lamps` is [{ x, y, h, power, reach }]; one within `near` metres of a group joins it, and when more
+ * than `most` are left the two closest groups join, until `most` are. A lamp with `alone` (a spot with a target) stays
+ * as it is and does not count.
+ */
+export function mergeLamps(lamps, { near = 1.5, most = 24 } = {}) {
+  const out = [],
+    kept = [];
+  const far = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.h - b.h);
+  const join = (a, b) => {
+    const p = a.power + b.power || 1;
+    for (const k of ['x', 'y', 'h']) a[k] = (a[k] * a.power + b[k] * b.power) / p;
+    a.power += b.power;
+    a.reach = Math.max(a.reach, b.reach);
+  };
+  for (const l of lamps) {
+    if (l.alone) {
+      kept.push({ ...l });
+      continue;
+    }
+    const g = out.find(o => far(o, l) <= near);
+    if (g) join(g, l);
+    else out.push({ ...l });
+  }
+  while (out.length > Math.max(1, most)) {
+    let best = null;
+    for (let i = 0; i < out.length; i++)
+      for (let j = i + 1; j < out.length; j++) {
+        const d = far(out[i], out[j]);
+        if (!best || d < best.d) best = { d, i, j };
+      }
+    join(out[best.i], out[best.j]);
+    out.splice(best.j, 1);
+  }
+  return [...out, ...kept];
+}

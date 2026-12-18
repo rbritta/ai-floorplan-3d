@@ -223,3 +223,26 @@ test('a quarter turn draws the same piece turned: an L sofa keeps its end, a pie
   // an end that was never said and is still the one drawn by default stays unsaid
   assert.equal(turnObjects([sofa], 4)[0].corner, undefined);
 });
+
+test('lamps that stand close together shine as one; far ones stay, a spot stays alone, and there are never too many', async () => {
+  const { mergeLamps } = await import('../src/furniture.js');
+  const lamp = (x, y, more = {}) => ({ x, y, h: 2.5, power: 0.8, reach: 6, ...more });
+  // three pendants over a table, 60 cm apart, and a lamp in another room
+  const out = mergeLamps([lamp(1, 1), lamp(1, 1.6), lamp(1, 2.2), lamp(8, 8, { power: 0.35, reach: 12 })]);
+  assert.equal(out.length, 2);
+  assert.deepEqual(Object.fromEntries(Object.entries(out[0]).map(([k, v]) => [k, +v.toFixed(2)])), {
+    x: 1,
+    y: 1.6,
+    h: 2.5,
+    power: 2.4,
+    reach: 6,
+  });
+  assert.deepEqual(out[1], lamp(8, 8, { power: 0.35, reach: 12 }));
+  // a spot with a target is not a lamp to add to another, however close
+  assert.equal(mergeLamps([lamp(1, 1), lamp(1, 1.2, { alone: true })]).length, 2);
+  // more than may be: the closest ones join, and no light is lost
+  const many = Array.from({ length: 40 }, (_, i) => lamp(i * 3, 0));
+  const few = mergeLamps(many, { most: 10 });
+  assert.equal(few.length, 10);
+  assert.equal(+few.reduce((s, l) => s + l.power, 0).toFixed(2), 32);
+});
