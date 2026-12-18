@@ -24,7 +24,17 @@ import {
 } from './core.js';
 import { furnitureParts, heightOf, layerOf, partsBox, turnOf, variantsOf } from './furniture.js';
 import { layersMenu, layerInfo, keepOpen } from './layers.js';
-import { takeRecorder, videoList, captionBox, cameraAt, captionsAt, changes, meshBoxes, threeFlash } from './record.js';
+import {
+  takeRecorder,
+  recordOff,
+  videoList,
+  captionBox,
+  cameraAt,
+  captionsAt,
+  changes,
+  meshBoxes,
+  threeFlash,
+} from './record.js';
 import { connect } from './data.js';
 import { pickLocale, stringsFor, applyStrings, fill } from './strings.js';
 
@@ -111,6 +121,7 @@ function layerCaption(w) {
 // a video: REC keeps the take while recording; REPLAY plays one back, frame by frame, for the server to film
 const REPLAY = param('replay') === '1';
 let REC = null,
+  RECOFF = null, // the Record button where nothing can be recorded
   VL = null,
   replayT = 0,
   replayNarrow = false; // a take recorded on a narrow view, where only the picked room has its label
@@ -1110,6 +1121,7 @@ async function boot() {
   nightButton();
   LY.update(Object.values(R).filter(isObject), house, T);
   if (REC) REC.retext();
+  if (RECOFF) RECOFF.retext();
   document.title = '3D · ' + (house.name || 'ai-floorplan-3d');
   $('#title').textContent = house.name || T.title3d;
   const W = house.lot.width,
@@ -1170,7 +1182,13 @@ async function boot() {
       },
     });
     VL.refresh();
-  }
+  } else if (!REPLAY)
+    // a copy of the pages, or a page that may only look: the button stays and says why it does nothing
+    RECOFF = recordOff({
+      box: $('#rec'),
+      text: () => T,
+      why: D.mode === 'server' ? 'recOffReadOnly' : 'recOffNoServer',
+    });
   setView(view);
   panel();
   await D.start();

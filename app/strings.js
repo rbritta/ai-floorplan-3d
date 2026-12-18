@@ -109,6 +109,10 @@ const en = {
   rec: 'Record',
   recStop: 'Stop',
   recHint: 'Records your moves; the video is made afterwards, smooth and sharp',
+  recOffNoServer:
+    'Recording is off on this page: it is a copy of the pages without the server, and the server is what makes the video. Open the house through the server (the serve command) to record.',
+  recOffReadOnly:
+    'Recording is off on this page: here you can only look at the house. Recording is for who can change it.',
   recSending: 'Sending…',
   recFailed: 'The video was not sent: {0}',
   recRetry: 'Send again',
@@ -395,6 +399,10 @@ const ptBR = {
   rec: 'Gravar',
   recStop: 'Parar',
   recHint: 'Grava os seus movimentos; o vídeo é feito depois, fluido e nítido',
+  recOffNoServer:
+    'A gravação está desligada nesta página: ela é uma cópia das páginas, sem o servidor, e é o servidor que faz o vídeo. Abra a casa pelo servidor (comando serve) para gravar.',
+  recOffReadOnly:
+    'A gravação está desligada nesta página: aqui você só pode ver a casa. Gravar é para quem pode alterá-la.',
   recSending: 'Enviando…',
   recFailed: 'O vídeo não foi enviado: {0}',
   recRetry: 'Enviar de novo',

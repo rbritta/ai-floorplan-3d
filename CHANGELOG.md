@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- 3D page: where nothing can be recorded (a static copy such as the demo, which has no server to make the video, or a page that may only look) *Record* stays in its place, dimmed, and pressing it says why. It used to be missing without a word.
 - Fixed, 3D page: the list of videos is drawn again only when something in it changed. While a video waited it was made anew every 2 seconds, which folded the section back and could take the trash from under a click.
 - The example house is furnished room by room (drawn furniture, lights, cameras, a car as a glTF model, groups and layers) and has a second scenario, *After renovation*, kept as an overlay on the first: the demo and `new-house --example` show both.
 - Fixed, videos: `serve` no longer stops when ffmpeg is missing or fails early (the video ends as failed, with why); the server's queue leaves a video the `video` command is making, and takes again one left half made by a process that is gone; a take deleted while it is made stops; the same take is never made twice at once; a video watched and left half way lets go of its file.

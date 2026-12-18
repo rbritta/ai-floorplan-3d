@@ -4,6 +4,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { browser } from '../src/render.js';
@@ -363,8 +364,8 @@ async function ownHouse(name, prepare = () => {}) {
   };
 }
 /** A page of a house, ready, with its errors kept. */
-async function pageOf(url, viewport = { width: 1400, height: 900 }) {
-  const p = await b.newPage({ viewport });
+async function pageOf(url, viewport = { width: 1400, height: 900 }, more = {}) {
+  const p = await b.newPage({ viewport, ...more });
   p.errors = [];
   p.on('pageerror', e => p.errors.push(e.message));
   try {
@@ -658,3 +659,60 @@ test('in an overlay, a new item never takes the id of one the overlay took away'
     await h.close();
   }
 });
+
+test(
+  'where nothing can be recorded the Record button stays and says why: a page that only looks, a static copy',
+  { timeout: 240000 },
+  async t => {
+    if (skip || noWebgl) return t.skip(skip || noWebgl);
+    const h = await ownHouse('rec-off'),
+      small = { width: 1000, height: 640 };
+    // the static copy, served as plain files by a server that knows nothing of houses
+    const site = path.join(tmp, 'rec-off-site');
+    await main(['export', '--folder', h.dir, '--static', site], () => {});
+    const TYPES = { html: 'text/html', js: 'text/javascript', json: 'application/json', jpg: 'image/jpeg' };
+    const files = http.createServer((req, res) => {
+      const f = path.join(site, decodeURIComponent(new URL(req.url, 'http://x').pathname));
+      if (!f.startsWith(site) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) return res.writeHead(404).end();
+      res.writeHead(200, { 'content-type': TYPES[f.split('.').pop()] || 'application/octet-stream' });
+      res.end(fs.readFileSync(f));
+    });
+    await new Promise(ok => files.listen(0, '127.0.0.1', ok));
+    own.add(files);
+    const off = async (p, why) => {
+      try {
+        const btn = p.locator('#b-rec');
+        assert.equal(await btn.textContent(), 'Record');
+        assert.equal(await btn.getAttribute('class'), 'rec off');
+        assert.match(await btn.getAttribute('title'), why);
+        assert.equal(await p.locator('#rec-format').count(), 0, 'no format to pick');
+        assert.equal(await p.locator('#pn .vids').count(), 0, 'no list of videos');
+        await btn.click();
+        assert.equal(await p.evaluate(() => document.querySelector('#recoff').open), true);
+        assert.match(await p.locator('#recoff p').textContent(), why);
+        await p.locator('#recoff button').click();
+        assert.equal(await p.evaluate(() => document.querySelector('#recoff').open), false);
+        assert.deepEqual(p.errors, []);
+      } finally {
+        await p.close();
+      }
+    };
+    try {
+      await off(
+        await pageOf(h.base + '3d.html?lang=en', small, { extraHTTPHeaders: { 'x-floorplan-readonly': '1' } }),
+        /only look at the house/,
+      );
+      await off(await pageOf(`http://127.0.0.1:${files.address().port}/3d.html?lang=en`, small), /without the server/);
+      // where it can be recorded, the button is the one that records
+      const p = await pageOf(h.base + '3d.html?lang=en', small);
+      try {
+        assert.equal(await p.locator('#b-rec').getAttribute('class'), 'rec');
+        assert.equal(await p.locator('#rec-format').count(), 1);
+      } finally {
+        await p.close();
+      }
+    } finally {
+      await h.close();
+    }
+  },
+);

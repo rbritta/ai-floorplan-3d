@@ -81,6 +81,7 @@ select.recf{font:inherit;background:var(--in);border:1px solid var(--bo);border-
 #rec-cap{position:absolute;left:50%;bottom:5%;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:8px;z-index:60;pointer-events:none;width:max-content;max-width:90%}
 #rec-cap div{background:rgba(13,17,23,.85);color:#fff;font:600 22px/1.3 Inter,system-ui,-apple-system,'Segoe UI',sans-serif;padding:9px 20px;border-radius:12px;box-shadow:0 4px 18px rgba(0,0,0,.3);text-align:center}
 button.rec .rd{width:10px;height:10px;border-radius:50%;background:#d1242f;display:inline-block}
+button.rec.off{opacity:.55}
 button.rec.on{background:#d1242f;border-color:#d1242f;color:#fff;font-variant-numeric:tabular-nums}
 button.rec.on .rd{background:#fff;border-radius:2px;animation:rec-blink 1s steps(2) infinite}
 @keyframes rec-blink{50%{opacity:.25}}
@@ -94,11 +95,11 @@ button.rec.on .rd{background:#fff;border-radius:2px;animation:rec-blink 1s steps
 .vids .vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 .vids .vr .del:hover{color:#a40e26}
 .vids .vr .del:active{opacity:.6}
-#vdel,#recfail{border:1px solid var(--bo,#d0d7de);border-radius:12px;padding:18px 20px;max-width:320px;font:inherit;color:inherit;background:var(--bg,#fff)}
-#vdel::backdrop,#recfail::backdrop{background:rgba(0,0,0,.45)}
-#vdel p,#recfail p{margin:0 0 14px;font-size:14px;overflow-wrap:anywhere}
-#vdel .dbt,#recfail .dbt{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:8px}
-#vdel button,#recfail button,#recfail a{min-height:32px;padding:0 14px;border-radius:7px;border:1px solid var(--bo,#d0d7de);background:transparent;color:inherit;font:inherit;cursor:pointer}
+#vdel,#recfail,#recoff{border:1px solid var(--bo,#d0d7de);border-radius:12px;padding:18px 20px;max-width:320px;font:inherit;color:inherit;background:var(--bg,#fff)}
+#vdel::backdrop,#recfail::backdrop,#recoff::backdrop{background:rgba(0,0,0,.45)}
+#vdel p,#recfail p,#recoff p{margin:0 0 14px;font-size:14px;overflow-wrap:anywhere}
+#vdel .dbt,#recfail .dbt,#recoff .dbt{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:8px}
+#vdel button,#recfail button,#recoff button,#recfail a{min-height:32px;padding:0 14px;border-radius:7px;border:1px solid var(--bo,#d0d7de);background:transparent;color:inherit;font:inherit;cursor:pointer}
 #recfail a{display:inline-flex;align-items:center;text-decoration:none}
 #vdel button.dno{background:#cf222e;border-color:#cf222e;color:#fff}
 #recfail button.dgo{background:var(--ac,#0969da);border-color:var(--ac,#0969da);color:#fff}
@@ -120,6 +121,43 @@ const style = () => {
   st.textContent = CSS;
   document.head.append(st);
 };
+
+/**
+ * The Record button where nothing can be recorded: it stays in its place, dimmed, and says why when pressed. `why` is
+ * the key of the text: a copy of the pages has no server to make the video (`recOffNoServer`), and a page that may
+ * only look sends nothing (`recOffReadOnly`).
+ */
+export function recordOff({ box, text, why }) {
+  style();
+  const btn = document.createElement('button');
+  btn.id = 'b-rec';
+  // dimmed, yet a button that works: pressing it is how one learns why
+  btn.className = 'rec off';
+  box.append(btn);
+  const paint = () => {
+    const T = text();
+    btn.innerHTML = '<i class="rd"></i><span></span>';
+    btn.lastChild.textContent = T.rec;
+    btn.title = T[why] || '';
+  };
+  btn.onclick = () => {
+    const T = text();
+    let d = document.querySelector('#recoff');
+    if (!d) {
+      d = document.createElement('dialog');
+      d.id = 'recoff';
+      document.body.append(d);
+    }
+    d.innerHTML = '<p></p><div class="dbt"><button></button></div>';
+    d.querySelector('p').textContent = T[why] || '';
+    const ok = d.querySelector('button');
+    ok.textContent = T.close;
+    ok.onclick = () => d.close();
+    d.showModal();
+  };
+  paint();
+  return { retext: paint };
+}
 
 /**
  * The Record button and the format of the video. `box`: an empty element in the header; `frame`: the view, where a
