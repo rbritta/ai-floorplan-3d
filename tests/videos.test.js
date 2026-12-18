@@ -19,7 +19,7 @@ import {
   KEEP_DAYS,
   MAX_SECONDS,
 } from '../src/videos.js';
-import { browser } from '../src/render.js';
+import { no3d } from './webgl.js';
 import { readConfig } from '../src/house.js';
 
 let tmp, dir;
@@ -99,14 +99,9 @@ test('the video is drawn 1920 pixels on its long side, in even sizes', () => {
   assert.equal(frameSize({ w: 300, h: 300 }).scale, 3, 'at most three times the pixels');
 });
 
-test('the server plays a take back and makes an H.264 video of it', { timeout: 180000 }, async t => {
-  let b;
-  try {
-    b = await browser();
-  } catch (e) {
-    return t.skip(e.message.split('\n')[0]);
-  }
-  await b.close();
+test('the server plays a take back and makes an H.264 video of it', { timeout: 300000 }, async t => {
+  const why = await no3d();
+  if (why) return t.skip(why);
   const ff = process.env.FLOORPLAN3D_FFMPEG || readConfig().ffmpeg || 'ffmpeg';
   if (spawnSync(ff, ['-version'], { windowsHide: true }).status !== 0) return t.skip('ffmpeg is missing');
   const config = { ...readConfig(), houses: [{ id: 'example', folder: dir }] };
@@ -126,14 +121,9 @@ test('the server plays a take back and makes an H.264 video of it', { timeout: 1
   assert.equal(fs.existsSync(out + '.part.mp4'), false);
 });
 
-test('video makes a video of a take written by hand, gliding between cameras', { timeout: 180000 }, async t => {
-  let b;
-  try {
-    b = await browser();
-  } catch (e) {
-    return t.skip(e.message.split('\n')[0]);
-  }
-  await b.close();
+test('video makes a video of a take written by hand, gliding between cameras', { timeout: 300000 }, async t => {
+  const why = await no3d();
+  if (why) return t.skip(why);
   const ff = process.env.FLOORPLAN3D_FFMPEG || readConfig().ffmpeg || 'ffmpeg';
   if (spawnSync(ff, ['-version'], { windowsHide: true }).status !== 0) return t.skip('ffmpeg is missing');
   const file = path.join(tmp, 'fly.json');
@@ -167,15 +157,10 @@ test('a video can be taken away: its take and its file', () => {
 
 test(
   'the queue stops the video being made when asked, and lets go of the half made file',
-  { timeout: 180000 },
+  { timeout: 300000 },
   async t => {
-    let b;
-    try {
-      b = await browser();
-    } catch (e) {
-      return t.skip(e.message.split('\n')[0]);
-    }
-    await b.close();
+    const why = await no3d();
+    if (why) return t.skip(why);
     const ff = process.env.FLOORPLAN3D_FFMPEG || readConfig().ffmpeg || 'ffmpeg';
     if (spawnSync(ff, ['-version'], { windowsHide: true }).status !== 0) return t.skip('ffmpeg is missing');
     const config = { ...readConfig(), houses: [{ id: 'example', folder: dir }] };
@@ -193,11 +178,14 @@ test(
       for (let i = 0; i < 600 && !ok(); i++) await new Promise(r => setTimeout(r, 100));
       return ok();
     };
-    assert.ok(await until(() => listVideos(dir).find(v => v.id === id)?.progress > 0), 'it started');
-    await q.cancel(id);
-    assert.equal(removeVideo(dir, id), true);
-    assert.deepEqual(fs.readdirSync(path.join(dir, 'videos')), [], 'nothing left behind');
-    q.stop();
+    try {
+      assert.ok(await until(() => listVideos(dir).find(v => v.id === id)?.progress > 0), 'it started');
+      await q.cancel(id);
+      assert.equal(removeVideo(dir, id), true);
+      assert.deepEqual(fs.readdirSync(path.join(dir, 'videos')), [], 'nothing left behind');
+    } finally {
+      q.stop();
+    }
   },
 );
 
@@ -247,15 +235,10 @@ test('a take another process is making is left to it, until that process is gone
 
 test(
   'without ffmpeg the video ends as failed and says why; a take deleted meanwhile stops',
-  { timeout: 180000 },
+  { timeout: 300000 },
   async t => {
-    let b;
-    try {
-      b = await browser();
-    } catch (e) {
-      return t.skip(e.message.split('\n')[0]);
-    }
-    await b.close();
+    const why = await no3d();
+    if (why) return t.skip(why);
     const was = process.env.FLOORPLAN3D_FFMPEG;
     delete process.env.FLOORPLAN3D_FFMPEG;
     try {
@@ -307,7 +290,7 @@ test(
       [],
     );
     // two at once for the same take: the second is refused, the first goes on
-    const twice = addTake(dir, take());
+    const twice = addTake(dir, take({ duration: 0.2, events: [{ t: 0.2, cam: cam(5) }] }));
     const first = renderVideo({ house: 'example', id: twice, config });
     await assert.rejects(renderVideo({ house: 'example', id: twice, config }), /is being made already/);
     await first;

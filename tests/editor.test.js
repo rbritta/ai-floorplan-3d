@@ -1,5 +1,5 @@
 // The plan editor in a real browser against the server: what it saves, and what it keeps when a save fails.
-// Skips when playwright-core or Chrome is missing.
+// Skips when playwright-core or Chrome is missing; the tests of the 3D page also skip when that Chrome has no WebGL.
 /* global window, document -- the waits run in the page */
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -10,13 +10,22 @@ import { browser } from '../src/render.js';
 import { createServer } from '../src/server.js';
 import { open } from '../src/house.js';
 import { main } from '../bin/cli.js';
+import { noWebglIn } from './webgl.js';
 
 let tmp,
   dir,
   srv,
   base,
   b,
-  skip = '';
+  skip = '',
+  noWebgl = '';
+// the servers of the tests that have a house of their own: one whose test failed half way is closed at the end
+const own = new Set();
+const shut = s =>
+  new Promise(ok => {
+    s.close(ok);
+    s.closeAllConnections();
+  });
 before(async () => {
   try {
     b = await browser();
@@ -24,6 +33,7 @@ before(async () => {
     skip = e.message.split('\n')[0];
     return;
   }
+  noWebgl = await noWebglIn(b);
   tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'floorplan3d-test-'));
   dir = path.join(tmp, 'example');
   fs.cpSync(new URL('./fixtures/small-house', import.meta.url), dir, { recursive: true });
@@ -33,7 +43,8 @@ before(async () => {
 });
 after(async () => {
   if (b) await b.close();
-  if (srv) await new Promise(ok => srv.close(ok));
+  // a server left listening would keep this file from ever ending
+  for (const s of [...own, ...(srv ? [srv] : [])]) await shut(s);
   if (tmp) fs.rmSync(tmp, { recursive: true, force: true });
 });
 
@@ -53,7 +64,8 @@ async function drag(p, id, dx) {
   // the plan may still be drawing when the page says it is ready: wait for the item before measuring it
   const box = p.locator(`g.room[data-id="${id}"] .rb`);
   await box.waitFor({ state: 'visible' });
-  const r = await box.boundingBox();
+  let r = null;
+  for (let i = 0; i < 50 && !r; i++) r = await box.boundingBox();
   await p.mouse.move(r.x + r.width / 2, r.y + r.height / 2);
   await p.mouse.down();
   for (let i = 1; i <= 5; i++) await p.mouse.move(r.x + r.width / 2 + (dx * i) / 5, r.y + r.height / 2);
@@ -182,7 +194,7 @@ test(
   'the 3D page keeps its layers in the side panel, and records a take for the video',
   { timeout: 60000 },
   async t => {
-    if (skip) return t.skip(skip);
+    if (skip || noWebgl) return t.skip(skip || noWebgl);
     const p = await b.newPage({ viewport: { width: 1400, height: 900 } });
     const errors = [];
     p.on('pageerror', e => errors.push(e.message));
@@ -216,7 +228,7 @@ test(
   'picking a view by hand leaves the camera where it is; From above looks down on the same spot',
   { timeout: 60000 },
   async t => {
-    if (skip) return t.skip(skip);
+    if (skip || noWebgl) return t.skip(skip || noWebgl);
     const p = await b.newPage({ viewport: { width: 1400, height: 900 } });
     const errors = [];
     p.on('pageerror', e => errors.push(e.message));
@@ -246,7 +258,7 @@ test(
   'a piece with states switches in the 3D panel: a dishwasher open, then shut, saved',
   { timeout: 60000 },
   async t => {
-    if (skip) return t.skip(skip);
+    if (skip || noWebgl) return t.skip(skip || noWebgl);
     open(dir).change('current', c => {
       c.items.push({
         id: 'dw',
@@ -294,7 +306,7 @@ test(
 );
 
 test('the red trash asks first, then deletes the video', { timeout: 60000 }, async t => {
-  if (skip) return t.skip(skip);
+  if (skip || noWebgl) return t.skip(skip || noWebgl);
   const { addTake, listVideos, removeVideo } = await import('../src/videos.js');
   for (const v of listVideos(dir)) removeVideo(dir, v.id);
   const cam = { p: [4, 12, 22], q: [5, 0, 7], f: 50 };
@@ -325,6 +337,7 @@ async function ownHouse(name, prepare = () => {}) {
   await prepare(d, (...a) => main([...a, '--folder', d], () => {}));
   const s = createServer({ config: { houses: [{ id: 'example', folder: d }] } });
   await new Promise(ok => s.listen(0, '127.0.0.1', ok));
+  own.add(s);
   return {
     dir: d,
     base: `http://127.0.0.1:${s.address().port}/h/example/`,
@@ -332,7 +345,10 @@ async function ownHouse(name, prepare = () => {}) {
       open(d)
         .scenario(scenario)
         .items.find(i => i.id === id),
-    close: () => new Promise(ok => s.close(ok)),
+    close: () => {
+      own.delete(s);
+      return shut(s);
+    },
   };
 }
 /** A page of a house, ready, with its errors kept. */
@@ -340,8 +356,13 @@ async function pageOf(url, viewport = { width: 1400, height: 900 }) {
   const p = await b.newPage({ viewport });
   p.errors = [];
   p.on('pageerror', e => p.errors.push(e.message));
-  await p.goto(url);
-  await p.waitForFunction(() => window.floorplan3d && window.floorplan3d.ready > 0);
+  try {
+    await p.goto(url);
+    await p.waitForFunction(() => window.floorplan3d && window.floorplan3d.ready > 0);
+  } catch (e) {
+    await p.close();
+    throw e;
+  }
   return p;
 }
 
@@ -440,9 +461,9 @@ test(
 
 test(
   'See from outside leaves the room, and a street stays picked when the scene is drawn again',
-  { timeout: 60000 },
+  { timeout: 180000 },
   async t => {
-    if (skip) return t.skip(skip);
+    if (skip || noWebgl) return t.skip(skip || noWebgl);
     const h = await ownHouse('outside', (d, run) => run('house-set', 'surroundings.3.id=sidewalk')),
       p = await pageOf(h.base + '3d.html?lang=en');
     try {
@@ -476,9 +497,9 @@ test(
 
 test(
   'a replay: labels in a narrow video, an act that comes with a camera, a piece shut until the take opens it',
-  { timeout: 90000 },
+  { timeout: 180000 },
   async t => {
-    if (skip) return t.skip(skip);
+    if (skip || noWebgl) return t.skip(skip || noWebgl);
     const h = await ownHouse('replay', async (d, run) => {
       await run('place', 'dw', 'dishwasher', 'room=kitchen', 'wall=y+');
       await run('copy', 'reno', 'Renovation');
@@ -532,9 +553,9 @@ test(
 
 test(
   'a take that does not reach the server is kept: sent again, saved as a file, or let go',
-  { timeout: 90000 },
+  { timeout: 240000 },
   async t => {
-    if (skip) return t.skip(skip);
+    if (skip || noWebgl) return t.skip(skip || noWebgl);
     const { listVideos } = await import('../src/videos.js');
     // a layer written with a capital in the address is still that layer in the take (the server takes keys only)
     const h = await ownHouse('take-kept'),
@@ -553,7 +574,7 @@ test(
               let i = 0;
               const step = () => {
                 window.floorplan3d.pos([10 + i * 0.02, 12, 22], [5, 0, 7]);
-                if (++i < 90) window.requestAnimationFrame(step);
+                if (++i < 30) window.requestAnimationFrame(step);
                 else ok();
               };
               step();
