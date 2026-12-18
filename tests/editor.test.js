@@ -318,7 +318,18 @@ test('the red trash asks first, then deletes the video', { timeout: 60000 }, asy
   await p.waitForFunction(() => window.floorplan3d && window.floorplan3d.ready > 0);
   const vids = p.locator('#pn .vids details');
   await vids.waitFor();
-  await vids.evaluate(d => (d.open = true));
+  await vids.evaluate(d => {
+    d.open = true;
+    d.dataset.same = '1';
+  });
+  // the list is read again every 2 s while the video waits: it is not made anew, or the section would fold back
+  // and the trash would go from under the click
+  await new Promise(r => setTimeout(r, 2600));
+  assert.equal(
+    await p.evaluate(() => (document.querySelector('#pn .vids details[data-same]') || {}).open),
+    true,
+    'the list was left as it was',
+  );
   await p.locator(`#pn [data-del="${id}"]`).click();
   await p.locator('#vdel button[value="no"]').click();
   assert.equal(listVideos(dir).length, 1, 'Cancel keeps it');
@@ -559,7 +570,8 @@ test(
     const { listVideos } = await import('../src/videos.js');
     // a layer written with a capital in the address is still that layer in the take (the server takes keys only)
     const h = await ownHouse('take-kept'),
-      p = await pageOf(h.base + '3d.html?lang=en&hide=Furniture,nonsense!');
+      // a smaller view: a runner without a GPU draws every pixel on its processor
+      p = await pageOf(h.base + '3d.html?lang=en&hide=Furniture,nonsense!', { width: 1000, height: 640 });
     try {
       let fails = 2;
       await p.route('**/api/videos', route =>
@@ -574,7 +586,7 @@ test(
               let i = 0;
               const step = () => {
                 window.floorplan3d.pos([10 + i * 0.02, 12, 22], [5, 0, 7]);
-                if (++i < 30) window.requestAnimationFrame(step);
+                if (++i < 20) window.requestAnimationFrame(step);
                 else ok();
               };
               step();

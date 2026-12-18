@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- Fixed, 3D page: the list of videos is drawn again only when something in it changed. While a video waited it was made anew every 2 seconds, which folded the section back and could take the trash from under a click.
 - The example house is furnished room by room (drawn furniture, lights, cameras, a car as a glTF model, groups and layers) and has a second scenario, *After renovation*, kept as an overlay on the first: the demo and `new-house --example` show both.
 - Fixed, videos: `serve` no longer stops when ffmpeg is missing or fails early (the video ends as failed, with why); the server's queue leaves a video the `video` command is making, and takes again one left half made by a process that is gone; a take deleted while it is made stops; the same take is never made twice at once; a video watched and left half way lets go of its file.
 - A take that does not reach the server is kept: the page offers to send it again, to save it as `take.json` or to let it go. A take keeps at most 30 camera positions a second, and ends at 15 minutes however late the page stops.

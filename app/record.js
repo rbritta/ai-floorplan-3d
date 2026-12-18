@@ -358,7 +358,8 @@ export function videoList({ text, name, fold = () => {} }) {
   const el = document.createElement('div');
   el.className = 'vids';
   let list = [],
-    timer = 0;
+    timer = 0,
+    drawn = null;
   const player = () => {
     let o = document.querySelector('#vplay');
     if (!o) {
@@ -397,28 +398,34 @@ export function videoList({ text, name, fold = () => {} }) {
     `<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14M10 11v6M14 11v6"/></svg><span class="vh">${T.videoDelete}</span>`;
   function draw() {
     const T = text();
-    if (!list.length) {
-      el.innerHTML = '';
-      return;
-    }
-    el.innerHTML = `<details class="sec"><summary>${T.videos} <b>${list.length}</b></summary><div class="sb">${list
-      .map(v => {
-        const what = `${when(v.created)} · ${mmss(v.duration)}`,
-          del = `<button class="del" data-del="${v.id}" title="${T.videoDelete}">${trash(T)}</button>`,
-          pc = Math.round((v.progress || 0) * 100);
-        if (v.state === 'done')
-          return `<div class="vr"><span>${what}</span><button data-play="${v.id}">${T.videoWatch}</button><a href="api/videos/${v.id}.mp4" download="${name()}-${v.id}.mp4">${T.videoDownload}</a>${del}</div>`;
-        if (v.state === 'failed')
-          return `<div class="vr"><span>${what}<br><small>${T.videoFailed}</small></span>${del}</div>`;
-        return `<div class="vr"><span>${what}<br><small>${v.state === 'rendering' ? fill(T.videoMaking, pc) : T.videoQueued}</small><div class="bar"><i style="width:${pc}%"></i></div></span>${del}</div>`;
-      })
-      .join('')}<p>${T.videoKept}</p></div></details>`;
+    const html = !list.length
+      ? ''
+      : `<details class="sec"><summary>${T.videos} <b>${list.length}</b></summary><div class="sb">${list
+          .map(v => {
+            const what = `${when(v.created)} · ${mmss(v.duration)}`,
+              del = `<button class="del" data-del="${v.id}" title="${T.videoDelete}">${trash(T)}</button>`,
+              pc = Math.round((v.progress || 0) * 100);
+            if (v.state === 'done')
+              return `<div class="vr"><span>${what}</span><button data-play="${v.id}">${T.videoWatch}</button><a href="api/videos/${v.id}.mp4" download="${name()}-${v.id}.mp4">${T.videoDownload}</a>${del}</div>`;
+            if (v.state === 'failed')
+              return `<div class="vr"><span>${what}<br><small>${T.videoFailed}</small></span>${del}</div>`;
+            return `<div class="vr"><span>${what}<br><small>${v.state === 'rendering' ? fill(T.videoMaking, pc) : T.videoQueued}</small><div class="bar"><i style="width:${pc}%"></i></div></span>${del}</div>`;
+          })
+          .join('')}<p>${T.videoKept}</p></div></details>`;
+    // drawn again only when something changed: while a video waits the list is read every 2 s, and a list made
+    // anew each time would take a button away from under the finger and fold the section back
+    if (html === drawn) return;
+    drawn = html;
+    el.innerHTML = html;
+    if (!list.length) return;
     fold(el.querySelector('details'), 'videos');
     for (const b of el.querySelectorAll('[data-del]'))
       b.onclick = async () => {
         if (!(await ask(text()))) return;
         b.disabled = true;
         await fetch(`api/videos/${b.dataset.del}`, { method: 'DELETE' }).catch(() => {});
+        // drawn again even if the video is still there (the delete did not get through): the button works again
+        drawn = null;
         refresh();
       };
     for (const b of el.querySelectorAll('[data-play]'))
