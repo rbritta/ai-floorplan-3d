@@ -86,6 +86,26 @@ export const FURNITURE = table({
     color: '#d8c4a6',
     accent: '#262626',
   },
+  dishwasher: {
+    about: 'dishwasher under a counter: stainless front, handle and control strip, with the worktop over it (accent)',
+    size: [0.6, 0.6, 0.9],
+    color: '#c3c8cc',
+    accent: '#262626',
+  },
+  'oven-tower': {
+    about:
+      'tall kitchen cabinet with a built-in oven and a microwave above it (accent, stainless), doors below and above; color = fronts',
+    size: [0.6, 0.6, 2.2],
+    color: '#d8c4a6',
+    accent: '#c3c8cc',
+  },
+  'water-filter': {
+    about:
+      'water purifier on a counter or a wall: stainless body, display, spout and drip tray; give z (the counter height)',
+    size: [0.22, 0.3, 0.42],
+    color: '#c3c8cc',
+    accent: '#1c1c1c',
+  },
   bar: {
     about: 'bar counter: a base and a top that overhangs the front, where the stools go',
     size: [2.0, 0.65, 1.05],
@@ -728,6 +748,49 @@ const SHAPES = {
       P(0, W, 0, D - 0.03, pl, H - t, c, { part: 'body' }),
       ...doors(0, W, D - 0.03, D - 0.01, pl + 0.01, H - t - 0.01, 0.6, shade(c, 0.06)),
       P(0, W, 0, D, H - t, H, a, { part: 'top' }),
+    ];
+  },
+  dishwasher(W, D, H, c, a) {
+    const t = 0.04,
+      pl = m(0.1, H * 0.12);
+    return [
+      P(0, W, 0, D - 0.07, 0, pl, DARK, { part: 'plinth' }),
+      P(0, W, 0, D - 0.03, pl, H - t, shade(c, -0.15), { part: 'body' }),
+      P(0.005, W - 0.005, D - 0.03, D - 0.01, pl + 0.01, H - t - 0.01, c, { gloss: true, part: 'door' }),
+      P(0.01, W - 0.01, D - 0.012, D - 0.008, H - t - 0.09, H - t - 0.02, DARK, { part: 'controls' }),
+      P(W * 0.2, W * 0.8, D - 0.01, D, H - t - 0.13, H - t - 0.11, CHROME, { part: 'handle' }),
+      P(0, W, 0, D, H - t, H, a, { part: 'top' }),
+    ];
+  },
+  'oven-tower'(W, D, H, c, a) {
+    const pl = m(0.1, H * 0.05),
+      f = D - 0.03,
+      // the oven from 0.8 m, 0.6 m high; the microwave just above, 0.38 m high
+      o0 = m(0.8, H * 0.36),
+      o1 = o0 + m(0.6, H * 0.27),
+      w0 = o1 + 0.03,
+      w1 = w0 + m(0.38, H * 0.17),
+      out = [
+        P(0, W, 0, D - 0.07, 0, pl, DARK, { part: 'plinth' }),
+        P(0, W, 0, f, pl, H, c, { part: 'body' }),
+        ...doors(0, W, f, D - 0.01, pl + 0.01, o0 - 0.01, 0.6, shade(c, 0.06)),
+        P(0.02, W - 0.02, f, D - 0.01, o0, o1, a, { gloss: true, part: 'oven' }),
+        P(0.06, W - 0.06, D - 0.012, D - 0.008, o0 + 0.06, o1 - 0.12, DARK, { gloss: true, part: 'oven window' }),
+        P(0.03, W - 0.03, D - 0.012, D - 0.008, o1 - 0.08, o1 - 0.02, DARK, { part: 'oven controls' }),
+        P(W * 0.15, W * 0.85, D - 0.01, D, o1 - 0.11, o1 - 0.09, CHROME, { part: 'handle' }),
+        P(0.02, W - 0.02, f, D - 0.01, w0, w1, a, { gloss: true, part: 'microwave' }),
+        P(0.05, W * 0.68, D - 0.012, D - 0.008, w0 + 0.05, w1 - 0.05, DARK, { gloss: true, part: 'microwave window' }),
+        P(W * 0.74, W - 0.05, D - 0.012, D - 0.008, w0 + 0.06, w1 - 0.06, DARK, { part: 'microwave controls' }),
+      ];
+    if (H - w1 > 0.15) out.push(...doors(0, W, f, D - 0.01, w1 + 0.03, H - 0.01, 0.6, shade(c, 0.06)));
+    return out;
+  },
+  'water-filter'(W, D, H, c, a) {
+    return [
+      P(0.01, W - 0.01, 0, D * 0.75, 0, H, c, { gloss: true, part: 'body' }),
+      P(W * 0.2, W * 0.8, D * 0.75 - 0.004, D * 0.75, H * 0.72, H * 0.85, a, { part: 'display' }),
+      P(W * 0.42, W * 0.58, D * 0.75, D * 0.92, H * 0.5, H * 0.56, CHROME, { part: 'spout' }),
+      P(0, W, D * 0.5, D, 0, 0.03, a, { part: 'drip tray' }),
     ];
   },
   bar(W, D, H, c, a) {

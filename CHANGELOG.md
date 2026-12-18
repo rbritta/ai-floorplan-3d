@@ -8,6 +8,7 @@
 - 3D page: one *View* selector instead of four buttons, the renovation picked in the scenario selector, *Night* a button in the top bar; the side panel in sections that fold (Layers, Videos, and *Where each thing comes from* at its foot); *Labels* is a layer like the others.
 - Record in a format: the whole view, landscape 16:9, portrait 9:16 or square; what stays out is darkened while you frame it, and the video is that part only (1920 pixels on its long side).
 - Railings with `curb` (the low base; 0 leaves it out, for a gate of bars), rattan chairs (`wicker-chair`, leaning back from 0.95 m deep) and gas cylinders (`gas-bottle`, presets `gas-p13`, `gas-p45`).
+- Kitchen appliances: `dishwasher` (under a counter, with its worktop), `oven-tower` (tall cabinet with a built-in oven and a microwave) and `water-filter`.
 - Wine racks (`wine-rack`: cubbies with bottles) and side-by-side fridges (a `fridge` from 0.85 m wide; preset `fridge-side-by-side`).
 - *Record* on the 3D page: the camera and the actions are recorded, and the server makes the video afterwards (30 fps, 1920 wide, H.264), with captions of the actions only and the changed pieces flashing. Videos are listed in the side panel and kept 7 days. `videos` lists them; `video take.json` makes one from a camera path written by hand.
 - The 3D page keeps the layers in its side panel; a *Labels* switch (and `?labels=0`) hides the names over rooms and pieces on both pages.
