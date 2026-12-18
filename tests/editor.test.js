@@ -1,6 +1,6 @@
 // The plan editor in a real browser against the server: what it saves, and what it keeps when a save fails.
 // Skips when playwright-core or Chrome is missing.
-/* global window -- the waits run in the page */
+/* global window, document -- the waits run in the page */
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -176,3 +176,46 @@ test(
     await p.close();
   },
 );
+
+test('with captions on, a change made elsewhere is captioned and flashes on the plan', { timeout: 60000 }, async t => {
+  if (skip) return t.skip(skip);
+  const p = await b.newPage({ viewport: { width: 1400, height: 900 } });
+  const errors = [];
+  p.on('pageerror', e => errors.push(e.message));
+  await p.goto(base + 'plan.html?captions=1&lang=en');
+  await p.waitForFunction(() => window.floorplan3d && window.floorplan3d.ready > 0);
+  await p.locator('g.room[data-id="table"] .rb').waitFor({ state: 'visible' });
+  await new Promise(r => setTimeout(r, 600)); // the captions start from what the page first drew
+  const { main } = await import('../bin/cli.js');
+  await main(['set', 'table', 'x=6', '--folder', dir], () => {});
+  await p.waitForFunction(() => /Table: position/.test(document.querySelector('#rec-cap').textContent), null, {
+    timeout: 15000,
+  });
+  assert.ok(await p.locator('#fx .fx-chg').count(), 'the table flashed');
+  // a button pressed is captioned too, and the labels switch hides the names
+  await p.locator('#b-grid').click();
+  await p.waitForFunction(() => /Off: Grid/i.test(document.querySelector('#rec-cap').textContent));
+  assert.deepEqual(errors, []);
+  await p.close();
+});
+
+test('the 3D page keeps its layers in the side panel, and captions what changes', { timeout: 60000 }, async t => {
+  if (skip) return t.skip(skip);
+  const p = await b.newPage({ viewport: { width: 1400, height: 900 } });
+  const errors = [];
+  p.on('pageerror', e => errors.push(e.message));
+  await p.goto(base + '3d.html?captions=1&lang=en');
+  await p.waitForFunction(() => window.floorplan3d && window.floorplan3d.ready > 0);
+  await p.locator('#pn .lyr.in').waitFor();
+  await p.locator('#pn input[data-labels]').uncheck();
+  assert.ok(await p.evaluate(() => document.body.classList.contains('nolabels')), 'the names are hidden');
+  await p.waitForFunction(() => /Off: Labels/.test(document.querySelector('#rec-cap').textContent));
+  await new Promise(r => setTimeout(r, 600));
+  const { main } = await import('../bin/cli.js');
+  await main(['set', 'table', 'w=1.2', '--folder', dir], () => {});
+  await p.waitForFunction(() => /Table: size/.test(document.querySelector('#rec-cap').textContent), null, {
+    timeout: 15000,
+  });
+  assert.deepEqual(errors, []);
+  await p.close();
+});

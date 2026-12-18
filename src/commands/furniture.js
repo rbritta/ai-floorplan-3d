@@ -59,7 +59,7 @@ function coversWindows(house, items, room, wall, me) {
     z0 = Number(me.z) || 0,
     z1 = z0 + heightOf(me),
     out = [];
-  if (me.kind === 'rug' || me.kind === 'curtain') return out;
+  if (/rug$/.test(me.kind) || me.kind === 'curtain') return out;
   for (const w of items) {
     if (!isWindow(w) || w.room !== room.id || (w.wall || 'x+') !== wall) continue;
     const l = windowLine(w, room);
@@ -80,7 +80,7 @@ function overlaps(items, me) {
   const out = [];
   for (const o of items) {
     if (o.id === me.id || o.type !== 'object' || !Number.isFinite(o.x) || o.onPlan === false) continue;
-    if (o.kind === 'rug' || me.kind === 'rug') continue; // a rug goes under things
+    if (/rug$/.test(o.kind) || /rug$/.test(me.kind)) continue; // a rug goes under things
     if (levelOf(o, idx) !== levelOf(me, idx)) continue;
     const [c0, d0, c1, d1] = box(o),
       oz0 = o.z || 0,

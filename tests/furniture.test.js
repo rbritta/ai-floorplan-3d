@@ -98,6 +98,21 @@ test('a sliding wardrobe draws its doors on two tracks; leaves counts the doors'
   assert.ok(checkItem({ ...item, name: 'W', leaves: -1 }).some(p => p.field === 'leaves'));
 });
 
+test('an L sofa turns forward at its corner end, inside its box', () => {
+  const item = { id: 's', type: 'object', kind: 'corner-sofa', facing: 'y+', x: 3, y: 2, w: 3, h: 2.2 },
+    b = [1.5, 0.9, 4.5, 3.1],
+    inBox = parts => parts.every(p => p.x0 >= b[0] - E && p.x1 <= b[2] + E && p.y0 >= b[1] - E && p.y1 <= b[3] + E),
+    front = parts => parts.filter(p => p.part !== 'base' && p.y1 > b[3] - 0.3);
+  const right = furnitureParts({ ...item, corner: 'x+' }, b),
+    left = furnitureParts({ ...item, corner: 'x-' }, b);
+  assert.ok(inBox(right) && inBox(left));
+  assert.ok(front(right).length && front(right).every(p => p.x0 > 3), 'return at the x+ end');
+  assert.ok(front(left).length && front(left).every(p => p.x1 < 3), 'return at the x- end');
+  assert.deepEqual(furnitureParts(item, b), right, 'x+ without corner');
+  assert.deepEqual(checkItem({ ...item, name: 'S', corner: 'x-' }), []);
+  assert.ok(checkItem({ ...item, name: 'S', corner: 'up' }).some(p => p.field === 'corner'));
+});
+
 test('a piece turned off the grid is drawn on its own box, to be turned around its centre', () => {
   const chair = { id: 'c', type: 'object', kind: 'armchair', x: 5, y: 5, w: 0.8, h: 0.6, rot: 45 };
   assert.equal(turnOf(chair), 45);

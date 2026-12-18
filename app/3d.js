@@ -24,6 +24,7 @@ import {
 } from './core.js';
 import { furnitureParts, heightOf, layerOf, partsBox, turnOf } from './furniture.js';
 import { layersMenu, layerInfo, overlaySwitch } from './layers.js';
+import { recorder, meshBoxes, threeFlash } from './record.js';
 import { connect } from './data.js';
 import { pickLocale, stringsFor, applyStrings, fill } from './strings.js';
 
@@ -85,7 +86,9 @@ scene.add(lamp);
 let G = new THREE.Group();
 scene.add(G);
 // the layers menu (app/layers.js): hidden layers are not built; night turns the lights on
-const LY = layersMenu(document.querySelector('#layers'), { night: true, onChange: () => rebuild() });
+// the layers live in the side panel, under the house
+const lyBox = document.createElement('div');
+const LY = layersMenu(lyBox, { night: true, inline: true, onChange: () => rebuild() });
 
 const matCache = {};
 const mat = (c, o = {}) => {
@@ -405,8 +408,8 @@ function build() {
       for (const p of furnitureParts(r, partsBox(r, box(r)))) {
         part = p.part;
         const m =
-          p.texture === 'weave'
-            ? weave(p.color, p.x1 - p.x0, p.y1 - p.y0)
+          p.texture === 'weave' || p.texture === 'shag'
+            ? weave(p.color, p.x1 - p.x0, p.y1 - p.y0, p.texture === 'shag')
             : mat(p.color, {
                 ...(p.gloss ? { roughness: 0.2, metalness: 0.15 } : {}),
                 ...(p.opacity ? { transparent: true, opacity: p.opacity, depthWrite: false } : {}),
@@ -507,12 +510,44 @@ function build() {
   nightLights();
   paint();
 }
-/** A woven, slightly fuzzy texture in the part's colour (a rug), repeated every 25 cm of the part. */
+/**
+ * A woven, slightly fuzzy texture in the part's colour (a rug), repeated every 25 cm of the part; `shag`: a deep pile,
+ * strands every way and no threads, with the same picture as relief.
+ */
 const weaveCache = {};
-function weave(color, w, d) {
-  const k = color + ' ' + Math.round(w * 4) + ' ' + Math.round(d * 4);
+function weave(color, w, d, shag = false) {
+  const k = color + ' ' + Math.round(w * 4) + ' ' + Math.round(d * 4) + (shag ? ' shag' : '');
   if (weaveCache[k]) return weaveCache[k];
-  let base = weaveCache[color];
+  const bk = shag ? color + ' shag' : color;
+  let base = weaveCache[bk];
+  if (!base && shag) {
+    const c = document.createElement('canvas');
+    c.width = c.height = 64;
+    const g = c.getContext('2d'),
+      col = new THREE.Color(color);
+    g.fillStyle = color;
+    g.fillRect(0, 0, 64, 64);
+    let seed = 11;
+    const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    const tone = f =>
+      `rgb(${Math.min(255, col.r * 255 * f)},${Math.min(255, col.g * 255 * f)},${Math.min(255, col.b * 255 * f)})`;
+    g.lineCap = 'round';
+    for (let i = 0; i < 1600; i++) {
+      const x = rnd() * 64,
+        y = rnd() * 64,
+        a = rnd() * Math.PI * 2,
+        l = 1.5 + rnd() * 3.5;
+      g.strokeStyle = tone(0.55 + rnd() * 0.85);
+      g.lineWidth = 0.8 + rnd() * 1.2;
+      g.beginPath();
+      g.moveTo(x, y);
+      g.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l);
+      g.stroke();
+    }
+    base = weaveCache[bk] = new THREE.CanvasTexture(c);
+    base.encoding = THREE.sRGBEncoding;
+    base.wrapS = base.wrapT = THREE.RepeatWrapping;
+  }
   if (!base) {
     const c = document.createElement('canvas');
     c.width = c.height = 64;
@@ -542,7 +577,9 @@ function weave(color, w, d) {
   const t = base.clone();
   t.needsUpdate = true;
   t.repeat.set(Math.max(1, w / 0.25), Math.max(1, d / 0.25));
-  return (weaveCache[k] = new THREE.MeshStandardMaterial({ map: t, roughness: 1 }));
+  return (weaveCache[k] = new THREE.MeshStandardMaterial(
+    shag ? { map: t, bumpMap: t, bumpScale: 0.03, roughness: 1 } : { map: t, roughness: 1 },
+  ));
 }
 let reliefMat = null;
 /** "relief" pattern: 3D cladding drawn on a canvas. */
@@ -840,7 +877,7 @@ function panel() {
       .map(x => floorOf(x, H)),
   );
   if (!r) {
-    pn.innerHTML = `<h2>${esc(house.name || T.theHouse)}</h2><p class="mu">${esc(T.tapRoom)}</p>
+    pn.innerHTML = `<h2>${esc(house.name || T.theHouse)}</h2><p class="mu">${esc(T.tapRoom)}</p><div id="lyr-slot"></div>
     <div class="note"><b>${esc(T.whereFrom)}</b><ul><li>${esc(T.fromPlan)}</li><li>${esc(T.fromRoom)}</li><li>${esc(T.fromHouse)}</li></ul>
     <div class="lg">${[...used]
       .filter(k => MAT[k])
@@ -849,6 +886,7 @@ function panel() {
           `<span><i style="background:${MAT[k].pattern === 'relief' ? '#a39b8f' : COLOR.test(MAT[k].color || '') ? MAT[k].color : '#ccc'}"></i>${esc(MAT[k].name || k)}</span>`,
       )
       .join('')}</div></div>`;
+    $('#lyr-slot').replaceWith(lyBox);
     return;
   }
   const [a, b, c, e] = box(r),
@@ -930,6 +968,7 @@ const rebuild = () => {
     if (sel && !R[sel]) sel = null;
     panel();
     ready++;
+    REC.note();
   }, 150);
 };
 async function boot() {
@@ -962,6 +1001,7 @@ async function boot() {
   document.documentElement.lang = locale;
   LY.start(house, T);
   LY.update(Object.values(R).filter(isObject), house, T);
+  REC.retext();
   document.title = '3D · ' + (house.name || 'ai-floorplan-3d');
   $('#title').textContent = house.name || T.title3d;
   const W = house.lot.width,
@@ -1051,6 +1091,16 @@ async function gltf() {
   for (let i = 0; i < u.length; i += 0x8000) bin += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000));
   return btoa(bin);
 }
+const REC = recorder({
+  box: $('#rec'),
+  page: '3d',
+  text: () => T,
+  items: () => Object.values(R),
+  boxes: () => meshBoxes(THREE, G),
+  flash: threeFlash(THREE, scene),
+  layerOf,
+  name: () => house.name,
+});
 // for automation (src/render.js) and for anyone with the console open
 window.floorplan3d = {
   gltf,

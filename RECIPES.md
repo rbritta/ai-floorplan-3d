@@ -42,13 +42,17 @@ A drawn kind is a sketch; a glTF model looks like the real thing. Use one for wh
 3. `place <id> <key> room=<room> wall=<wall>` puts it at its real size, facing into the room, or `set <id> model=<key>` gives the model to a piece already there (it fits into that piece's box).
 4. `render --inside <room>` to check it. `models` lists the models of the house; `model-remove <key>` takes one away once no object uses it.
 
+## Record a walkthrough
+
+*Record* on either page records the tab as a video (mp4 where the browser can, else webm) and saves it to the downloads when it stops. While it records, each button pressed is captioned ("On: Renovation"), and when the items settle after a change (a drag, an edit, a scenario switched on, an update from the CLI) a caption says what changed ("Sofa: size, colour") and the pieces flash: green added, amber changed, red taken away. Going to the other page saves the video first. `?captions=1` shows the captions and flashes without recording, for a screen share or a screenshot.
+
 ## Cameras, lights and other layers
 
 Every object is in a layer: `camera` in `cameras`, `floodlight`, `pendant` and `sconce` in `lights`, `sensor` and `fence` in `security`, `outlet` and `switch` in `electrical`, `hub` in `automation`, trees in `garden`. `layer=` moves one to another or to a layer of your own.
 
 1. A camera or floodlight: `place cam-gate camera room=<area> wall=<wall>` (or `add object ... kind=camera z=2.6`), then `set cam-gate target=<x>,<y>` where it looks. `fov=` and `range=` size the fan that shows what it covers.
 2. `items --layer cameras` lists them; `render --only cameras,lights --view top` shows only those; `render --night` turns the lights on.
-3. On the pages, the *Layers* menu shows or hides each layer, and *Night* turns the lights on.
+3. On the pages, the layers show or hide each layer (a menu on the plan, a list in the 3D side panel), *Labels* hides the names over rooms and pieces, and *Night* turns the lights on. In the address: `?hide=garden`, `?only=cameras`, `?labels=0`, `?night=1`.
 
 ## Look at the street around the house
 

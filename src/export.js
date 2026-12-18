@@ -229,7 +229,7 @@ export function toDxf(house, items) {
   return out.join('\n') + '\n';
 }
 
-const APP_FILES = ['plan.html', '3d.html', 'plan.js', '3d.js', 'data.js', 'strings.js', 'layers.js'];
+const APP_FILES = ['plan.html', '3d.html', 'plan.js', '3d.js', 'data.js', 'strings.js', 'layers.js', 'record.js'];
 // what a page of the copy says until its script runs, which it never does when opened from disk (file://)
 const NEEDS_HTTP =
   'This copy needs a web server: run "npx serve" in its folder and open the address it shows (opening the file from disk does not work).';

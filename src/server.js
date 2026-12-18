@@ -41,7 +41,7 @@ function codeStamp() {
   return h.digest('hex').slice(0, 12);
 }
 const FROM_APP =
-  /^(plan\.html|3d\.html|plan\.js|3d\.js|data\.js|strings\.js|layers\.js|vendor\/[A-Za-z0-9_.-]+\.(js|txt))$/;
+  /^(plan\.html|3d\.html|plan\.js|3d\.js|data\.js|strings\.js|layers\.js|record\.js|vendor\/[A-Za-z0-9_.-]+\.(js|txt))$/;
 // house folders that may be served: images and models, any file name without control characters
 // eslint-disable-next-line no-control-regex -- the control characters are what it refuses
 const FROM_HOUSE = /^(photos|base|models)\/[^\0-\x1f\\]+\.(jpg|jpeg|png|webp|glb)$/i;

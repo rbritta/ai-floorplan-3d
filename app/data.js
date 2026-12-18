@@ -104,7 +104,12 @@ function server(info, onChange, onStatus, text, onBack) {
     // a moment later, so saves sent on the way back go first
     es.addEventListener('code', e => {
       if (!codeSeen) codeSeen = e.data;
-      else if (e.data !== codeSeen) setTimeout(() => location.reload(), 1500);
+      else if (e.data !== codeSeen) {
+        // a recording in progress would be lost: the reload waits for it to end
+        const reload = () =>
+          document.documentElement.dataset.recording ? setTimeout(reload, 2000) : location.reload();
+        setTimeout(reload, 1500);
+      }
     });
     es.onerror = () => {
       lost = true;

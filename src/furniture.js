@@ -22,6 +22,13 @@ export const FURNITURE = table({
     color: '#8a8178',
     accent: '#3b3631',
   },
+  'corner-sofa': {
+    about:
+      'L-shaped sofa: a seat along the back and a return towards the front at one end (`corner`: the plan side of that end; without it the x+ or y+ end)',
+    size: [2.9, 2.1, 0.9],
+    color: '#8a8178',
+    accent: '#3b3631',
+  },
   armchair: { about: 'a sofa with one seat', size: [0.85, 0.85, 0.9], color: '#8a8178', accent: '#3b3631' },
   bed: {
     about:
@@ -135,6 +142,7 @@ export const FURNITURE = table({
     accent: '#9aa3a8',
   },
   rug: { about: 'flat rug, woven; accent = a border', size: [2.0, 1.5, 0.015], color: '#9a8a72' },
+  'shag-rug': { about: 'shaggy rug: a deep, fuzzy pile', size: [2.4, 1.7, 0.035], color: '#6f5a47' },
   curtain: {
     about: 'pleated curtain from the floor; across = along the wall',
     size: [2.4, 0.12, 2.6],
@@ -385,6 +393,7 @@ export const PRESETS = table({
   'sofa-2': { kind: 'sofa', size: [1.6, 0.95, 0.9] },
   'sofa-3': { kind: 'sofa', size: [2.2, 0.95, 0.9] },
   'sofa-retractable': { kind: 'sofa', size: [2.9, 1.1, 0.95] },
+  'sofa-l': { kind: 'corner-sofa', size: [2.9, 2.1, 0.9] },
   nightstand: { kind: 'cabinet', size: [0.5, 0.4, 0.55] },
   'tv-unit': { kind: 'cabinet', size: [1.8, 0.45, 0.5] },
   sideboard: { kind: 'cabinet', size: [1.6, 0.45, 0.8] },
@@ -517,6 +526,56 @@ const SHAPES = {
       out.push(P(u0, u1, back * 0.5, back, seat, H - 0.04, light, { part: 'cushion' }));
     }
     return out;
+  },
+  'corner-sofa'(W, D, H, c, a, o) {
+    // drawn with the return at the u = W end; o.mirror puts it at u = 0
+    const d = Math.min(D, Math.max(0.8, Math.min(1.1, W * 0.36))),
+      r = Math.min(W * 0.5, d),
+      arm = m(0.2, W * 0.07),
+      back = m(0.26, d * 0.28),
+      base = m(0.08, H * 0.1),
+      seat = m(0.46, H * 0.55),
+      cush = m(0.14, seat * 0.35),
+      armTop = m(H, seat + 0.2),
+      light = shade(c, 0.08),
+      run = W - r - arm,
+      n = Math.max(1, Math.round(run / 0.75)),
+      cw = run / n,
+      k = D - d - arm > 0.3 ? Math.max(1, Math.round((D - d - arm) / 0.75)) : 0,
+      ch = k ? (D - d - arm) / k : 0;
+    const out = [
+      P(0.04, W - 0.04, 0.04, d - 0.04, 0, base, a, { part: 'base' }),
+      P(arm, W - back, back, d, base, seat - cush, c, { part: 'seat' }),
+      P(0, W, 0, back * 0.5, base, H, c, { part: 'back' }),
+      P(0, arm, back * 0.5, d, base, armTop, c, { part: 'arm' }),
+    ];
+    if (D > d) {
+      out.push(P(W - r + 0.04, W - 0.04, d - 0.04, D - 0.04, 0, base, a, { part: 'base' }));
+      out.push(P(W - r, W - back, d, D - arm, base, seat - cush, c, { part: 'seat' }));
+      out.push(P(W - back * 0.5, W, back * 0.5, D - arm, base, H, c, { part: 'back' }));
+      out.push(P(W - r, W, D - arm, D, base, armTop, c, { part: 'arm' }));
+    }
+    const cushion = (u0, u1, v0, v1) =>
+      out.push(P(u0 + 0.008, u1 - 0.008, v0 + 0.008, v1 - 0.008, seat - cush, seat, light, { part: 'cushion' }));
+    for (let i = 0; i < n; i++) {
+      cushion(arm + i * cw, arm + (i + 1) * cw, back, d);
+      out.push(
+        P(arm + i * cw + 0.008, arm + (i + 1) * cw - 0.008, back * 0.5, back, seat, H - 0.04, light, {
+          part: 'cushion',
+        }),
+      );
+    }
+    cushion(W - r, W - back, back, d);
+    out.push(P(W - r + 0.008, W - back - 0.008, back * 0.5, back, seat, H - 0.04, light, { part: 'cushion' }));
+    for (let j = 0; j < k; j++) {
+      cushion(W - r, W - back, d + j * ch, d + (j + 1) * ch);
+      out.push(
+        P(W - back, W - back * 0.5, d + j * ch + 0.008, d + (j + 1) * ch - 0.008, seat, H - 0.04, light, {
+          part: 'cushion',
+        }),
+      );
+    }
+    return o.mirror ? out.map(p => ({ ...p, u0: W - p.u1, u1: W - p.u0 })) : out;
   },
   bed(W, D, H, c, a) {
     const head = m(0.08, D * 0.05),
@@ -786,6 +845,8 @@ const SHAPES = {
         ]
       : [P(0, W, 0, D, 0, h, c, { part: 'rug', texture: 'weave' })];
   },
+  // a deep pile: a fuzzy texture in 3D (the page draws it)
+  'shag-rug': (W, D, H, c) => [P(0, W, 0, D, 0, m(H, 0.04), c, { part: 'rug', texture: 'shag' })],
   curtain(W, D, H, c, a) {
     // pleats: round folds that overlap, every other one a little further from the wall, and the rail on top
     const n = Math.max(2, Math.round(W / 0.12)),
@@ -1148,7 +1209,14 @@ export function furnitureParts(item, bounds0) {
         : facing === 'x+'
           ? [x0 + v, y1 - u]
           : [x1 - v, y0 + u];
-  return SHAPES[kind](W, D, H, color, accent, { opens: item.opens, leaves: item.leaves }).map(p => {
+  // the plan side at u = W; an L sofa turns at its `corner` end, the x+ or y+ end when it has none
+  const endU = { 'y+': 'x+', 'y-': 'x-', 'x+': 'y-', 'x-': 'y+' }[facing],
+    corner = FACINGS.includes(item.corner) && item.corner[0] !== facing[0] ? item.corner : alongX ? 'x+' : 'y+';
+  return SHAPES[kind](W, D, H, color, accent, {
+    opens: item.opens,
+    leaves: item.leaves,
+    mirror: corner !== endU,
+  }).map(p => {
     const [ax, ay] = at(p.u0, p.v0),
       [bx, by] = at(p.u1, p.v1),
       axis = p.axis === 'u' ? (alongX ? 'x' : 'y') : p.axis === 'v' ? (alongX ? 'y' : 'x') : 'z';

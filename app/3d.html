@@ -367,6 +367,30 @@
         border-top: 1px solid var(--bo);
         padding-top: 6px;
       }
+      .lyr.in {
+        margin-top: 14px;
+      }
+      .lyt {
+        font-size: 13px;
+        font-weight: 600;
+        margin-bottom: 6px;
+      }
+      .lyt b {
+        font-weight: 500;
+        color: var(--mu);
+        font-size: 12px;
+      }
+      .lyr.in .lyrb {
+        position: static;
+        min-width: 0;
+        background: none;
+        border: 0;
+        box-shadow: none;
+        padding: 0;
+      }
+      body.nolabels #labels {
+        display: none;
+      }
     </style>
   </head>
   <body>
@@ -381,7 +405,7 @@
         <button id="b-ovl" hidden></button>
         <select id="level" data-ta="level" hidden></select>
       </div>
-      <span id="layers" hidden></span>
+      <span id="rec"></span>
       <a class="bt" id="toPlan" href="plan.html" data-t="plan"></a>
       <span class="pill" id="st" data-t="loading"></span>
     </header>

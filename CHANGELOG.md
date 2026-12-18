@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- L-shaped sofas: kind `corner-sofa` (preset `sofa-l`), with `corner` for the end where it turns forward.
+- Shaggy rugs: kind `shag-rug`, a deep, fuzzy pile in 3D.
+- *Record* on both pages: the tab as a video, with captions of the buttons pressed and of what changed, and the changed pieces flashing; `?captions=1` without recording.
+- The 3D page keeps the layers in its side panel; a *Labels* switch (and `?labels=0`) hides the names over rooms and pieces on both pages.
 - Objects drawn as furniture (`kind`, `facing`, `z`, `accent`): seating, beds, tables, cabinets, kitchen, bathroom, TV, curtains, plants and trees, cars, steps, and devices (cameras, lights, sensors, sockets, switches, panels, access points, air conditioners), in 3D and on the plan.
 - `furniture` lists the kinds and the presets; `place` puts a piece against a wall of a room at its usual size and says what it overlaps.
 - Layers (`layer`, house `layers`), shown or hidden on both pages and in `render --hide/--only`; `items --layer`.
