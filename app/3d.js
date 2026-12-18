@@ -22,7 +22,7 @@ import {
   COLOR,
 } from './core.js';
 import { furnitureParts, heightOf, layerOf } from './furniture.js';
-import { layersMenu, layerInfo } from './layers.js';
+import { layersMenu, layerInfo, overlaySwitch } from './layers.js';
 import { connect } from './data.js';
 import { pickLocale, stringsFor, applyStrings, fill } from './strings.js';
 
@@ -845,9 +845,18 @@ async function boot() {
     if (D.mode === 'server' || D.mode === 'static') q.set('scenario', D.scenario);
     $('#toPlan').href = 'plan.html' + (q.size ? '?' + q : '');
   };
+  const ovl = () =>
+    overlaySwitch($('#b-ovl'), D, async id => {
+      sc.value = id;
+      await D.switchTo(id);
+      toPlan();
+      ovl();
+    });
+  ovl();
   sc.onchange = async () => {
     await D.switchTo(sc.value);
     toPlan();
+    ovl();
   };
   toPlan();
   setView(view);

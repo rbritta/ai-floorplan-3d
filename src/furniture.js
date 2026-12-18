@@ -77,6 +77,12 @@ export const FURNITURE = table({
     color: '#c3c8cc',
     accent: '#9ea4a9',
   },
+  cooktop: {
+    about: 'cooktop set into a counter or an island: black glass with burners; z = the counter height',
+    size: [0.75, 0.52, 0.02],
+    color: '#141414',
+    accent: '#4a4a4a',
+  },
   vanity: {
     about: 'counter with one or two sinks (two from 1.3 m) and taps on top; height = top of the sinks',
     size: [1.2, 0.5, 0.95],
@@ -577,6 +583,18 @@ const SHAPES = {
       P(W / 2 - 0.02, W / 2 + 0.02, 0, 0.05, 0, tap, CHROME, { gloss: true, part: 'tap' }),
       P(W / 2 - 0.015, W / 2 + 0.015, 0.03, m(0.24, D * 0.55), tap - 0.03, tap, CHROME, { gloss: true, part: 'spout' }),
     ];
+  },
+  cooktop(W, D, H, c, a) {
+    // burners in two rows; a fifth in the middle from 0.7 m wide
+    const g = m(0.008, H * 0.5),
+      out = [P(0, W, 0, D, 0, g, c, { gloss: true, part: 'glass' })],
+      r = m(0.09, Math.min(W / 5, D / 4.5)),
+      xs = W >= 0.7 ? [W * 0.2, W * 0.2, W * 0.8, W * 0.8, W / 2] : [W * 0.27, W * 0.27, W * 0.73, W * 0.73],
+      ys = [D * 0.28, D * 0.72, D * 0.28, D * 0.72, D / 2];
+    xs.forEach((cx, i) =>
+      out.push(P(cx - r, cx + r, ys[i] - r, ys[i] + r, g, H, a, { shape: 'cylinder', part: 'burner' })),
+    );
+    return out;
   },
   vanity(W, D, H, c, a) {
     const bowl = m(0.14, H * 0.2),

@@ -376,6 +376,64 @@ export function historyOf(dir) {
 // ---------- a house ----------
 
 /** Opens the house in a folder. */
+/**
+ * The items of an overlay scenario on top of its base's: { id, removed: true } takes an item away, { id, change }
+ * changes some fields of one (null removes a field), and a whole item is added (or replaces the base's item).
+ * A change to an item the base no longer has is left out.
+ */
+export function applyOverlay(baseItems, overlay) {
+  const out = baseItems.map(i => ({ ...i })),
+    at = new Map(out.map((i, n) => [i.id, n])),
+    gone = new Set();
+  for (const o of overlay || []) {
+    if (!o || typeof o.id !== 'string') continue;
+    const n = at.get(o.id);
+    if (o.removed === true && !o.type) {
+      if (n != null) gone.add(o.id);
+    } else if (o.change && typeof o.change === 'object' && !o.type) {
+      if (n == null) continue;
+      for (const [k, v] of Object.entries(o.change))
+        if (k !== 'id') {
+          if (v === null) delete out[n][k];
+          else out[n][k] = v;
+        }
+    } else if (n != null) {
+      gone.delete(o.id);
+      out[n] = { ...o };
+    } else {
+      at.set(o.id, out.length);
+      out.push({ ...o });
+    }
+  }
+  return out.filter(i => !gone.has(i.id));
+}
+/** What an overlay keeps: the difference between its base's items and its own, in the forms applyOverlay reads. */
+export function diffOverlay(baseItems, items) {
+  const base = new Map(baseItems.map(i => [i.id, i])),
+    seen = new Set(),
+    out = [];
+  for (const i of items) {
+    seen.add(i.id);
+    const b = base.get(i.id);
+    if (!b) {
+      out.push(i);
+      continue;
+    }
+    const change = {};
+    for (const k of new Set([...Object.keys(b), ...Object.keys(i)]))
+      if (k !== 'id' && JSON.stringify(b[k]) !== JSON.stringify(i[k])) change[k] = i[k] === undefined ? null : i[k];
+    if (Object.keys(change).length) out.push({ id: i.id, change });
+  }
+  for (const b of baseItems) if (!seen.has(b.id)) out.push({ id: b.id, removed: true });
+  return out;
+}
+/** A scenario as its file keeps it: an overlay's own changes, without what reading it worked out. */
+function rawOf(c) {
+  if (!c.overlay) return c;
+  const { overlayItems, removedItems: _r, baseVersion: _b, ...rest } = c;
+  return { ...rest, items: overlayItems || [] };
+}
+
 export function open(folder) {
   const houseFile = path.join(folder, 'house.json');
   if (!fs.existsSync(houseFile)) throw fail(`no house.json in ${folder}`, 404);
@@ -412,6 +470,7 @@ export function open(folder) {
             name: c.name || id,
             version: c.version || 0,
             base: c.base || null,
+            ...(c.overlay ? { overlay: true } : {}),
             updated: c.updated || null,
           });
         } catch (e) {
@@ -422,13 +481,24 @@ export function open(folder) {
       return out.sort((a, b) => (a.id === first ? -1 : b.id === first ? 1 : a.id.localeCompare(b.id)));
     },
     /** { id, name, version, items, house?, ... } */
-    scenario(id = api.defaultScenario()) {
+    scenario(id = api.defaultScenario(), seen = []) {
       const f = fileS(id);
       if (!fs.existsSync(f)) throw fail(`scenario ${id} does not exist`, 404);
       const c = readJson(f);
       c.id = id;
       c.items = Array.isArray(c.items) ? c.items : [];
       c.version = c.version || 0;
+      if (c.overlay) {
+        // an overlay keeps only what it changes: its items are its base's, with its changes on top
+        if (!c.base || c.base === id || seen.includes(c.base))
+          throw fail(`scenario ${id} is an overlay with no base to go on (base: ${c.base || 'none'})`, 500);
+        const b = api.scenario(c.base, [...seen, id]);
+        c.overlayItems = c.items;
+        c.items = applyOverlay(b.items, c.overlayItems);
+        const now = new Set(c.items.map(i => i.id));
+        c.removedItems = b.items.filter(i => !now.has(i.id));
+        c.baseVersion = b.version;
+      }
       return c;
     },
     /** The house with the scenario's own settings on top. */
@@ -486,7 +556,10 @@ export function open(folder) {
         id,
         c => {
           const now = index(c.items);
-          const items = (old.items || []).map(item => {
+          const back = old.overlay
+            ? applyOverlay(api.scenario(old.base || c.base).items, old.items || [])
+            : old.items || [];
+          const items = back.map(item => {
             const cur = now[item.id];
             const same = JSON.stringify((cur && cur.photos) || []) === JSON.stringify(item.photos || []);
             if (cur && !same) {
@@ -525,8 +598,14 @@ export function open(folder) {
         throw fail(
           `${id} is the default scenario: make another one the default first (house-set defaultScenario=<id>)`,
         );
+      const on = api.scenarios().filter(s => s.overlay && s.base === id);
+      if (on.length)
+        throw fail(
+          `${on.map(s => s.id).join(', ')} ${on.length > 1 ? 'are overlays' : 'is an overlay'} on ${id}: remove ${on.length > 1 ? 'them' : 'it'} first`,
+          409,
+        );
       return withLock(fileS(id), () => {
-        const { id: _id, ...data } = api.scenario(id);
+        const { id: _id, ...data } = rawOf(api.scenario(id));
         if (ifVersion != null && data.version !== ifVersion)
           throw fail(`the scenario changed (version ${data.version}, you had ${ifVersion})`, 409);
         scenarioHistory(id).keep(note ? { ...data, removedBecause: String(note).slice(0, 200) } : data, {
@@ -613,14 +692,15 @@ export function open(folder) {
         : { r: change(c), problems: [], insideChanged: [] },
       { r } = g;
     if (JSON.stringify(c) === before) return { version: c.version, changed: false, r, problems: [], insideChanged: [] };
-    const { id: _id, ...old } = JSON.parse(before);
+    const { id: _id, ...old } = rawOf(JSON.parse(before));
     scenarioHistory(id).keep(old, { origin: old.origin, writer: origin, always, version: old.version });
     c.version += 1;
     c.updated = new Date().toISOString();
     c.origin = origin;
     if (note) c.note = String(note).slice(0, 200);
     else delete c.note;
-    const { id: _id2, ...data } = c;
+    if (c.overlay) c.overlayItems = diffOverlay(api.scenario(c.base).items, c.items);
+    const { id: _id2, ...data } = rawOf(c);
     writeJson(fileS(id), data);
     return { version: c.version, changed: true, r, problems: g.problems, insideChanged: g.insideChanged };
   }
@@ -630,7 +710,7 @@ export function open(folder) {
   }
   // a scenario id used before (and removed) keeps its history: the copy goes on from its last version number,
   // so a version number never means two different things
-  function copyNow(from, to, name, { note = null, ifVersion = null } = {}) {
+  function copyNow(from, to, name, { note = null, ifVersion = null, overlay = false } = {}) {
     if (fs.existsSync(fileS(to))) throw fail(`scenario ${to} already exists`, 409);
     const c = api.scenario(from),
       before = scenarioHistory(to).maxVersion();
@@ -645,9 +725,9 @@ export function open(folder) {
       updated: now,
       version: before + 1,
       origin: 'copy',
-      note: (`copy of ${from} v${c.version}` + (note ? `: ${note}` : '')).slice(0, 200),
+      note: (`${overlay ? 'overlay on' : 'copy of'} ${from} v${c.version}` + (note ? `: ${note}` : '')).slice(0, 200),
       ...(c.house ? { house: c.house } : {}),
-      items: c.items,
+      ...(overlay ? { overlay: true, items: [] } : { items: c.items }),
     });
     return Object.assign(api.scenario(to), { reused: before > 0 ? before : null });
   }

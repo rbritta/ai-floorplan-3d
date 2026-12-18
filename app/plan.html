@@ -279,6 +279,32 @@
         fill-opacity: 0.45;
         stroke-width: 3px;
       }
+      /* an overlay scenario: what it adds, what it changes, and what it took away from its base */
+      .ov-add .rb,
+      .ov-chg .rb {
+        stroke: #f5a524 !important;
+        stroke-width: 2.5px;
+      }
+      .ov-add .rb {
+        stroke-dasharray: none;
+      }
+      .ov-chg .rb {
+        stroke-dasharray: 6 3;
+      }
+      .door.ov-add .dv,
+      .door.ov-chg .dv,
+      .window.ov-add .win,
+      .window.ov-chg .win {
+        stroke: #f5a524;
+      }
+      .ov-gone {
+        fill: none;
+        stroke: #e5534b;
+        stroke-width: 2px;
+        stroke-dasharray: 3 4;
+        vector-effect: non-scaling-stroke;
+        pointer-events: none;
+      }
       .mate .rb {
         fill-opacity: 0.4;
         stroke-width: 2.5px;
@@ -757,6 +783,7 @@
             ><select id="scenario" data-ta="scenario"></select
             ><button id="b-cen" data-t="copyScenario"></button
           ></span>
+          <button id="b-ovl" hidden></button>
           <select id="level" data-ta="level" hidden></select>
           <span id="layers" hidden></span>
           <label class="op"

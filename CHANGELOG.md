@@ -8,6 +8,8 @@
 - Cameras and floodlights turn to a `target` and show what they cover; a night mode turns the lights on (`render --night`).
 - Groups of objects (`group`): they move and turn as one, on the plan and with `move` and `turn`.
 - glTF models (`model`): `model-add` brings a .glb or .gltf in, normalised and with its licence; `models` and `model-remove`; `place` puts one at its real size; the 3D view, the glTF export and the static site carry them. The example house has a CC0 car.
+- Overlay scenarios (`copy --overlay`): a renovation kept as changes on top of the house as it is, which follows the fixes to it; a button on both pages turns it on and off, and the plan marks what it adds, changes and takes away.
+- `cooktop`, a kind for islands.
 - The example house is furnished with drawn kinds.
 - Open pages reload themselves when the server serves newer page code.
 

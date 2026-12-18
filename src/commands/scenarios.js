@@ -31,7 +31,7 @@ export default [
         l
           .map(
             c =>
-              `${c.id === first ? '*' : ' '} ${c.id.padEnd(20)} v${c.version}  ${c.name}${c.base ? ` (copy of ${c.base})` : ''}${c.error ? `  [unreadable: ${c.error}]` : ''}`,
+              `${c.id === first ? '*' : ' '} ${c.id.padEnd(20)} v${c.version}  ${c.name}${c.base ? ` (${c.overlay ? 'overlay on' : 'copy of'} ${c.base})` : ''}${c.error ? `  [unreadable: ${c.error}]` : ''}`,
           )
           .join('\n') || 'no scenario',
         l,
@@ -42,13 +42,19 @@ export default [
     name: 'copy',
     group: 'Scenarios and history',
     writes: true,
-    usage: 'copy <new-id> ["Name"]',
-    help: 'copies the open scenario, to try a renovation',
+    usage: 'copy <new-id> ["Name"] [--overlay]',
+    help: 'copies the open scenario, to try a renovation; --overlay keeps only the changes, on top of it',
+    more:
+      'A copy is a scenario of its own: what changes in the original later does not reach it. With --overlay the new\n' +
+      'scenario keeps only what it changes (moved, changed, added and removed items) and reads the rest from the\n' +
+      'open scenario as it is at each moment: a fix to the house as it is shows up in the renovation too. Every command\n' +
+      'works on an overlay as on any scenario (--scenario <id>); the pages switch it on and off with one button.',
     args: [1, 2],
-    run: ({ house, scenarioId, args, done, guard }) => {
-      const c = house().copy(scenarioId(), args[0], args[1], guard({ auto: false }));
+    options: { overlay: 'bool' },
+    run: ({ house, scenarioId, args, opts, done, guard }) => {
+      const c = house().copy(scenarioId(), args[0], args[1], { ...guard({ auto: false }), overlay: !!opts.overlay });
       done(
-        `scenario ${c.id} created from ${scenarioId()}` +
+        `scenario ${c.id} created ${opts.overlay ? 'as an overlay on' : 'from'} ${scenarioId()}` +
           (c.reused ? `; the id was used before, so it goes on after version ${c.reused} (its history stays)` : ''),
         { version: c.version, changed: true },
         { id: c.id },

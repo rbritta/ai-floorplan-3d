@@ -34,7 +34,7 @@ import {
   turnObjects,
 } from './core.js';
 import { furnitureParts, heightOf, KINDS, layerOf } from './furniture.js';
-import { layersMenu, layerInfo } from './layers.js';
+import { layersMenu, layerInfo, overlaySwitch } from './layers.js';
 import { connect } from './data.js';
 import { pickLocale, stringsFor, applyStrings, fill } from './strings.js';
 
@@ -157,6 +157,26 @@ function pieces(r, rot) {
     )
     .join('')}</g>`;
 }
+/** An overlay scenario: which items it added or changed, and the items of its base it took away. */
+let OV = null;
+function overlayMarks(c) {
+  if (!c || !c.overlay) return null;
+  const mark = new Map();
+  for (const o of c.overlayItems || []) if (o && !o.removed) mark.set(o.id, o.change && !o.type ? 'chg' : 'add');
+  return { mark, removed: c.removedItems || [] };
+}
+const ovClass = r => (OV && OV.mark.has(r.id) ? ' ov-' + OV.mark.get(r.id) : '');
+/** What the overlay took away, as a dashed outline where it was. */
+function goneSvg() {
+  if (!OV) return '';
+  return OV.removed
+    .filter(r => (isRoom(r) || isObject(r)) && onP(r) && levelOf(r, R) === LEVEL && r.w > 0 && r.h > 0)
+    .map(
+      r =>
+        `<rect x="${(-r.w / 2) * U}" y="${(-r.h / 2) * U}" width="${r.w * U}" height="${r.h * U}" class="ov-gone" transform="translate(${r.x * U} ${r.y * U}) rotate(${n(r.rot)})"/>`,
+    )
+    .join('');
+}
 function roomSvg(r, s, k, hs) {
   const c = color(r),
     fs = Math.max(0.24, Math.min(0.5, Math.min(r.w, r.h) * 0.2)) * U,
@@ -204,7 +224,7 @@ function roomSvg(r, s, k, hs) {
       hd += `<rect data-h="${sx},${sy}" x="${sx * hw - q / 2}" y="${sy * hh - q / 2}" width="${q}" height="${q}" class="hd"/>`;
     hd += `<line x1="0" y1="${-hh}" x2="0" y2="${ry}" class="hl"/><circle data-h="rot" cx="0" cy="${ry}" r="${q * 0.65}" class="hd hr"/>`;
   }
-  return `<g class="room${isObject(r) ? ' obj' : ''}${s ? ' sel' : ''}${!s && mateOfSel(r) ? ' mate' : ''}" data-id="${esc(r.id)}" transform="translate(${r.x * U} ${r.y * U}) rotate(${rot})">${mk}<rect x="${(-r.w / 2) * U}" y="${(-r.h / 2) * U}" width="${r.w * U}" height="${r.h * U}" style="fill:${c};stroke:${c}" class="rb"${ma}/>${isObject(r) && r.kind && r.kind !== 'box' ? pieces(r, rot) : ''}<g transform="rotate(${-rot})" class="rt"><text y="${-fs * 0.15}" style="font-size:${fs}px">${esc(r.name)}</text><text y="${fs * 0.95}" style="font-size:${fs * 0.78}px" class="dm">${f2(r.w)} × ${f2(r.h)}</text></g>${hd}</g>`;
+  return `<g class="room${isObject(r) ? ' obj' : ''}${s ? ' sel' : ''}${!s && mateOfSel(r) ? ' mate' : ''}${ovClass(r)}" data-id="${esc(r.id)}" transform="translate(${r.x * U} ${r.y * U}) rotate(${rot})">${mk}<rect x="${(-r.w / 2) * U}" y="${(-r.h / 2) * U}" width="${r.w * U}" height="${r.h * U}" style="fill:${c};stroke:${c}" class="rb"${ma}/>${isObject(r) && r.kind && r.kind !== 'box' ? pieces(r, rot) : ''}<g transform="rotate(${-rot})" class="rt"><text y="${-fs * 0.15}" style="font-size:${fs}px">${esc(r.name)}</text><text y="${fs * 0.95}" style="font-size:${fs * 0.78}px" class="dm">${f2(r.w)} × ${f2(r.h)}</text></g>${hd}</g>`;
 }
 function doorSvg(r, s, k) {
   const w = r.w * U,
@@ -242,7 +262,7 @@ function doorSvg(r, s, k) {
     }
     hd += `<g transform="translate(0 ${-l * (thin ? t + fs : w / 2)}) rotate(${-rot})" class="rt"><text style="font-size:${fs}px">${esc(r.name)}</text></g>`;
   }
-  return `<g class="room door${s ? ' sel' : ''}" data-id="${esc(r.id)}" transform="translate(${r.x * U} ${r.y * U}) rotate(${rot})">${hit}<line x1="${-hw}" y1="0" x2="${hw}" y2="0" class="dv"/>${g}${hd}</g>`;
+  return `<g class="room door${s ? ' sel' : ''}${ovClass(r)}" data-id="${esc(r.id)}" transform="translate(${r.x * U} ${r.y * U}) rotate(${rot})">${hit}<line x1="${-hw}" y1="0" x2="${hw}" y2="0" class="dv"/>${g}${hd}</g>`;
 }
 function winSvg(j, s, k) {
   const l = windowLine(j, R[j.room]);
@@ -252,7 +272,7 @@ function winSvg(j, s, k) {
     lab = s
       ? `<text x="${((x1 + x2) / 2) * U}" y="${((y1 + y2) / 2) * U - fs}" style="font-size:${fs}px">${esc(j.name)}</text>`
       : '';
-  return `<g class="room window${s ? ' sel' : ''}" data-id="${esc(j.id)}"><line x1="${x1 * U}" y1="${y1 * U}" x2="${x2 * U}" y2="${y2 * U}" class="whit"/><line x1="${x1 * U}" y1="${y1 * U}" x2="${x2 * U}" y2="${y2 * U}" class="win"/><g class="rt">${lab}</g></g>`;
+  return `<g class="room window${s ? ' sel' : ''}${ovClass(j)}" data-id="${esc(j.id)}"><line x1="${x1 * U}" y1="${y1 * U}" x2="${x2 * U}" y2="${y2 * U}" class="whit"/><line x1="${x1 * U}" y1="${y1 * U}" x2="${x2 * U}" y2="${y2 * U}" class="win"/><g class="rt">${lab}</g></g>`;
 }
 const onP = r => r.onPlan !== false;
 /** Items on the level being edited (windows go with their room). */
@@ -288,6 +308,7 @@ function drawRooms() {
   let h = '';
   for (const r of area) if (r !== S) h += roomSvg(r, false, k, holes(r, a));
   h += wallsSvg(lastBuild);
+  h += goneSvg();
   if (S && !isOpening(S)) h += roomSvg(S, true, k, holes(S, a));
   for (const r of a) if (isObject(r) && r.target) h += viewSvg(r);
   for (const r of a) if (r !== S && isDoor(r)) h += doorSvg(r, false, k);
@@ -1044,14 +1065,15 @@ $('#b-copy').onclick = async () => {
   }
 };
 $('#cp-x').onclick = () => ($('#cp').hidden = true);
-$('#scenario').onchange = async e => {
-  const to = e.target.value;
-  // what this scenario still has to save goes to it first, not to the next one
-  e.target.disabled = true;
+$('#scenario').onchange = e => goScenario(e.target.value);
+/** Shows another scenario: what this one still has to save goes to it first, not to the next one. */
+async function goScenario(to) {
+  const s = $('#scenario');
+  s.disabled = true;
   try {
     await flush();
     if (unsent.size) {
-      e.target.value = D.scenario;
+      s.value = D.scenario;
       status(T.unsentWait);
       return;
     }
@@ -1061,11 +1083,12 @@ $('#scenario').onchange = async e => {
     for (const k of Object.keys(BASE)) delete BASE[k];
     renderAll();
     await D.switchTo(to);
+    scenarios();
     link3d();
   } finally {
-    e.target.disabled = false;
+    s.disabled = false;
   }
-};
+}
 $('#b-cen').onclick = async () => {
   const name = prompt(T.newScenarioPrompt, T.renovation);
   if (!name) return;
@@ -1095,6 +1118,7 @@ function scenarios() {
     .map(c => `<option value="${esc(c.id)}"${c.id === D.scenario ? ' selected' : ''}>${esc(c.name)}</option>`)
     .join('');
   $('#b-cen').hidden = readOnly || D.mode !== 'server';
+  overlaySwitch($('#b-ovl'), D, goScenario);
 }
 const link3d = () => {
   const q = new URLSearchParams(location.search);
@@ -1363,6 +1387,7 @@ async function boot() {
             delete R[id];
             delete BASE[id];
           }
+        OV = overlayMarks(meta);
         const next = houseFor(house, meta);
         if (JSON.stringify(next) !== JSON.stringify(H)) {
           H = next;

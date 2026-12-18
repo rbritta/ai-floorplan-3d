@@ -78,6 +78,7 @@ Each feature has a fixed number. A new feature goes at the end of its group with
 | # | Feature | Where | State |
 |---|---|---|---|
 | F4.1 | Several scenarios per house ("as it is", "without the kitchen wall") | `scenarios`, `copy`, selector on both pages | ✅ |
+| F4.12 | A renovation as an overlay: only its changes are kept, on top of the house as it is now (fixes to the house reach it); one button on both pages turns it on and off, and the plan marks what it adds (solid orange), changes (dashed orange) and takes away (dashed red) | `copy --overlay`, `scenario.overlay` | ✅ |
 | F4.2 | History of each scenario and restore | `history`, `restore` | ✅ |
 | F4.4 | Renovation cost estimate (m² of wall removed, new floor) | — | 📋 |
 | F4.5 | History of `house.json` and of the photo catalog, and restore | `history house`, `history photos`, `restore` | ✅ |

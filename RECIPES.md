@@ -70,13 +70,13 @@ Every object is in a layer: `camera` in `cameras`, `floodlight`, `pendant` and `
 
 ## Try a renovation
 
-1. `copy renovation-1 "Renovation 1: open kitchen"`.
+1. `copy renovation-1 "Renovation 1: open kitchen" --overlay`. An overlay keeps only what the renovation changes and reads the rest from the house as it is, so measurements fixed later reach it too; without `--overlay` the copy is a scenario of its own.
 2. Change only the copy, with `--scenario renovation-1`:
    - `open living kitchen` removes the wall;
    - `edge`, `add` and `remove` change the rest.
 3. `area --scenario renovation-1` and `validate --scenario renovation-1`.
 4. `render --scenario renovation-1 --view open` and `render --scenario renovation-1 --page plan`.
-5. In the browser, the scenario selector switches between the current house and the renovation.
+5. In the browser, the button with the renovation's name turns it on and off (the scenario selector does too). On the plan, what it adds has a solid orange outline, what it changes a dashed one, and what it takes away a dashed red one.
 
 ## Adjust a measurement the owner sent
 

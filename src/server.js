@@ -156,7 +156,22 @@ export function createServer({ config = readConfig() } = {}) {
           if (!f || !f.endsWith('.json')) return;
           const sid = f.slice(0, -5);
           clearTimeout(t[sid]);
-          t[sid] = setTimeout(() => notify(hid, sid), 80);
+          t[sid] = setTimeout(() => {
+            notify(hid, sid);
+            // an overlay shows its base's items: a change to the base is a change to it
+            const on = (sc, seen) => {
+              for (const s of sc)
+                if (s.overlay && s.base === seen.at(-1) && !seen.includes(s.id)) {
+                  notify(hid, s.id);
+                  on(sc, [...seen, s.id]);
+                }
+            };
+            try {
+              on(house(hid).scenarios(), [sid]);
+            } catch {
+              // the scenarios folder cannot be read now: the next change tells them
+            }
+          }, 80);
         }),
       );
       ws.push(

@@ -22,7 +22,7 @@ import {
   esc,
   isInnerPath,
 } from './core.js';
-import { ROOT, fail, readJson, insideFolder } from './house.js';
+import { ROOT, fail, insideFolder } from './house.js';
 import { readCatalog } from './photos.js';
 import { readModels } from './models.js';
 
@@ -286,7 +286,8 @@ export function staticCopy(H, dir, { photos = true, allPhotos = false, notes = f
     shown = new Set(),
     models = new Set();
   for (const s of list) {
-    const c = readJson(path.join(H.folder, 'scenarios', s.id + '.json'));
+    // an overlay goes out with its base's items worked in: the static pages read one file per scenario
+    const { id: _id, ...c } = H.scenario(s.id);
     for (const it of c.items || []) {
       for (const f of it.photos || []) shown.add(f);
       if (it.model) models.add(it.model);
@@ -296,7 +297,10 @@ export function staticCopy(H, dir, { photos = true, allPhotos = false, notes = f
   write(
     'static.json',
     JSON.stringify(
-      { scenarios: list.map(s => ({ id: s.id, name: s.name })), defaultScenario: H.defaultScenario() },
+      {
+        scenarios: list.map(s => ({ id: s.id, name: s.name, ...(s.overlay ? { base: s.base, overlay: true } : {}) })),
+        defaultScenario: H.defaultScenario(),
+      },
       null,
       1,
     ) + '\n',

@@ -35,6 +35,8 @@ A history file is `<date>-<time>[-v<version>][-<origin>].json`: the version and 
 
 `version` goes up on every write. `base` is the scenario it was copied from. `origin` says who wrote last: `cli`, `browser`, `restore` or `copy` (a copy also has `copiedAt`, when it was made). `note` is what that write was, from `--note` (absent when none was given); `history` shows it for each version.
 
+**Overlay** (`"overlay": true`, made by `copy <id> --overlay`): a scenario that keeps only what it changes in its `base`, which it reads as it is at each moment, so a fix to the house as it is shows up in the renovation too. Its `items` take three forms: `{ "id": "sofa", "change": { "y": 7.75, "facing": "y-" } }` changes fields of the base's item (`null` takes a field away), `{ "id": "fogao", "removed": true }` takes it away, and a whole item is one the overlay adds. Every command reads and writes an overlay as a whole scenario and works the difference out on the way to the file; a change to an item the base no longer has is left out. Reading one through the server also gives `overlayItems` (the file's items), `removedItems` (the base's items it takes away) and `baseVersion`. Its base cannot be removed while it stands on it.
+
 `house` (optional) holds settings of this scenario only, merged over `house.json`: a renovation with another floor material, a thicker wall or a new fence. Objects merge key by key; a `null` removes the key. The CLI writes it with `--in-scenario` on `house-set`, `material`, `fence-add` and `fence-remove`.
 
 ### Fields of every item
