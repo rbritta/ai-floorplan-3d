@@ -61,9 +61,15 @@ Each feature has a fixed number. A new feature goes at the end of its group with
 | F3.6 | Views (no roof, from above, front) and walking into a room | 3d.html, `?view=` | ✅ |
 | F3.7 | Roof | — | 📋 |
 | F3.8 | Furniture as glTF models (sofa, bed, table), with position and rotation | `object.model` | 📋 |
-| F3.9 | Furniture from the photos: the agent identifies the piece, picks a model and sizes it from the room | recipe + F3.8 | 📋 |
+| F3.9 | Furniture from the photos: the agent identifies the piece, picks a kind or preset and sizes it from the room. Done with drawn kinds (F3.12); glTF models wait for F3.8 | RECIPES.md, `place` | 🔶 |
 | F3.10 | First-person walk | — | 📋 |
 | F3.11 | Sun from the place, the date and `north` | — | 📋 |
+| F3.12 | Objects drawn as furniture from simple parts sized to their box: seating, beds, tables, cabinets, kitchen, bathroom, TV, curtains, plants, trees (round, pine, palm), cars, steps; on the plan from above too | `object.kind`, `facing`, `z`, `accent`; `src/furniture.js` | ✅ |
+| F3.13 | Catalog of kinds and presets (a kind with a usual size: bed-queen, tv-65, pine-big, car-sedan) for an agent to pick from | `furniture [--layer]` | ✅ |
+| F3.14 | Place a piece against a wall of a room by its usual size, facing into the room, and say what it overlaps and where it sticks out | `place` | ✅ |
+| F3.15 | Layers (furniture, garden, cameras, security, lights, electrical, automation, network, plumbing, climate, or your own) shown or hidden on both pages | `object.layer`, house `layers`, `?hide=`, `?only=`, `render --hide/--only`, `items --layer` | ✅ |
+| F3.16 | Cameras and floodlights that turn to a target and show what they cover (fan in 3D and on the plan) | `target`, `fov`, `range` | ✅ |
+| F3.17 | Night: dimmed sun and the lights of the house on | Layers menu, `?night=1`, `render --night` | ✅ |
 
 ## F4 Scenarios
 
@@ -122,6 +128,7 @@ Each feature has a fixed number. A new feature goes at the end of its group with
 | F7.13 | Two processes writing the same file: the second waits its turn, up to 20 seconds, then stops with exit code 5 (busy) | every change | ✅ |
 | F7.14 | Put an existing house folder back in the config (a new clone, another machine) | `houses --add` | ✅ |
 | F7.15 | A change to the house settings from the CLI reaches the open pages too | `serve` | ✅ |
+| F7.16 | An open page reloads itself when the server serves newer page code | `serve` (code stamp on the live stream) | ✅ |
 
 ## F8 For AI agents
 

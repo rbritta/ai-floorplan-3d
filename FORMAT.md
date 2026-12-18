@@ -62,7 +62,21 @@ A history file is `<date>-<time>[-v<version>][-<origin>].json`: the version and 
 | `ceilingFinish` | material of a lining under the ceiling (e.g. wood) |
 | `openTo` | list of ids: no wall between this room and those (both ways; the CLI writes both sides) |
 | `label` | `false` hides the name in 3D |
-| `height`, `color` | `object` only: a box with this height and colour. Planned: `model` (glTF) |
+| `height`, `color` | `object` only: its height and colour. Without `kind`, a box; planned: `model` (glTF) |
+
+**Objects drawn as furniture.** An object with `kind` is drawn as that piece, built from simple parts sized to its box, in 3D and from above on the plan. `furniture` lists the kinds with their usual size, and the presets (a kind with a size: `bed-queen`, `tv-65`, `pine-big`, `car-sedan`...); `place` puts one against a wall of a room at that size.
+
+| field | meaning |
+|---|---|
+| `kind` | `sofa`, `bed`, `wardrobe`, `counter`, `tree`, `pine`, `palm`, `car`, `camera`, `floodlight`, `pendant`... (`furniture` lists them all) |
+| `facing` | `x-`, `x+`, `y-` or `y+`: the side of the box the front of the piece looks to (the seat of a sofa, the foot of a bed, the doors of a cabinet, the screen of a TV). Without it, `y+` |
+| `z` | how far above its floor the piece starts, in metres: a TV or a cabinet on a wall, a camera, a pendant lamp |
+| `accent` | the second colour: frame, legs, top, headboard, pot |
+| `layer` | the layer it belongs to, when not its kind's: `furniture`, `garden`, `cameras`, `security`, `lights`, `electrical`, `automation`, `network`, `plumbing`, `climate`, or a key of your own (lowercase letters, digits and hyphens) |
+| `target` | `[x, y]`: where a camera looks or a floodlight points. The piece turns to it, and a fan shows what it covers |
+| `fov`, `range` | the fan of a camera or floodlight: its angle in degrees (1 to 360) and its reach in metres. Without them, 90° and 12 m for a camera, 60° and 10 m for a floodlight |
+
+**Layers.** Every object is in one layer: its `layer`, else its kind's (`camera` is in `cameras`, `pendant` in `lights`, `tree` in `garden`), else `furniture`. Both pages have a *Layers* menu that shows or hides each one, and the 3D page a *Night* switch that dims the sun and turns the lights on. The address can set them: `?hide=furniture,garden`, `?only=cameras`, `?night=1` (`render --hide`, `--only`, `--night`).
 
 **L-shaped room:** two overlapping rooms on the same level. The one with the smaller area takes the overlap, and a wall runs along its edge unless the two are open to each other. Only a room cuts a room: an outdoor area drawn over a room (a porch roof, a pergola) never takes floor from it, while a room cuts the outdoor area it stands on.
 
@@ -116,6 +130,7 @@ A door has no `h`: the wall gives the depth of the opening. An older file with `
 | `references` | `areas: { source, usable, built }` and `outlines: [{ name, points: [[x,y]...] }` or `{ name, rect: [x0,y0,x1,y1], thin }]` |
 | `labels` | texts on the editor: `{ text, x, y, angle, style: "street" }` |
 | `north` | `{ x, y, angle }`: the north arrow on the plan, at x, y, turned by `angle` degrees. It does not turn the sun in the 3D view, whose light is fixed and only illustrative |
+| `layers` | `{ key: { name, color, hidden } }`: the name and colour a layer shows in the *Layers* menu, and `hidden: true` to start hidden. Optional: the known layers have a name and colour of their own |
 
 Fence types:
 

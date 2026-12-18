@@ -805,3 +805,39 @@ test('a lock with this process number that this process does not hold is left ov
   );
   assert.ok(Date.now() - t0 < 2000);
 });
+
+test('furniture lists kinds and presets; place puts a piece against a wall, facing into the room', async () => {
+  const d = copyOf('furnish');
+  const list = await jsonIn(d, 'furniture');
+  assert.ok(list.kinds.some(k => k.kind === 'bed') && list.presets.some(p => p.preset === 'bed-queen'));
+  assert.ok((await jsonIn(d, 'furniture', '--layer', 'cameras')).kinds.every(k => k.layer === 'cameras'));
+  await assert.rejects(runIn(d, 'furniture', 'bedd'), /did you mean bed/);
+  // bedroom: x 0.2–5 (outer wall at x-, a shared one at x+), y 8–12 (shared at y-, outer at y+); walls 15 cm
+  const bed = await jsonIn(d, 'place', 'bed', 'bed-queen', 'room=bedroom', 'wall=y+');
+  assert.equal(bed.facing, 'y-');
+  assert.deepEqual(bed.x, [1.738, 3.388]);
+  assert.deepEqual(bed.y, [9.9, 12]);
+  const wr = await jsonIn(d, 'place', 'wr', 'wardrobe', 'room=bedroom', 'wall=x+', 'at=start');
+  assert.equal(wr.facing, 'x-');
+  assert.deepEqual(wr.x, [4.325, 4.925], 'its back on the inner face of the shared wall');
+  assert.deepEqual(wr.y, [8.075, 9.875], 'from the corner');
+  assert.deepEqual(wr.overlaps, []);
+  const ns = await jsonIn(d, 'place', 'ns', 'nightstand', 'room=bedroom', 'wall=y+', 'at=1.3');
+  assert.deepEqual(ns.overlaps, [{ id: 'bed', cm: 26 }]);
+  await assert.rejects(runIn(d, 'show', 'lamp'), /does not exist/);
+  await jsonIn(d, 'place', 'lamp', 'pendant', 'room=bedroom');
+  const l = JSON.parse((await runIn(d, 'show', 'lamp')).out);
+  assert.equal(l.z, 1.9, 'a pendant hangs from the ceiling (2.8 less its 0.9)');
+  assert.deepEqual([l.x, l.y], [2.563, 10.038]);
+  // placed again: moves, keeps its name
+  await runIn(d, 'set', 'wr', 'name=Wardrobe');
+  await jsonIn(d, 'place', 'wr', 'wardrobe', 'room=bedroom', 'wall=y-', 'at=end', 'across=2.4');
+  const w2 = JSON.parse((await runIn(d, 'show', 'wr')).out);
+  assert.equal(w2.name, 'Wardrobe');
+  assert.equal(w2.facing, undefined, 'y+ is the default: not kept');
+  assert.deepEqual([w2.w, w2.h], [2.4, 0.6]);
+  await assert.rejects(runIn(d, 'place', 'x', 'wardrobe'), /say where/);
+  await assert.rejects(runIn(d, 'place', 'x', 'wardrobe', 'room=bedroom', 'w=2'), /across= deep=/);
+  await assert.rejects(runIn(d, 'place', 'living', 'sofa', 'room=bedroom'), /is a living, not an object/);
+  assert.match((await runIn(d, 'items', '--layer', 'lights')).out, /^lamp .*\[pendant z 1\.9 lights\]/);
+});

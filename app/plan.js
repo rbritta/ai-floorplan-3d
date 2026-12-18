@@ -32,10 +32,14 @@ import {
   ceilingOf,
   esc,
 } from './core.js';
+import { furnitureParts, heightOf, KINDS, layerOf } from './furniture.js';
+import { layersMenu, layerInfo } from './layers.js';
 import { connect } from './data.js';
 import { pickLocale, stringsFor, applyStrings, fill } from './strings.js';
 
 const $ = s => document.querySelector(s);
+// the layers menu (app/layers.js): objects in a hidden layer are not drawn
+const LY = layersMenu(document.querySelector('#layers'), { onChange: () => drawSoon() });
 const U = 100; // 1 m = 100 SVG units
 const cp = o => JSON.parse(JSON.stringify(o));
 const snap = (v, st) => Math.round(v / st) * st;
@@ -141,6 +145,17 @@ function zoomAt(px, py, f) {
 }
 
 // ---------- drawing ----------
+/** A piece of furniture seen from above: its parts, lowest first, so what stands on top covers what is under it. */
+function pieces(r, rot) {
+  const ps = furnitureParts(r, box(r)).sort((p, q) => p.z1 - q.z1);
+  return `<g transform="rotate(${-rot}) translate(${-n(r.x) * U} ${-n(r.y) * U})" class="fp">${ps
+    .map(p =>
+      p.shape === 'box' || p.axis === 'x' || p.axis === 'y'
+        ? `<rect x="${p.x0 * U}" y="${p.y0 * U}" width="${(p.x1 - p.x0) * U}" height="${(p.y1 - p.y0) * U}" style="fill:${esc(p.color)}"/>`
+        : `<ellipse cx="${((p.x0 + p.x1) / 2) * U}" cy="${((p.y0 + p.y1) / 2) * U}" rx="${((p.x1 - p.x0) / 2) * U}" ry="${((p.y1 - p.y0) / 2) * U}" style="fill:${esc(p.color)}"/>`,
+    )
+    .join('')}</g>`;
+}
 function roomSvg(r, s, k, hs) {
   const c = color(r),
     fs = Math.max(0.24, Math.min(0.5, Math.min(r.w, r.h) * 0.2)) * U,
@@ -188,7 +203,7 @@ function roomSvg(r, s, k, hs) {
       hd += `<rect data-h="${sx},${sy}" x="${sx * hw - q / 2}" y="${sy * hh - q / 2}" width="${q}" height="${q}" class="hd"/>`;
     hd += `<line x1="0" y1="${-hh}" x2="0" y2="${ry}" class="hl"/><circle data-h="rot" cx="0" cy="${ry}" r="${q * 0.65}" class="hd hr"/>`;
   }
-  return `<g class="room${isObject(r) ? ' obj' : ''}${s ? ' sel' : ''}" data-id="${esc(r.id)}" transform="translate(${r.x * U} ${r.y * U}) rotate(${rot})">${mk}<rect x="${(-r.w / 2) * U}" y="${(-r.h / 2) * U}" width="${r.w * U}" height="${r.h * U}" style="fill:${c};stroke:${c}" class="rb"${ma}/><g transform="rotate(${-rot})" class="rt"><text y="${-fs * 0.15}" style="font-size:${fs}px">${esc(r.name)}</text><text y="${fs * 0.95}" style="font-size:${fs * 0.78}px" class="dm">${f2(r.w)} × ${f2(r.h)}</text></g>${hd}</g>`;
+  return `<g class="room${isObject(r) ? ' obj' : ''}${s ? ' sel' : ''}" data-id="${esc(r.id)}" transform="translate(${r.x * U} ${r.y * U}) rotate(${rot})">${mk}<rect x="${(-r.w / 2) * U}" y="${(-r.h / 2) * U}" width="${r.w * U}" height="${r.h * U}" style="fill:${c};stroke:${c}" class="rb"${ma}/>${isObject(r) && r.kind && r.kind !== 'box' ? pieces(r, rot) : ''}<g transform="rotate(${-rot})" class="rt"><text y="${-fs * 0.15}" style="font-size:${fs}px">${esc(r.name)}</text><text y="${fs * 0.95}" style="font-size:${fs * 0.78}px" class="dm">${f2(r.w)} × ${f2(r.h)}</text></g>${hd}</g>`;
 }
 function doorSvg(r, s, k) {
   const w = r.w * U,
@@ -258,7 +273,9 @@ let lastBuild = null,
   frame = 0;
 function drawRooms() {
   const k = pxm(),
-    a = plan().sort((p, q) => q.w * q.h - p.w * p.h);
+    a = plan()
+      .filter(r => !(isObject(r) && LY.hidden(r)))
+      .sort((p, q) => q.w * q.h - p.w * p.h);
   const area = a.filter(r => !isOpening(r)),
     S = sel && R[sel] && onP(R[sel]) && here(R[sel]) ? R[sel] : null;
   // panning and zooming redraw too: the walls are built again only when something they depend on changed
@@ -271,11 +288,24 @@ function drawRooms() {
   for (const r of area) if (r !== S) h += roomSvg(r, false, k, holes(r, a));
   h += wallsSvg(lastBuild);
   if (S && !isOpening(S)) h += roomSvg(S, true, k, holes(S, a));
+  for (const r of a) if (isObject(r) && r.target) h += viewSvg(r);
   for (const r of a) if (r !== S && isDoor(r)) h += doorSvg(r, false, k);
   for (const r of a) if (r !== S && isWindow(r)) h += winSvg(r, false, k);
   if (S && isDoor(S)) h += doorSvg(S, true, k);
   if (S && isWindow(S)) h += winSvg(S, true, k);
   $('#rooms').innerHTML = h;
+}
+/** What a camera (or floodlight) with a target covers: a fan in its layer's colour, fov degrees wide, range long. */
+function viewSvg(r) {
+  const [x0, y0, x1, y1] = box(r),
+    cx = (x0 + x1) / 2,
+    cy = (y0 + y1) / 2,
+    a = Math.atan2(n(r.target[1]) - cy, n(r.target[0]) - cx),
+    cam = r.kind === 'camera',
+    f = ((r.fov || (cam ? 90 : 60)) * Math.PI) / 180,
+    R2 = r.range || (cam ? 12 : 10),
+    pt = t => `${(cx + Math.cos(t) * R2) * U} ${(cy + Math.sin(t) * R2) * U}`;
+  return `<path class="view" d="M${cx * U} ${cy * U} L${pt(a - f / 2)} A${R2 * U} ${R2 * U} 0 ${f > Math.PI ? 1 : 0} 1 ${pt(a + f / 2)} Z" style="fill:${esc(layerInfo(layerOf(r), H, T).color)}"/>`;
 }
 /** Draws on the next frame: dragging asks many times a frame, building the walls once is enough. */
 function drawSoon() {
@@ -401,7 +431,20 @@ function editor() {
         AREA_TYPES.map(t => [t, T.types[t] || t]),
         r.type,
       )}${num('x', 'X', r.x)}${num('y', 'Y', r.y)}${num('w', T.width, r.w)}${num('h', T.length, r.h)}${num('rot', T.rotation, r.rot || 0, 1)}
-    ${isObject(r) ? num('height', T.height, r.height ?? 0.8) : pick('floor', T.floor, ms, floorOf(r, H))}${isRoom(r) ? num('ceilingHeight', T.ceilingHeight, ceilingOf(r, H)) : ''}${num('level', T.level, r.level || 0, 0.1)}</div>` +
+    ${isObject(r) ? num('height', T.height, heightOf(r)) : pick('floor', T.floor, ms, floorOf(r, H))}${isRoom(r) ? num('ceilingHeight', T.ceilingHeight, ceilingOf(r, H)) : ''}${num('level', T.level, r.level || 0, 0.1)}</div>` +
+      (isObject(r)
+        ? `<div class="fs">${pick(
+            'kind',
+            T.kind,
+            [['', T.kinds.box], ...KINDS.filter(k => k !== 'box').map(k => [k, T.kinds[k] || k])],
+            r.kind && r.kind !== 'box' ? r.kind : '',
+          )}${pick(
+            'facing',
+            T.facing,
+            WALLS.map(w => [w, T.walls[w]]),
+            r.facing || 'y+',
+          )}${num('z', T.above, r.z || 0, 0.05)}</div>`
+        : '') +
       bts(`<button id="b-90">${esc(T.rotate90)}</button>`);
   }
   el.innerHTML = `<div class="edh"><i class="dot" style="background:${color(r)}"></i><input id="f-name" data-k="name" value="${esc(r.name)}" aria-label="${esc(T.name)}"></div>${fields}
@@ -1046,6 +1089,7 @@ ed.addEventListener('change', e => {
     r = R[sel];
   if (!k || !r) return;
   if (e.target.tagName === 'SELECT' || k === 'name' || k === 'notes') r[k] = e.target.value;
+  if (e.target.tagName === 'SELECT' && e.target.value === '') delete r[k];
   if (e.target.type === 'checkbox') {
     if (e.target.checked) r[k] = true;
     else delete r[k];
@@ -1251,6 +1295,7 @@ async function boot() {
         }
         if (!ready) LEVEL = askedLevel != null ? Number(askedLevel) || 0 : levels(items)[0];
         if (sel && !R[sel]) sel = null;
+        LY.update(Object.values(R).filter(isObject), H, T);
         levelPicker();
         if (!drag && !(document.activeElement && ed.contains(document.activeElement))) renderAll();
         else {
@@ -1274,6 +1319,8 @@ async function boot() {
   T = stringsFor(locale);
   applyStrings(T);
   document.documentElement.lang = locale;
+  LY.start(house, T);
+  LY.update(Object.values(R).filter(isObject), house, T);
   document.title = T.titlePlan + ' · ' + (house.name || 'ai-floorplan-3d');
   $('#title').textContent = house.name || T.titlePlan;
   const m = 4.5;

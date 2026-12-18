@@ -634,6 +634,20 @@
       .obj .rb {
         stroke-dasharray: 6 4;
       }
+      .fp,
+      .view {
+        pointer-events: none;
+      }
+      .view {
+        fill-opacity: 0.16;
+        stroke: none;
+      }
+      .fp > * {
+        fill-opacity: 0.9;
+        stroke: rgba(0, 0, 0, 0.35);
+        stroke-width: 1px;
+        vector-effect: non-scaling-stroke;
+      }
       .ck {
         flex-direction: row;
         align-items: center;
@@ -664,6 +678,59 @@
       .wl.wn {
         fill: #79c0ff;
       }
+      .lyr {
+        position: relative;
+      }
+      .lyr summary {
+        list-style: none;
+        cursor: pointer;
+        font-size: 14px;
+        padding: 6px 12px;
+        border: 1px solid var(--bo);
+        border-radius: 8px;
+        background: var(--in, #fff);
+        white-space: nowrap;
+      }
+      .lyr summary::-webkit-details-marker {
+        display: none;
+      }
+      .lyr summary b {
+        font-weight: 500;
+        color: var(--mu);
+        font-size: 12px;
+      }
+      .lyrb {
+        position: absolute;
+        z-index: 20;
+        top: calc(100% + 6px);
+        left: 0;
+        min-width: 220px;
+        background: #fff;
+        border: 1px solid var(--bo);
+        border-radius: 10px;
+        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
+        padding: 8px 10px;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+      .lyrb label {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font-size: 14px;
+        cursor: pointer;
+      }
+      .lyrb i {
+        width: 12px;
+        height: 12px;
+        border-radius: 3px;
+        flex: none;
+      }
+      .lyrb .nt {
+        border-top: 1px solid var(--bo);
+        padding-top: 6px;
+      }
     </style>
   </head>
   <body>
@@ -681,6 +748,7 @@
             ><button id="b-cen" data-t="copyScenario"></button
           ></span>
           <select id="level" data-ta="level" hidden></select>
+          <span id="layers" hidden></span>
           <label class="op"
             ><span data-t="aerial"></span> <input id="op" type="range" min="0" max="1" step="0.05" value="0.85"
           /></label>

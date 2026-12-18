@@ -107,9 +107,14 @@ export async function render({
   out,
   phone = false,
   page = '3d',
+  hide = null,
+  only = null,
+  night = false,
   config = readConfig(),
   size = null,
 } = {}) {
+  if (hide && only) throw fail('--hide or --only, not both');
+  if (night && page !== '3d') throw fail('--night goes with the 3D page');
   if (!['open', 'top', 'front', 'low'].includes(view)) throw fail('--view: open, top, front or low');
   if (!['3d', 'plan'].includes(page)) throw fail('--page: 3d or plan');
   if (from != null && !CORNERS.includes(from)) throw fail(`--from: ${CORNERS.join(', ')}`);
@@ -129,6 +134,10 @@ export async function render({
       scenario: sid,
       ...(page === '3d' ? { view } : {}),
       ...(level != null ? { level } : {}),
+      // layers: the address wins over what a browser kept, so a render shows what was asked
+      hide: hide || '',
+      ...(only ? { only } : {}),
+      ...(night ? { night: '1' } : { night: '0' }),
     });
     await p.goto(`${base}${page === 'plan' ? 'plan' : '3d'}.html?${q}`);
     await ready(p, page);
@@ -138,7 +147,7 @@ export async function render({
       await p.waitForTimeout(400);
     }
     await p.waitForTimeout(page === 'plan' ? 300 : 700);
-    const name = `${house}-${sid}-${page === 'plan' ? 'plan' : inside ? `inside-${inside}${from && from !== 'x-y-' ? '-from-' + from : ''}` : view}${level != null ? '-level' + level : ''}${phone ? '-phone' : ''}.jpg`;
+    const name = `${house}-${sid}-${page === 'plan' ? 'plan' : inside ? `inside-${inside}${from && from !== 'x-y-' ? '-from-' + from : ''}` : view}${level != null ? '-level' + level : ''}${only ? '-only-' + only.replace(/,/g, '-') : hide ? '-hide-' + hide.replace(/,/g, '-') : ''}${night ? '-night' : ''}${phone ? '-phone' : ''}.jpg`;
     const f = path.resolve(out || defaultOut(H.folder, name));
     fs.mkdirSync(path.dirname(f), { recursive: true });
     // an image for a model to look at: no on-screen help in it

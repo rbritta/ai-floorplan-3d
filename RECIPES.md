@@ -14,6 +14,24 @@ Ready-made flows for the tasks that come up again and again. Every command is `n
 5. Run `validate`, then `render --highlight <id> --scene-only`.
 6. Describe the photos you looked at that had no description yet (`describe`).
 
+## Furnish a room from its photos
+
+1. `photos --room <id>` and `sheet <photo ids> --large`: look at the pieces, where each stands and against which wall.
+2. `furniture` lists the kinds and the presets with their usual size (across × deep × height). Pick the closest: a double bed is `bed-double`, a 65" TV `tv-65`, a tall pine `pine-big`.
+3. Size it from what is around it in the photo: a door is about 0.8 m wide and 2.1 m high, a counter 0.9 m high, a socket 0.3 m above the floor, a floor tile often 0.6 m or 0.9 m. Change it with `across=`, `deep=`, `height=`.
+4. `place <id> <kind or preset> room=<room> wall=<the wall its back is against> at=<start, end, center, or metres from the corner at the lower x or y>`. It faces into the room. Add `name=`, `color=` and `accent=` taken from the photo (`#rrggbb`).
+5. Read the answer: it says what the piece overlaps and where it sticks out of the room. Fix with `place` again (it moves the same id) or `set`.
+6. A piece on the wall (TV, cabinet, mirror) takes `z=`, its bottom above the floor. Lights hang under the ceiling by themselves; switches, sockets and cameras go to their usual height.
+7. Check with `compare <room>` against the photos, then `describe` the photos you used (`--tags furniture`).
+
+## Cameras, lights and other layers
+
+Every object is in a layer: `camera` in `cameras`, `floodlight`, `pendant` and `sconce` in `lights`, `sensor` and `fence` in `security`, `outlet` and `switch` in `electrical`, `hub` in `automation`, trees in `garden`. `layer=` moves one to another or to a layer of your own.
+
+1. A camera or floodlight: `place cam-gate camera room=<area> wall=<wall>` (or `add object ... kind=camera z=2.6`), then `set cam-gate target=<x>,<y>` where it looks. `fov=` and `range=` size the fan that shows what it covers.
+2. `items --layer cameras` lists them; `render --only cameras,lights --view top` shows only those; `render --night` turns the lights on.
+3. On the pages, the *Layers* menu shows or hides each layer, and *Night* turns the lights on.
+
 ## Sort the photos by room
 
 1. `sheet --unassigned` puts the photos without a room into one image, with the id on each.

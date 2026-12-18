@@ -4,6 +4,7 @@
 // relative URLs, so it works behind a reverse proxy under any prefix.
 // The header `x-floorplan-readonly` (set by the proxy) makes the house view-only: any value but "0" counts, so a proxy
 // that sends it twice ("0, 1") or as "true" never opens writing by mistake.
+import crypto from 'node:crypto';
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -29,7 +30,17 @@ const CSP =
 const APP = path.join(ROOT, 'app'),
   SRC = path.join(ROOT, 'src');
 // app files the browser may ask for (the core comes from src/)
-const FROM_APP = /^(plan\.html|3d\.html|plan\.js|3d\.js|data\.js|strings\.js|vendor\/[A-Za-z0-9_.-]+\.(js|txt))$/;
+/** A short stamp of the page code (app/ and the shared src files): it changes when any of them changes. */
+function codeStamp() {
+  const h = crypto.createHash('sha1');
+  for (const dir of [APP, SRC])
+    for (const f of fs.readdirSync(dir).sort())
+      if (/\.(js|html)$/.test(f) && (dir === APP || f === 'core.js' || f === 'furniture.js'))
+        h.update(f).update(fs.readFileSync(path.join(dir, f)));
+  return h.digest('hex').slice(0, 12);
+}
+const FROM_APP =
+  /^(plan\.html|3d\.html|plan\.js|3d\.js|data\.js|strings\.js|layers\.js|vendor\/[A-Za-z0-9_.-]+\.(js|txt))$/;
 // house folders that may be served: images and models, any file name without control characters
 // eslint-disable-next-line no-control-regex -- the control characters are what it refuses
 const FROM_HOUSE = /^(photos|base|models)\/[^\0-\x1f\\]+\.(jpg|jpeg|png|webp|glb)$/i;
@@ -260,7 +271,7 @@ export function createServer({ config = readConfig() } = {}) {
           res.writeHead(303, { location: 'plan.html' });
           return res.end();
         }
-        if (rest === 'core.js') return file(res, path.join(SRC, 'core.js'));
+        if (rest === 'core.js' || rest === 'furniture.js') return file(res, path.join(SRC, rest));
         if (FROM_APP.test(rest)) return file(res, path.join(APP, rest));
         if (rest === 'house.json') return reply(res, 200, H.house);
         if (rest === 'photos/photos.json') return reply(res, 200, readCatalog(H.folder));
@@ -289,7 +300,9 @@ export function createServer({ config = readConfig() } = {}) {
             'x-accel-buffering': 'no',
             connection: 'keep-alive',
           });
-          res.write(': ok\n\n');
+          // the code of the pages as served now: an open page that sees it change (the server came back with new
+          // code) loads itself again
+          res.write(`: ok\n\nevent: code\ndata: ${codeStamp()}\n\n`);
           const k = hid + '/' + q[1];
           if (!listeners.has(k)) listeners.set(k, new Set());
           listeners.get(k).add(res);

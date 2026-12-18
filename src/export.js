@@ -228,7 +228,7 @@ export function toDxf(house, items) {
   return out.join('\n') + '\n';
 }
 
-const APP_FILES = ['plan.html', '3d.html', 'plan.js', '3d.js', 'data.js', 'strings.js'];
+const APP_FILES = ['plan.html', '3d.html', 'plan.js', '3d.js', 'data.js', 'strings.js', 'layers.js'];
 // what a page of the copy says until its script runs, which it never does when opened from disk (file://)
 const NEEDS_HTTP =
   'This copy needs a web server: run "npx serve" in its folder and open the address it shows (opening the file from disk does not work).';
@@ -279,6 +279,7 @@ export function staticCopy(H, dir, { photos = true, allPhotos = false, notes = f
   for (const f of fs.readdirSync(path.join(ROOT, 'app', 'vendor')))
     copy(path.join(ROOT, 'app', 'vendor', f), 'vendor/' + f);
   copy(path.join(ROOT, 'src', 'core.js'), 'core.js');
+  copy(path.join(ROOT, 'src', 'furniture.js'), 'furniture.js');
   write('house.json', JSON.stringify(clean(H.house), null, 1) + '\n');
   const list = H.scenarios().filter(s => !s.error),
     shown = new Set();

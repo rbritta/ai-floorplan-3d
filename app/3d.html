@@ -314,6 +314,59 @@
         padding: 0 10px;
         color: var(--ink);
       }
+      .lyr {
+        position: relative;
+      }
+      .lyr summary {
+        list-style: none;
+        cursor: pointer;
+        font-size: 14px;
+        padding: 6px 12px;
+        border: 1px solid var(--bo);
+        border-radius: 8px;
+        background: var(--in, #fff);
+        white-space: nowrap;
+      }
+      .lyr summary::-webkit-details-marker {
+        display: none;
+      }
+      .lyr summary b {
+        font-weight: 500;
+        color: var(--mu);
+        font-size: 12px;
+      }
+      .lyrb {
+        position: absolute;
+        z-index: 20;
+        top: calc(100% + 6px);
+        left: 0;
+        min-width: 220px;
+        background: #fff;
+        border: 1px solid var(--bo);
+        border-radius: 10px;
+        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
+        padding: 8px 10px;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+      .lyrb label {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font-size: 14px;
+        cursor: pointer;
+      }
+      .lyrb i {
+        width: 12px;
+        height: 12px;
+        border-radius: 3px;
+        flex: none;
+      }
+      .lyrb .nt {
+        border-top: 1px solid var(--bo);
+        padding-top: 6px;
+      }
     </style>
   </head>
   <body>
@@ -327,6 +380,7 @@
         <select id="scenario" data-ta="scenario" hidden></select>
         <select id="level" data-ta="level" hidden></select>
       </div>
+      <span id="layers" hidden></span>
       <a class="bt" id="toPlan" href="plan.html" data-t="plan"></a>
       <span class="pill" id="st" data-t="loading"></span>
     </header>

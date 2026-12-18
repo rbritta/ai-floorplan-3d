@@ -25,9 +25,11 @@ export default [
     name: 'render',
     group: 'See (JPEG image)',
     usage:
-      'render [--view open|top|front|low] [--inside ID [--from x-y-]] [--highlight ID] [--level M] [--scene-only] [--page plan] [--phone] [--out file.jpg]',
+      'render [--view open|top|front|low] [--inside ID [--from x-y-]] [--highlight ID] [--level M] [--hide L,L | --only L,L] [--night] [--scene-only] [--page plan] [--phone] [--out file.jpg]',
     help: 'picture of the 3D view or of the plan (renders/ in the house folder unless --out)',
-    more: `--inside walks into a room and looks across it from a corner: --from ${CORNERS.join(', ')} (x-y- by default sees the x+ and y+ walls).`,
+    more:
+      `--inside walks into a room and looks across it from a corner: --from ${CORNERS.join(', ')} (x-y- by default sees the x+ and y+ walls).\n` +
+      '--hide and --only take layers (furniture, garden, cameras, lights...: furniture lists them); --night turns the lights on (3D).',
     options: {
       view: 'text',
       inside: 'text',
@@ -35,6 +37,9 @@ export default [
       highlight: 'text',
       level: 'number',
       'scene-only': 'bool',
+      hide: 'text',
+      only: 'text',
+      night: 'bool',
       page: 'text',
       phone: 'bool',
       out: 'text',
@@ -53,6 +58,9 @@ export default [
         highlight: o.highlight,
         level: o.level ?? null,
         sceneOnly: !!o['scene-only'],
+        hide: o.hide,
+        only: o.only,
+        night: !!o.night,
         out: o.out,
         phone: !!o.phone,
         page: o.page || '3d',

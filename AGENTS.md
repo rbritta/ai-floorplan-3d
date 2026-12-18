@@ -41,6 +41,7 @@ Step-by-step recipes are in [RECIPES.md](RECIPES.md): checking against photos, s
 
 | File | What it does |
 |---|---|
+| `src/furniture.js` | Furniture kinds, presets and layers, and `furnitureParts`: the parts a piece is drawn with, inside its box. No disk and no DOM: the pages and the tests use it. |
 | `src/core.js` | Geometry and rules, no disk and no DOM: item and house fields and their checks (`checkItem`, `checkHouse`), box, levels, walls (`build`), L shapes, areas, `validate`, `proposeAlignment`, `carryOpenings`, `summaryData` and `summary`. Runs in the browser and in Node. |
 | `src/house.js` | Disk: the config and which house a command uses (`pickHouse`), scenarios, `change()` (lock, version, history, note), copy, rename, remove, restore, house settings. Item operations, including the three-way merge of a browser save. |
 | `src/photos.js` | Photo catalog (with its own history), import (ffmpeg → JPEG + thumbnail), video frames. |
@@ -48,7 +49,7 @@ Step-by-step recipes are in [RECIPES.md](RECIPES.md): checking against photos, s
 | `src/export.js` | SVG and DXF of the plan, and the static copy of the pages. |
 | `src/server.js` | Local HTTP (127.0.0.1 and `allowedHosts`): pages, scenario API and live updates (SSE). |
 | `src/commands/*.js` | The CLI commands, one file per subject. |
-| `app/` | Pages: `plan.html/js` (2D editor), `3d.html/js` (Three.js r147 in `vendor/`), `data.js` (server, artifact or local), `strings.js` (every visible word, en and pt-BR). |
+| `app/` | Pages: `plan.html/js` (2D editor), `3d.html/js` (Three.js r147 in `vendor/`), `data.js` (server, artifact or local), `layers.js` (the Layers menu of both pages), `strings.js` (every visible word, en and pt-BR). |
 | `FORMAT.md` | Every field of `house.json`, the scenarios and the photo catalog. |
 | `FEATURES.md` | What exists, with the command or screen for each feature, and what is planned. |
 | `DESIGN.md` | Why it is built this way: walls from a cell grid, a CLI instead of a server for agents, no bundler. |

@@ -3,6 +3,10 @@
 // Units are metres. x grows from the left side of the lot to the right; y grows from the front street to the back.
 // FORMAT.md explains every field; DESIGN.md explains the wall model.
 
+import { KINDS, heightOf, layerOf } from './furniture.js';
+
+export const LAYER_KEY = /^[a-z0-9][a-z0-9-]{0,31}$/;
+
 export const FORMAT = 1;
 
 /** A lookup table without Object.prototype, so a key such as "constructor" or "__proto__" finds nothing. */
@@ -128,6 +132,7 @@ export const HOUSE_KEYS = [
   'references',
   'labels',
   'north',
+  'layers',
 ];
 /** Keys the tool writes on every change of house.json: not set by hand. */
 export const HOUSE_STAMP = ['format', 'version', 'updated', 'origin', 'note'];
@@ -167,6 +172,7 @@ const ENTRIES = table({
   outlines: { name: 'text', points: 'points', rect: 'rect', thin: 'bool' },
 });
 const MATERIAL = { color: 'color', name: 'text', source: 'text', glossy: 'bool', pattern: ['relief'] };
+const LAYER = { name: 'text', color: 'color', hidden: 'bool' };
 // [lowest, highest]; a lowest of 0 here means "above 0", except where 0 itself makes sense
 const RANGES = table({
   'lot.width': [0, 1000],
@@ -310,6 +316,14 @@ export function checkHouse(h) {
       for (const [key, m] of Object.entries(h.materials))
         checkEntry(`materials.${key}`, m, MATERIAL).forEach(([at, msg]) => add('error', at, msg));
   }
+  if (h.layers != null) {
+    if (!isPlain(h.layers)) add('error', 'layers', 'layers is { key: { name, color, hidden } }');
+    else
+      for (const [key, l] of Object.entries(h.layers)) {
+        if (!LAYER_KEY.test(key)) add('error', `layers.${key}`, 'a layer key is lowercase letters, digits and hyphens');
+        checkEntry(`layers.${key}`, l, LAYER).forEach(([at, msg]) => add('error', at, msg));
+      }
+  }
   const ref = h.references;
   if (ref != null) {
     if (!isPlain(ref)) add('error', 'references', 'references is { areas, outlines }');
@@ -358,6 +372,14 @@ const KIND = table({
   openTo: 'list',
   height: 'positive',
   color: 'color',
+  kind: KINDS,
+  facing: WALLS,
+  z: 'number',
+  accent: 'color',
+  layer: 'key',
+  target: 'point',
+  fov: 'positive',
+  range: 'positive',
   opens: DOOR_KINDS,
   side: [1, -1],
   flip: 'bool',
@@ -375,7 +397,7 @@ const PLACED = ['level', 'x', 'y', 'w', 'h', 'rot', 'floor', 'label'];
 export const FIELDS = table({
   room: [...COMMON, ...PLACED, 'ceilingHeight', 'ceilingFinish', 'openTo'],
   outdoor: [...COMMON, ...PLACED],
-  object: [...COMMON, ...PLACED, 'height', 'color'],
+  object: [...COMMON, ...PLACED, 'height', 'color', 'kind', 'facing', 'z', 'accent', 'layer', 'target', 'fov', 'range'],
   door: [...COMMON, 'level', 'x', 'y', 'w', 'rot', 'opens', 'side', 'flip', 'height', 'color'],
   window: [...COMMON, 'room', 'wall', 'w', 'center', 'sill', 'top', 'full', 'open'],
 });
@@ -405,6 +427,10 @@ const ALIASES = table({
   height: 'ceilingHeight',
   colour: 'color',
   rotation: 'rot',
+  elevation: 'z',
+  front: 'facing',
+  faces: 'facing',
+  furniture: 'kind',
 });
 /**
  * [lowest, highest] of a field, per kind of item ("*" for all). Values a little out of range are usually centimetres
@@ -415,6 +441,9 @@ const ITEM_RANGES = table({
   level: { '*': [-10, 100] },
   height: { door: [0.5, 10], object: [0.01, 50] },
   sill: { '*': [0, 20] },
+  z: { '*': [0, 50] },
+  fov: { '*': [1, 360] },
+  range: { '*': [0.1, 200] },
   top: { '*': [-20, 20] },
   w: { door: [0.1, 10], window: [0.1, 30] },
   x: { '*': [-2000, 2000] },
@@ -473,6 +502,14 @@ export function parseValue(field, text) {
     if (/^(false|no|0)$/i.test(t)) return false;
     return t;
   }
+  if (kind === 'point') {
+    const p = t
+      .replace(/^\[|\]$/g, '')
+      .split(/[;,\s]+/)
+      .filter(Boolean)
+      .map(toNumber);
+    return p.length === 2 && p.every(Number.isFinite) ? p : t;
+  }
   if (kind === 'list')
     return t
       .split(',')
@@ -518,6 +555,14 @@ export function checkValue(field, value) {
         : `${field} must be a list of ids`;
     case 'color':
       return typeof value === 'string' && COLOR.test(value) ? null : `${field} must be a colour like #8a5a35`;
+    case 'key':
+      return typeof value === 'string' && LAYER_KEY.test(value)
+        ? null
+        : `${field}: lowercase letters, digits and hyphens, like cameras or lights (got ${JSON.stringify(value)})`;
+    case 'point':
+      return Array.isArray(value) && value.length === 2 && value.every(v => typeof v === 'number' && Number.isFinite(v))
+        ? null
+        : `${field} is a point x,y in metres (got ${JSON.stringify(value)})`;
     default:
       return null;
   }
@@ -2145,7 +2190,16 @@ export function summaryData(house, items, scenario = null) {
       ceiling: ceilingOf(r, house),
     })),
     outdoor: items.filter(isOutdoor).map(r => ({ ...placed(r), floor: floorOf(r, house) })),
-    objects: items.filter(r => isObject(r) && onPlan(r)).map(r => ({ ...placed(r), height: r.height || 0.8 })),
+    objects: items
+      .filter(r => isObject(r) && onPlan(r))
+      .map(r => ({
+        ...placed(r),
+        height: heightOf(r),
+        ...(r.kind ? { kind: r.kind, facing: r.facing || 'y+' } : {}),
+        ...(r.z ? { z: r.z } : {}),
+        ...(r.layer || r.kind ? { layer: layerOf(r) } : {}),
+        ...(r.target ? { target: r.target } : {}),
+      })),
     doors: items
       .filter(r => isDoor(r) && onPlan(r))
       .map(d => {
@@ -2225,7 +2279,17 @@ export function summary(house, items, scenario) {
       line(r) + (r.openTo.length ? ` open to ${r.openTo.join(', ')}` : '') + ` floor ${r.floor} ceiling ${r.ceiling}`,
   );
   sec('outdoor', d.outdoor, r => line(r) + ` floor ${r.floor}`);
-  sec('objects', d.objects, r => line(r) + ` height ${r.height}`);
+  sec(
+    'objects',
+    d.objects,
+    r =>
+      line(r) +
+      ` height ${r.height}` +
+      (r.kind ? ` ${r.kind} facing ${r.facing}` : '') +
+      (r.z ? ` z ${r.z}` : '') +
+      (r.layer && r.layer !== 'furniture' ? ` layer ${r.layer}` : '') +
+      (r.target ? ` looks at ${r.target.join(',')}` : ''),
+  );
   sec(
     'doors',
     d.doors,

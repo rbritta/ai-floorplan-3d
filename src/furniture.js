@@ -1,0 +1,986 @@
+// Furniture: an object with a `kind` (sofa, bed, table...) is drawn as that piece, built from simple parts sized to
+// its box, instead of one block. Pure functions with no DOM and no Three.js: the 3D page turns the parts into meshes,
+// the plan draws them from above, and the tests check that every part stays inside the box.
+//
+// The box is the object's footprint on the plan (w × h after rotation), from its floor plus `z` up to `height`.
+// `facing` is the side of the box the front of the piece looks to: where you sit on a sofa, the foot of a bed, the
+// doors of a cabinet, the screen of a TV, the nose of a car. Without it, y+.
+// Inside a piece, `across` runs along its front (left to right) and `deep` from its back to its front.
+
+const table = o => Object.assign(Object.create(null), o);
+export const FACINGS = ['x-', 'x+', 'y-', 'y+'];
+
+/**
+ * Every kind: what it draws (for `furniture` and the docs), its usual size as across × deep × height in metres, its
+ * colour and its accent (the second colour: frame, legs, top, pot). `color` and `accent` on the object change them.
+ * `z` is where `place` puts it above the floor (a switch, a camera); `mount: 'ceiling'` hangs it from the ceiling.
+ */
+export const FURNITURE = table({
+  sofa: {
+    about: 'seat and back cushions (one per ~0.75 m), arms, low base',
+    size: [2.1, 0.95, 0.9],
+    color: '#8a8178',
+    accent: '#3b3631',
+  },
+  armchair: { about: 'a sofa with one seat', size: [0.85, 0.85, 0.9], color: '#8a8178', accent: '#3b3631' },
+  bed: {
+    about:
+      'headboard at the back, base, mattress, pillows, cover over the foot; color = cover, accent = headboard and base',
+    size: [1.6, 2.1, 1.1],
+    color: '#e9e4da',
+    accent: '#8b7259',
+  },
+  table: { about: 'top on four legs', size: [1.2, 0.8, 0.75], color: '#b08a62', accent: '#5a4636' },
+  dining: {
+    about:
+      'table with chairs along both long sides (one per ~0.6 m); the box takes the chairs; color = top, accent = chairs',
+    size: [1.8, 1.9, 0.95],
+    color: '#b08a62',
+    accent: '#5a4636',
+  },
+  desk: {
+    about: 'top on legs with a drawer unit on the right',
+    size: [1.4, 0.6, 0.75],
+    color: '#b08a62',
+    accent: '#5a4636',
+  },
+  chair: { about: 'seat, back and legs', size: [0.45, 0.5, 0.9], color: '#8a6f55', accent: '#4a3a2c' },
+  stool: { about: 'high seat on legs (bar stool)', size: [0.4, 0.4, 0.75], color: '#2a2a2a', accent: '#2a2a2a' },
+  bench: { about: 'plank on two solid legs', size: [1.6, 0.35, 0.45], color: '#b08a62', accent: '#b08a62' },
+  cabinet: {
+    about: 'low cabinet with doors on the front (one per ~0.6 m): TV unit, sideboard, nightstand, chest',
+    size: [1.2, 0.45, 0.6],
+    color: '#d8cbb6',
+    accent: '#6b6b6b',
+  },
+  wardrobe: {
+    about: 'tall cabinet with doors and handles (one door per ~0.5 m)',
+    size: [1.8, 0.6, 2.3],
+    color: '#e6dccb',
+    accent: '#9a9a9a',
+  },
+  counter: {
+    about: 'base cabinets with doors, dark plinth and a top; color = fronts, accent = top',
+    size: [2.0, 0.6, 0.9],
+    color: '#d8c4a6',
+    accent: '#262626',
+  },
+  bar: {
+    about: 'bar counter: a base and a top that overhangs the front, where the stools go',
+    size: [2.0, 0.65, 1.05],
+    color: '#1f1f1f',
+    accent: '#151515',
+  },
+  sink: {
+    about: 'kitchen sink set into a counter: steel basin and tap; z = the counter height',
+    size: [0.6, 0.45, 0.32],
+    color: '#c3c8cc',
+    accent: '#9ea4a9',
+  },
+  vanity: {
+    about: 'counter with one or two sinks (two from 1.3 m) and taps on top; height = top of the sinks',
+    size: [1.2, 0.5, 0.95],
+    color: '#d8c4a6',
+    accent: '#e8e2d8',
+  },
+  shelf: {
+    about: 'open shelves in a frame (bookcase, niche)',
+    size: [0.9, 0.35, 1.8],
+    color: '#c9b28f',
+    accent: '#c9b28f',
+  },
+  tv: {
+    about: 'flat screen; on a wall, give z (its bottom above the floor)',
+    size: [1.45, 0.06, 0.83],
+    color: '#121314',
+    accent: '#121314',
+  },
+  mirror: {
+    about: 'flat mirror; give z for one on a wall',
+    size: [0.8, 0.03, 1.0],
+    color: '#d5dee2',
+    accent: '#d5dee2',
+  },
+  glass: {
+    about: 'thin clear glass panel: shower screen, glass guard',
+    size: [0.9, 0.02, 2.0],
+    color: '#cfe4ec',
+    accent: '#9aa3a8',
+  },
+  rug: { about: 'flat rug', size: [2.0, 1.5, 0.015], color: '#9a8a72', accent: '#9a8a72' },
+  curtain: {
+    about: 'pleated curtain from the floor; across = along the wall',
+    size: [2.4, 0.12, 2.6],
+    color: '#dccfb9',
+    accent: '#dccfb9',
+  },
+  toilet: {
+    about: 'bowl, seat and tank against the back',
+    size: [0.38, 0.65, 0.8],
+    color: '#f4f4f2',
+    accent: '#f4f4f2',
+  },
+  fridge: {
+    about: 'two doors (freezer on top) with handles',
+    size: [0.7, 0.7, 1.8],
+    color: '#c9ccce',
+    accent: '#7c8084',
+  },
+  stove: {
+    about: 'range with oven door and a black top',
+    size: [0.76, 0.65, 0.9],
+    color: '#c9ccce',
+    accent: '#1c1c1c',
+  },
+  hood: {
+    about: 'cooker hood: canopy and chimney; give z (its bottom above the floor)',
+    size: [0.9, 0.5, 1.0],
+    color: '#c9ccce',
+    accent: '#c9ccce',
+  },
+  grill: {
+    about: 'built-in barbecue: base, firebox, hood and chimney up to `height`',
+    size: [1.0, 0.6, 2.6],
+    color: '#3a3a3a',
+    accent: '#1d1d1d',
+  },
+  plant: { about: 'pot with foliage', size: [0.5, 0.5, 1.0], color: '#4f7d3a', accent: '#6b5444' },
+  bush: { about: 'round shrub on the ground', size: [0.8, 0.8, 0.9], color: '#4f7d3a', accent: '#4f7d3a' },
+  hedge: {
+    about: 'trimmed hedge (cerca viva); across = its length',
+    size: [3.0, 0.6, 1.4],
+    color: '#4a7434',
+    accent: '#4a7434',
+  },
+  tree: { about: 'trunk and a round crown', size: [3.0, 3.0, 5.0], color: '#4e7a3a', accent: '#6b5040' },
+  pine: { about: 'conifer: short trunk and a cone', size: [1.4, 1.4, 4.5], color: '#2f5a34', accent: '#5b4332' },
+  palm: { about: 'tall thin trunk and a crown of fronds', size: [2.5, 2.5, 6.0], color: '#5f8c3e', accent: '#8a7a62' },
+  car: {
+    about: 'body, cabin glass, roof and wheels; across = width, deep = length, front = nose',
+    size: [1.8, 4.3, 1.5],
+    color: '#a9b6c4',
+    accent: '#1b1b1b',
+  },
+  lounger: {
+    about: 'sun lounger with a raised back at the back end',
+    size: [0.65, 1.9, 0.6],
+    color: '#f1ede6',
+    accent: '#8a8a8a',
+  },
+  steps: {
+    about: 'steps going up from the front to the back, ~17 cm each; height = the top step',
+    size: [1.2, 0.6, 0.34],
+    color: '#a5654a',
+    accent: '#a5654a',
+  },
+  box: {
+    about: 'a plain block (the same as no kind): equipment, a water tank, anything else',
+    size: [0.6, 0.6, 0.8],
+    color: '#8b8f93',
+    accent: '#8b8f93',
+  },
+  // devices and lights: small, usually on a wall or ceiling (give z), each in its own layer
+  camera: {
+    about: 'security camera; target x,y = where it looks, fov and range draw what it sees',
+    size: [0.12, 0.2, 0.12],
+    color: '#f2f2f0',
+    accent: '#1d1d1f',
+    layer: 'cameras',
+    z: 2.6,
+  },
+  pole: {
+    about: 'thin post (for a camera, a light or a sign)',
+    size: [0.12, 0.12, 4.0],
+    color: '#3b3d40',
+    accent: '#3b3d40',
+  },
+  floodlight: {
+    about: 'floodlight on a wall or pole; target x,y = where it points',
+    size: [0.25, 0.12, 0.2],
+    color: '#2a2b2d',
+    accent: '#fff4d6',
+    layer: 'lights',
+    z: 2.6,
+  },
+  light: {
+    about: 'ceiling light (plafond, spot); give z just under the ceiling',
+    size: [0.3, 0.3, 0.05],
+    color: '#f4f2ec',
+    accent: '#fff4d6',
+    layer: 'lights',
+    mount: 'ceiling',
+  },
+  pendant: {
+    about: 'pendant lamp hanging from the ceiling: cord and shade; height = cord + shade',
+    size: [0.3, 0.3, 0.9],
+    color: '#1d1d1f',
+    accent: '#fff4d6',
+    layer: 'lights',
+    mount: 'ceiling',
+  },
+  chandelier: {
+    about: 'chandelier hanging from the ceiling',
+    size: [0.7, 0.7, 0.6],
+    color: '#e6d6a8',
+    accent: '#fff4d6',
+    layer: 'lights',
+    mount: 'ceiling',
+  },
+  sconce: {
+    about: 'wall light; give z',
+    size: [0.15, 0.1, 0.25],
+    color: '#d9c9a8',
+    accent: '#fff4d6',
+    layer: 'lights',
+    z: 1.8,
+  },
+  strip: {
+    about: 'LED strip (crown molding, under a cabinet); across = its length',
+    size: [3.0, 0.04, 0.03],
+    color: '#fff4d6',
+    accent: '#fff4d6',
+    layer: 'lights',
+  },
+  sensor: {
+    about: 'motion or door sensor; give z',
+    size: [0.08, 0.05, 0.1],
+    color: '#f2f2f0',
+    accent: '#d29922',
+    layer: 'security',
+    z: 2.2,
+  },
+  siren: {
+    about: 'alarm siren or keypad; give z',
+    size: [0.2, 0.08, 0.2],
+    color: '#f2f2f0',
+    accent: '#d64541',
+    layer: 'security',
+    z: 2.2,
+  },
+  fence: {
+    about: 'electric fence on top of a wall: posts and wires; across = its length, z = top of the wall',
+    size: [5.0, 0.05, 0.6],
+    color: '#2d2f31',
+    accent: '#b9bcbf',
+    layer: 'security',
+  },
+  outlet: {
+    about: 'power outlet; give z (0.3 low, 1.1 over a counter)',
+    size: [0.1, 0.02, 0.1],
+    color: '#f4f4f2',
+    accent: '#3b3b3b',
+    layer: 'electrical',
+    z: 0.3,
+  },
+  switch: {
+    about: 'light switch; give z (about 1.1)',
+    size: [0.08, 0.02, 0.12],
+    color: '#f4f4f2',
+    accent: '#3b3b3b',
+    layer: 'electrical',
+    z: 1.1,
+  },
+  panel: {
+    about: 'electrical panel (breakers); give z',
+    size: [0.4, 0.1, 0.5],
+    color: '#d9dadb',
+    accent: '#5a5c5e',
+    layer: 'electrical',
+    z: 1.4,
+  },
+  hub: {
+    about: 'automation device: hub, smart speaker, controller; give z',
+    size: [0.12, 0.12, 0.12],
+    color: '#2b2c2e',
+    accent: '#58a6ff',
+    layer: 'automation',
+  },
+  ap: {
+    about: 'Wi-Fi access point or router; give z',
+    size: [0.2, 0.2, 0.05],
+    color: '#f4f4f2',
+    accent: '#3fb950',
+    layer: 'network',
+    mount: 'ceiling',
+  },
+  ac: {
+    about: 'split air conditioner indoor unit; give z (about 2.2)',
+    size: [0.9, 0.22, 0.3],
+    color: '#f4f4f2',
+    accent: '#c9ccce',
+    layer: 'climate',
+    z: 2.2,
+  },
+});
+for (const k of ['plant', 'bush', 'hedge', 'tree', 'pine', 'palm']) FURNITURE[k].layer = 'garden';
+export const KINDS = Object.keys(FURNITURE);
+
+/**
+ * Layers the pages can show or hide. An object is in its `layer`, or in the one of its kind (cameras, lights...), or
+ * in furniture. house.json `layers` can name more, or change a name, a colour, or hide one by default.
+ */
+export const LAYERS = table({
+  furniture: { color: '#b08a62' },
+  garden: { color: '#4f7d3a' },
+  cameras: { color: '#e5534b' },
+  security: { color: '#d29922' },
+  lights: { color: '#f2cc60' },
+  electrical: { color: '#f0883e' },
+  automation: { color: '#58a6ff' },
+  network: { color: '#bc8cff' },
+  plumbing: { color: '#39c5cf' },
+  climate: { color: '#79c0ff' },
+});
+/** The layer an object is in. */
+export const layerOf = item =>
+  (item && item.layer) || (item && FURNITURE[item.kind] && FURNITURE[item.kind].layer) || 'furniture';
+/** Kinds that give light: in a night view each one becomes a lamp. */
+export const LIGHTS = ['floodlight', 'light', 'pendant', 'chandelier', 'sconce', 'strip'];
+
+/**
+ * Common sizes by name, so an agent can say `place bed-queen` instead of measuring a bed it only saw in a photo.
+ * size: across × deep × height, as in FURNITURE.
+ */
+export const PRESETS = table({
+  'bed-single': { kind: 'bed', size: [0.95, 2.0, 1.0] },
+  'bed-double': { kind: 'bed', size: [1.45, 2.0, 1.1] },
+  'bed-queen': { kind: 'bed', size: [1.65, 2.1, 1.2] },
+  'bed-king': { kind: 'bed', size: [2.0, 2.1, 1.3] },
+  crib: { kind: 'bed', size: [0.7, 1.3, 0.95] },
+  'sofa-2': { kind: 'sofa', size: [1.6, 0.95, 0.9] },
+  'sofa-3': { kind: 'sofa', size: [2.2, 0.95, 0.9] },
+  'sofa-retractable': { kind: 'sofa', size: [2.9, 1.1, 0.95] },
+  nightstand: { kind: 'cabinet', size: [0.5, 0.4, 0.55] },
+  'tv-unit': { kind: 'cabinet', size: [1.8, 0.45, 0.5] },
+  sideboard: { kind: 'cabinet', size: [1.6, 0.45, 0.8] },
+  'tv-55': { kind: 'tv', size: [1.23, 0.06, 0.71] },
+  'tv-65': { kind: 'tv', size: [1.45, 0.06, 0.83] },
+  'tv-75': { kind: 'tv', size: [1.68, 0.06, 0.96] },
+  'dining-4': { kind: 'dining', size: [1.2, 1.8, 0.95] },
+  'dining-6': { kind: 'dining', size: [1.8, 1.9, 0.95] },
+  'dining-8': { kind: 'dining', size: [2.4, 1.9, 0.95] },
+  'coffee-table': { kind: 'table', size: [1.1, 0.6, 0.4] },
+  'side-table': { kind: 'table', size: [0.5, 0.5, 0.55] },
+  'kitchen-counter': { kind: 'counter', size: [2.0, 0.6, 0.9] },
+  'kitchen-tall': { kind: 'wardrobe', size: [0.6, 0.6, 2.2] },
+  'wall-cabinet': { kind: 'cabinet', size: [1.2, 0.35, 0.7] },
+  'shower-screen': { kind: 'glass', size: [0.9, 0.02, 2.0] },
+  cypress: { kind: 'pine', size: [1.2, 1.2, 4.5] },
+  'pine-big': { kind: 'pine', size: [3.0, 3.0, 8.0] },
+  'shade-tree': { kind: 'tree', size: [4.0, 4.0, 5.5] },
+  'small-tree': { kind: 'tree', size: [1.8, 1.8, 3.0] },
+  'palm-imperial': { kind: 'palm', size: [3.0, 3.0, 9.0] },
+  'palm-small': { kind: 'palm', size: [1.8, 1.8, 3.0] },
+  cordyline: { kind: 'bush', size: [0.5, 0.5, 0.9] },
+  'car-hatch': { kind: 'car', size: [1.75, 4.0, 1.5] },
+  'car-sedan': { kind: 'car', size: [1.8, 4.6, 1.45] },
+  'car-suv': { kind: 'car', size: [1.85, 4.5, 1.7] },
+});
+
+/** The kind an object is drawn as: its `kind`, or the plain block. */
+export const kindOf = item => (item && FURNITURE[item.kind] ? item.kind : 'box');
+/** Height of an object: its `height`, or the usual one for its kind (0.8 for a plain block). */
+export const heightOf = item =>
+  item && item.height ? item.height : item && FURNITURE[item.kind] ? FURNITURE[item.kind].size[2] : 0.8;
+
+/** A hex colour made lighter (k > 0) or darker (k < 0), k from -1 to 1. */
+export function shade(hex, k) {
+  let h = String(hex || '#888888').replace('#', '');
+  if (h.length === 3) h = [...h].map(c => c + c).join('');
+  const n = parseInt(h, 16);
+  if (!Number.isFinite(n)) return hex;
+  const ch = s => {
+    const v = (n >> s) & 255,
+      w = k >= 0 ? v + (255 - v) * k : v * (1 + k);
+    return Math.max(0, Math.min(255, Math.round(w)))
+      .toString(16)
+      .padStart(2, '0');
+  };
+  return '#' + ch(16) + ch(8) + ch(0);
+}
+
+// ---------- the pieces, in their own frame: u across the front, v from the back (0) to the front (D), z up ----------
+const P = (u0, u1, v0, v1, z0, z1, c, o = {}) => ({ u0, u1, v0, v1, z0, z1, c, ...o });
+const m = Math.min;
+const WHITE = '#f7f6f3',
+  CHROME = '#c3c8cc',
+  DARK = '#262626';
+
+function legs(W, D, z1, c, size = 0.05, inset = 0.04) {
+  const l = m(size, W / 4, D / 4),
+    i = m(inset, W / 8, D / 8);
+  return [
+    [i, i],
+    [W - i - l, i],
+    [i, D - i - l],
+    [W - i - l, D - i - l],
+  ].map(([u, v]) => P(u, u + l, v, v + l, 0, z1, c, { part: 'leg' }));
+}
+function doors(u0, u1, v0, v1, z0, z1, width, c, handles = null) {
+  const n = Math.max(1, Math.round((u1 - u0) / width)),
+    dw = (u1 - u0) / n,
+    out = [];
+  for (let i = 0; i < n; i++) {
+    const a = u0 + i * dw,
+      b = a + dw;
+    out.push(P(a + 0.004, b - 0.004, v0, v1, z0, z1, c, { part: 'door' }));
+    if (handles) {
+      const x = i % 2 ? a + 0.05 : b - 0.07;
+      out.push(P(x, x + 0.02, v1, handles.v1, handles.z0, handles.z1, handles.c, { part: 'handle' }));
+    }
+  }
+  return out;
+}
+
+const SHAPES = {
+  sofa(W, D, H, c, a) {
+    const arm = W < 1.2 ? m(0.15, W * 0.15) : m(0.22, W * 0.1),
+      back = m(0.26, D * 0.3),
+      base = m(0.08, H * 0.1),
+      seat = m(0.46, H * 0.55),
+      cush = m(0.14, seat * 0.35),
+      armTop = m(H, seat + 0.2),
+      n = Math.max(1, Math.round((W - 2 * arm) / 0.75)),
+      cw = (W - 2 * arm) / n,
+      light = shade(c, 0.08);
+    const out = [
+      P(0.04, W - 0.04, 0.04, D - 0.04, 0, base, a, { part: 'base' }),
+      P(arm, W - arm, back, D, base, seat - cush, c, { part: 'seat' }),
+      P(0, W, 0, back * 0.5, base, H, c, { part: 'back' }),
+      P(0, arm, back * 0.5, D, base, armTop, c, { part: 'arm' }),
+      P(W - arm, W, back * 0.5, D, base, armTop, c, { part: 'arm' }),
+    ];
+    for (let i = 0; i < n; i++) {
+      const u0 = arm + i * cw + 0.008,
+        u1 = arm + (i + 1) * cw - 0.008;
+      out.push(P(u0, u1, back, D - 0.01, seat - cush, seat, light, { part: 'cushion' }));
+      out.push(P(u0, u1, back * 0.5, back, seat, H - 0.04, light, { part: 'cushion' }));
+    }
+    return out;
+  },
+  bed(W, D, H, c, a) {
+    const head = m(0.08, D * 0.05),
+      base = m(0.32, H * 0.3),
+      top = m(0.6, Math.max(base + 0.12, H * 0.55)),
+      k = W >= 1.25 ? 2 : 1,
+      pw = (W - 0.16) / k;
+    const out = [
+      P(0, W, 0, head, 0, H, a, { part: 'headboard' }),
+      P(0.02, W - 0.02, head, D - 0.02, 0, base, a, { part: 'base' }),
+      P(0.04, W - 0.04, head, D - 0.04, base, top - 0.04, WHITE, { part: 'mattress' }),
+      P(0, W, head + (D - head) * 0.3, D, Math.max(base, top - 0.22), top, c, { part: 'cover' }),
+    ];
+    for (let i = 0; i < k; i++)
+      out.push(
+        P(
+          0.08 + i * pw + 0.03,
+          0.08 + (i + 1) * pw - 0.03,
+          head + 0.05,
+          head + m(0.5, D * 0.25),
+          top - 0.04,
+          m(H, top + 0.1),
+          '#fbfaf7',
+          { part: 'pillow' },
+        ),
+      );
+    return out;
+  },
+  table(W, D, H, c, a) {
+    const t = m(0.05, H * 0.1);
+    return [P(0, W, 0, D, H - t, H, c, { part: 'top' }), ...legs(W, D, H - t, a, 0.06)];
+  },
+  desk(W, D, H, c, a) {
+    const t = m(0.04, H * 0.1),
+      pw = m(0.42, W * 0.35);
+    return [
+      P(0, W, 0, D, H - t, H, c, { part: 'top' }),
+      ...legs(W, D, H - t, a, 0.05).filter((_, i) => i % 2 === 0),
+      P(W - pw, W - 0.02, 0.02, D - 0.02, 0, H - t, c, { part: 'drawers' }),
+      ...doors(W - pw, W - 0.02, D - 0.02, D, 0.02, H - t - 0.01, pw, shade(c, 0.06)),
+    ];
+  },
+  chair: (W, D, H, c, a) => chair(0, W, 0, D, H, 1, c, a),
+  stool(W, D, H, c, a) {
+    return [P(0, W, 0, D, H - 0.05, H, c, { part: 'seat' }), ...legs(W, D, H - 0.05, a, 0.03, 0.03)];
+  },
+  bench(W, D, H, c, a) {
+    const t = m(0.06, H * 0.2);
+    return [
+      P(0, W, 0, D, H - t, H, c, { part: 'top' }),
+      P(m(0.15, W * 0.1), m(0.15, W * 0.1) + 0.06, 0.02, D - 0.02, 0, H - t, a, { part: 'leg' }),
+      P(W - m(0.15, W * 0.1) - 0.06, W - m(0.15, W * 0.1), 0.02, D - 0.02, 0, H - t, a, { part: 'leg' }),
+    ];
+  },
+  dining(W, D, H, c, a) {
+    const cd = m(0.5, D * 0.3),
+      th = m(0.76, H),
+      n = Math.max(1, Math.floor((W - 0.1) / 0.6)),
+      sp = (W - 0.1) / n,
+      cw = m(0.46, sp - 0.08),
+      out = [];
+    const t0 = cd * 0.65,
+      t1 = D - cd * 0.65;
+    for (const p of SHAPES.table(W - 0.1, t1 - t0, th, c, a))
+      out.push({ ...p, u0: p.u0 + 0.05, u1: p.u1 + 0.05, v0: p.v0 + t0, v1: p.v1 + t0 });
+    for (let i = 0; i < n; i++) {
+      const cx = 0.05 + sp * (i + 0.5);
+      out.push(...chair(cx - cw / 2, cx + cw / 2, 0, cd, H, 1, shade(a, 0.35), a));
+      out.push(...chair(cx - cw / 2, cx + cw / 2, D - cd, D, H, -1, shade(a, 0.35), a));
+    }
+    return out;
+  },
+  cabinet(W, D, H, c, a) {
+    const pl = m(0.08, H * 0.15);
+    return [
+      P(0.03, W - 0.03, 0, D - 0.05, 0, pl, a, { part: 'plinth' }),
+      P(0, W, 0, D - 0.02, pl, H, c, { part: 'body' }),
+      ...doors(0, W, D - 0.02, D, pl + 0.01, H - 0.01, 0.6, shade(c, 0.06)),
+    ];
+  },
+  wardrobe(W, D, H, c, a) {
+    const pl = m(0.06, H * 0.05);
+    return [
+      P(0.02, W - 0.02, 0, D - 0.06, 0, pl, shade(c, -0.3), { part: 'plinth' }),
+      P(0, W, 0, D - 0.035, pl, H, c, { part: 'body' }),
+      ...doors(0, W, D - 0.035, D - 0.012, pl + 0.005, H - 0.005, 0.5, shade(c, 0.05), {
+        v1: D,
+        z0: m(1.0, H * 0.45),
+        z1: m(1.3, H * 0.6),
+        c: a,
+      }),
+    ];
+  },
+  counter(W, D, H, c, a) {
+    const t = 0.04,
+      pl = m(0.1, H * 0.12);
+    return [
+      P(0, W, 0, D - 0.07, 0, pl, DARK, { part: 'plinth' }),
+      P(0, W, 0, D - 0.03, pl, H - t, c, { part: 'body' }),
+      ...doors(0, W, D - 0.03, D - 0.01, pl + 0.01, H - t - 0.01, 0.6, shade(c, 0.06)),
+      P(0, W, 0, D, H - t, H, a, { part: 'top' }),
+    ];
+  },
+  bar(W, D, H, c, a) {
+    const t = 0.04,
+      over = m(0.28, D * 0.4);
+    return [
+      P(0, W, 0, D - over, 0, H - t, c, { part: 'base' }),
+      P(0, W, 0, D, H - t, H, a, { gloss: true, part: 'top' }),
+      P(0.05, W - 0.05, D - over, D - over + 0.03, 0.2, 0.23, CHROME, { part: 'footrest' }),
+    ];
+  },
+  sink(W, D, H, c, a) {
+    const tap = m(0.3, H);
+    return [
+      P(0, W, 0.08, D, 0, 0.012, c, { gloss: true, part: 'rim' }),
+      P(0.05, W - 0.05, 0.13, D - 0.05, 0.002, 0.014, shade(a, -0.35), { part: 'basin' }),
+      P(W / 2 - 0.02, W / 2 + 0.02, 0, 0.05, 0, tap, CHROME, { gloss: true, part: 'tap' }),
+      P(W / 2 - 0.015, W / 2 + 0.015, 0.03, m(0.24, D * 0.55), tap - 0.03, tap, CHROME, { gloss: true, part: 'spout' }),
+    ];
+  },
+  vanity(W, D, H, c, a) {
+    const bowl = m(0.14, H * 0.2),
+      top = H - bowl,
+      k = W >= 1.3 ? 2 : 1,
+      out = [
+        P(0, W, 0, D - 0.02, 0.15, top - 0.03, c, { part: 'body' }),
+        ...doors(0, W, D - 0.02, D, 0.16, top - 0.04, 0.6, shade(c, 0.06)),
+        P(0, W, 0, D, top - 0.03, top, a, { part: 'top' }),
+      ];
+    for (let i = 0; i < k; i++) {
+      const cx = (W * (i + 0.5)) / k,
+        r = m(0.21, W / k / 2 - 0.04),
+        cv = D * 0.55;
+      out.push(
+        P(cx - r, cx + r, cv - m(0.17, D * 0.35), cv + m(0.17, D * 0.35), top, H, WHITE, {
+          shape: 'cylinder',
+          part: 'sink',
+        }),
+      );
+      out.push(P(cx - 0.015, cx + 0.015, 0.03, 0.06, top, H, CHROME, { part: 'tap' }));
+    }
+    return out;
+  },
+  shelf(W, D, H, c) {
+    const t = 0.02,
+      n = Math.max(1, Math.round(H / 0.38) - 1),
+      out = [
+        P(0, t, 0, D, 0, H, c, { part: 'side' }),
+        P(W - t, W, 0, D, 0, H, c, { part: 'side' }),
+        P(t, W - t, 0, t, 0, H, shade(c, -0.08), { part: 'back' }),
+        P(t, W - t, t, D, 0, 0.06, c, { part: 'shelf' }),
+        P(t, W - t, t, D, H - t, H, c, { part: 'shelf' }),
+      ];
+    for (let i = 1; i <= n; i++) {
+      const z = (H * i) / (n + 1);
+      out.push(P(t, W - t, t, D, z - t / 2, z + t / 2, c, { part: 'shelf' }));
+    }
+    return out;
+  },
+  tv: (W, D, H, c) => [P(0, W, 0, D, 0, H, c, { gloss: true, part: 'screen' })],
+  mirror: (W, D, H, c) => [P(0, W, 0, D, 0, H, c, { gloss: true, part: 'mirror' })],
+  glass(W, D, H, c, a) {
+    return [
+      P(0, W, 0, D, 0.01, H, c, { opacity: 0.3, gloss: true, part: 'glass' }),
+      P(0, W, 0, D, H - 0.02, H, a, { part: 'frame' }),
+    ];
+  },
+  rug: (W, D, H, c) => [P(0, W, 0, D, 0, m(H, 0.02), c, { part: 'rug' })],
+  curtain(W, D, H, c, a) {
+    // pleats: round folds that overlap, every other one a little further from the wall, and the rail on top
+    const n = Math.max(2, Math.round(W / 0.12)),
+      fw = W / n,
+      out = [P(0, W, 0, m(D, 0.05), H - 0.03, H, shade(a, -0.25), { part: 'rail' })];
+    for (let i = 0; i < n; i++) {
+      const u0 = Math.max(0, (i - 0.3) * fw),
+        u1 = m(W, (i + 1.3) * fw);
+      out.push(
+        P(u0, u1, i % 2 ? D * 0.35 : 0, i % 2 ? D : D * 0.65, 0.01, H - 0.03, c, { shape: 'cylinder', part: 'fold' }),
+      );
+    }
+    return out;
+  },
+  toilet(W, D, H, c) {
+    const seat = m(0.42, H * 0.55),
+      tank = m(0.2, D * 0.3);
+    return [
+      P(W * 0.08, W * 0.92, 0, tank, seat, H, c, { part: 'tank' }),
+      P(W * 0.15, W * 0.85, tank * 0.6, D - 0.05, 0, seat - 0.03, c, { shape: 'cylinder', part: 'bowl' }),
+      P(W * 0.1, W * 0.9, tank, D, seat - 0.03, seat, c, { part: 'seat' }),
+    ];
+  },
+  fridge(W, D, H, c, a) {
+    const split = H * 0.68;
+    return [
+      P(0, W, 0, D - 0.03, 0, H, shade(c, -0.08), { part: 'body' }),
+      P(0.005, W - 0.005, D - 0.03, D - 0.012, 0.02, split - 0.005, c, { gloss: true, part: 'door' }),
+      P(0.005, W - 0.005, D - 0.03, D - 0.012, split + 0.005, H - 0.01, c, { gloss: true, part: 'door' }),
+      P(W - 0.09, W - 0.065, D - 0.012, D, H * 0.3, split - 0.08, a, { part: 'handle' }),
+      P(W - 0.09, W - 0.065, D - 0.012, D, split + 0.05, H * 0.9, a, { part: 'handle' }),
+    ];
+  },
+  stove(W, D, H, c, a) {
+    return [
+      P(0, W, 0, D - 0.02, 0, H - 0.03, c, { part: 'body' }),
+      P(W * 0.1, W * 0.9, D - 0.02, D, H * 0.12, H * 0.72, DARK, { gloss: true, part: 'oven door' }),
+      P(0, W, 0, D, H - 0.03, H, a, { gloss: true, part: 'top' }),
+    ];
+  },
+  hood(W, D, H, c) {
+    const can = m(0.25, H * 0.3);
+    return [
+      P(0, W, 0, D, 0, can, c, { gloss: true, part: 'canopy' }),
+      P(W * 0.3, W * 0.7, 0, m(D, 0.3), can, H, c, { gloss: true, part: 'chimney' }),
+    ];
+  },
+  grill(W, D, H, c, a) {
+    const b = m(0.85, H * 0.35),
+      f = m(1.55, H * 0.62),
+      hd = m(1.95, H * 0.78);
+    return [
+      P(0, W, 0, D, 0, b, c, { part: 'base' }),
+      P(0, 0.07, 0, D, b, f, c, { part: 'side' }),
+      P(W - 0.07, W, 0, D, b, f, c, { part: 'side' }),
+      P(0.07, W - 0.07, 0, D - 0.1, b, f, a, { part: 'firebox' }),
+      P(0.07, W - 0.07, D - 0.12, D - 0.1, b + 0.25, b + 0.27, CHROME, { part: 'grate' }),
+      P(0, W, 0, D, f, hd, c, { part: 'hood' }),
+      P(W * 0.25, W * 0.75, 0, D * 0.65, hd, H, c, { part: 'chimney' }),
+    ];
+  },
+  plant(W, D, H, c, a) {
+    const pot = m(0.4, H * 0.35);
+    return [
+      P(W * 0.22, W * 0.78, D * 0.22, D * 0.78, 0, pot, a, { shape: 'cylinder', part: 'pot' }),
+      P(0, W, 0, D, pot * 0.8, H, c, { shape: 'ball', part: 'foliage' }),
+    ];
+  },
+  bush(W, D, H, c) {
+    // three overlapping balls, a little different in shade, so it does not read as one sphere
+    return [
+      P(0, W * 0.65, D * 0.1, D * 0.8, 0, H * 0.85, c, { shape: 'ball', part: 'foliage' }),
+      P(W * 0.35, W, D * 0.2, D * 0.9, 0, H * 0.8, shade(c, -0.1), { shape: 'ball', part: 'foliage' }),
+      P(W * 0.15, W * 0.85, 0, D, H * 0.2, H, shade(c, 0.08), { shape: 'ball', part: 'foliage' }),
+    ];
+  },
+  hedge(W, D, H, c) {
+    return [
+      P(0, W, 0, D, 0, H, c, { part: 'hedge' }),
+      P(0.02, W - 0.02, 0.02, D - 0.02, H - 0.04, H, shade(c, 0.1), { part: 'top' }),
+    ];
+  },
+  tree(W, D, H, c, a) {
+    // a trunk and a crown of five balls: one big in the middle and four around it, lower
+    const tw = m(0.3, W * 0.1),
+      lo = H * 0.38,
+      out = [
+        P(W / 2 - tw / 2, W / 2 + tw / 2, D / 2 - tw / 2, D / 2 + tw / 2, 0, H * 0.6, a, {
+          shape: 'cylinder',
+          part: 'trunk',
+        }),
+      ];
+    out.push(P(W * 0.15, W * 0.85, D * 0.15, D * 0.85, H * 0.45, H, c, { shape: 'ball', part: 'crown' }));
+    const k = [-0.1, 0.06, -0.04, 0.1];
+    [
+      [0, W * 0.6, D * 0.2, D * 0.8],
+      [W * 0.4, W, D * 0.2, D * 0.8],
+      [W * 0.2, W * 0.8, 0, D * 0.6],
+      [W * 0.2, W * 0.8, D * 0.4, D],
+    ].forEach(([u0, u1, v0, v1], i) =>
+      out.push(P(u0, u1, v0, v1, lo, H * 0.82, shade(c, k[i]), { shape: 'ball', part: 'crown' })),
+    );
+    return out;
+  },
+  pine(W, D, H, c, a) {
+    // a conifer: a short trunk and four cones stacked, each narrower than the one under it
+    const tw = m(0.22, W * 0.14),
+      out = [
+        P(W / 2 - tw / 2, W / 2 + tw / 2, D / 2 - tw / 2, D / 2 + tw / 2, 0, H * 0.14, a, {
+          shape: 'cylinder',
+          part: 'trunk',
+        }),
+      ];
+    for (let i = 0; i < 4; i++) {
+      const f = 1 - i * 0.2,
+        z0 = H * (0.08 + i * 0.2),
+        z1 = m(H, H * (0.48 + i * 0.18));
+      out.push(
+        P(
+          (W * (1 - f)) / 2,
+          W - (W * (1 - f)) / 2,
+          (D * (1 - f)) / 2,
+          D - (D * (1 - f)) / 2,
+          z0,
+          z1,
+          shade(c, i * 0.05),
+          { shape: 'cone', part: 'crown' },
+        ),
+      );
+    }
+    return out;
+  },
+  palm(W, D, H, c, a) {
+    // a tall trunk and fronds: four long leaves to the sides, drooping a little, and a tuft on top
+    const tw = m(0.35, W * 0.1),
+      top = H * 0.86,
+      out = [
+        P(W / 2 - tw / 2, W / 2 + tw / 2, D / 2 - tw / 2, D / 2 + tw / 2, 0, top, a, {
+          shape: 'cylinder',
+          part: 'trunk',
+        }),
+      ];
+    const dz = H * 0.08;
+    [
+      [0, W * 0.55, D * 0.4, D * 0.6],
+      [W * 0.45, W, D * 0.4, D * 0.6],
+      [W * 0.4, W * 0.6, 0, D * 0.55],
+      [W * 0.4, W * 0.6, D * 0.45, D],
+    ].forEach(([u0, u1, v0, v1]) =>
+      out.push(P(u0, u1, v0, v1, top - dz, top + dz * 0.6, c, { shape: 'ball', part: 'frond' })),
+    );
+    out.push(
+      P(W * 0.3, W * 0.7, D * 0.3, D * 0.7, top - dz * 0.5, H, shade(c, 0.08), { shape: 'ball', part: 'frond' }),
+    );
+    return out;
+  },
+  car(W, D, H, c, a) {
+    const wh = m(0.64, H * 0.43),
+      ww = m(0.22, W * 0.12),
+      bt = H * 0.58,
+      out = [
+        P(0.04, W - 0.04, 0.03, D - 0.03, wh * 0.3, bt, c, { part: 'body' }),
+        P(0.1, W - 0.1, D * 0.27, D * 0.72, bt, H - 0.05, '#2c3640', { gloss: true, part: 'glass' }),
+        P(0.13, W - 0.13, D * 0.31, D * 0.69, H - 0.05, H, c, { part: 'roof' }),
+        P(0.12, 0.42, D - 0.03, D, bt - 0.16, bt - 0.06, '#f1f0e6', { part: 'light' }),
+        P(W - 0.42, W - 0.12, D - 0.03, D, bt - 0.16, bt - 0.06, '#f1f0e6', { part: 'light' }),
+        P(0.12, 0.42, 0, 0.03, bt - 0.16, bt - 0.06, '#a3262a', { part: 'light' }),
+        P(W - 0.42, W - 0.12, 0, 0.03, bt - 0.16, bt - 0.06, '#a3262a', { part: 'light' }),
+      ];
+    for (const v of [D * 0.18, D * 0.79])
+      for (const u of [0, W - ww])
+        out.push(P(u, u + ww, v - wh / 2, v + wh / 2, 0, wh, a, { shape: 'cylinder', axis: 'u', part: 'wheel' }));
+    return out;
+  },
+  lounger(W, D, H, c, a) {
+    const pad = m(0.32, H * 0.6);
+    return [
+      P(0.03, W - 0.03, 0.05, D - 0.05, 0, pad - 0.07, a, { part: 'frame' }),
+      P(0, W, D * 0.32, D, pad - 0.07, pad, c, { part: 'pad' }),
+      P(0, W, 0, D * 0.32, pad - 0.07, H, c, { part: 'back' }),
+    ];
+  },
+  box: (W, D, H, c) => [P(0, W, 0, D, 0, H, c, { part: 'block' })],
+  steps(W, D, H, c) {
+    // the lowest step runs the whole depth; each one above is a tread shorter, from the front
+    const n = Math.max(1, Math.round(H / 0.17)),
+      h = H / n,
+      t = D / n,
+      out = [];
+    for (let i = 0; i < n; i++)
+      out.push(P(0, W, 0, D - i * t, i * h, (i + 1) * h, i % 2 ? shade(c, 0.05) : c, { part: 'step' }));
+    return out;
+  },
+  camera(W, D, H, c, a) {
+    return [
+      P(W * 0.3, W * 0.7, 0, D * 0.25, H * 0.3, H * 0.7, c, { part: 'mount' }),
+      P(0, W, D * 0.2, D, 0, H, c, { shape: 'cylinder', axis: 'v', part: 'housing' }),
+      P(W * 0.2, W * 0.8, D * 0.9, D, H * 0.2, H * 0.8, a, { gloss: true, part: 'lens' }),
+    ];
+  },
+  pole(W, D, H, c) {
+    return [
+      P(0, W, 0, D, 0, H, c, { shape: 'cylinder', part: 'pole' }),
+      P(-0.0, W, -0.0, D, 0, 0.05, shade(c, -0.2), { part: 'base' }),
+    ];
+  },
+  floodlight(W, D, H, c, a) {
+    return [
+      P(W * 0.4, W * 0.6, 0, D * 0.4, 0, H * 0.4, c, { part: 'arm' }),
+      P(0, W, D * 0.35, D * 0.85, 0, H, c, { part: 'body' }),
+      P(W * 0.06, W * 0.94, D * 0.85, D, H * 0.08, H * 0.92, a, { glow: true, part: 'lamp' }),
+    ];
+  },
+  light(W, D, H, c, a) {
+    return [
+      P(0, W, 0, D, H * 0.4, H, c, { shape: 'cylinder', part: 'rim' }),
+      P(W * 0.06, W * 0.94, D * 0.06, D * 0.94, 0, H * 0.45, a, { shape: 'cylinder', glow: true, part: 'lamp' }),
+    ];
+  },
+  pendant(W, D, H, c, a) {
+    const sh = m(0.35, H * 0.4);
+    return [
+      P(W * 0.48, W * 0.52, D * 0.48, D * 0.52, sh, H, '#222222', { part: 'cord' }),
+      P(0, W, 0, D, sh * 0.2, sh, c, { shape: 'cone', part: 'shade' }),
+      P(W * 0.3, W * 0.7, D * 0.3, D * 0.7, 0, sh * 0.35, a, { shape: 'ball', glow: true, part: 'lamp' }),
+    ];
+  },
+  chandelier(W, D, H, c, a) {
+    return [
+      P(W * 0.47, W * 0.53, D * 0.47, D * 0.53, H * 0.6, H, c, { part: 'chain' }),
+      P(0, W, 0, D, 0, H * 0.65, c, { shape: 'ball', opacity: 0.55, gloss: true, part: 'crystals' }),
+      P(W * 0.3, W * 0.7, D * 0.3, D * 0.7, H * 0.15, H * 0.5, a, { shape: 'ball', glow: true, part: 'lamp' }),
+    ];
+  },
+  sconce(W, D, H, c, a) {
+    return [
+      P(W * 0.3, W * 0.7, 0, D * 0.3, H * 0.3, H * 0.7, c, { part: 'mount' }),
+      P(0, W, D * 0.2, D, 0, H, a, { shape: 'cylinder', glow: true, part: 'lamp' }),
+    ];
+  },
+  strip: (W, D, H, c) => [P(0, W, 0, D, 0, H, c, { glow: true, part: 'lamp' })],
+  sensor(W, D, H, c, a) {
+    return [
+      P(0, W, 0, D, 0, H, c, { part: 'body' }),
+      P(W * 0.25, W * 0.75, D * 0.8, D, H * 0.4, H * 0.8, a, { part: 'eye' }),
+    ];
+  },
+  siren(W, D, H, c, a) {
+    return [
+      P(0, W, 0, D * 0.5, 0, H, c, { part: 'body' }),
+      P(W * 0.15, W * 0.85, D * 0.5, D, H * 0.15, H * 0.85, a, { part: 'front' }),
+    ];
+  },
+  fence(W, D, H, c, a) {
+    const n = Math.max(2, Math.round(W / 2.5) + 1),
+      out = [];
+    for (let i = 0; i < n; i++) {
+      const u = ((W - 0.03) * i) / (n - 1);
+      out.push(P(u, u + 0.03, 0, D, 0, H, c, { part: 'post' }));
+    }
+    for (let k = 1; k <= 4; k++)
+      out.push(P(0, W, D * 0.4, D * 0.6, (H * k) / 4.6, (H * k) / 4.6 + 0.006, a, { part: 'wire' }));
+    return out;
+  },
+  outlet: (W, D, H, c, a) => [
+    P(0, W, 0, D, 0, H, c, { part: 'plate' }),
+    P(W * 0.3, W * 0.7, D * 0.6, D, H * 0.3, H * 0.7, a, { part: 'socket' }),
+  ],
+  switch: (W, D, H, c, a) => [
+    P(0, W, 0, D, 0, H, c, { part: 'plate' }),
+    P(W * 0.3, W * 0.7, D * 0.6, D, H * 0.35, H * 0.65, a, { part: 'key' }),
+  ],
+  panel: (W, D, H, c, a) => [
+    P(0, W, 0, D, 0, H, c, { part: 'box' }),
+    P(W * 0.1, W * 0.9, D * 0.85, D, H * 0.3, H * 0.7, a, { part: 'breakers' }),
+  ],
+  hub: (W, D, H, c, a) => [
+    P(0, W, 0, D, 0, H, c, { shape: 'cylinder', part: 'body' }),
+    P(W * 0.1, W * 0.9, D * 0.1, D * 0.9, H * 0.9, H, a, { shape: 'cylinder', glow: true, part: 'ring' }),
+  ],
+  ap: (W, D, H, c, a) => [
+    P(0, W, 0, D, 0, H, c, { shape: 'cylinder', part: 'body' }),
+    P(W * 0.45, W * 0.55, D * 0.45, D * 0.55, 0, H * 0.2, a, { glow: true, part: 'led' }),
+  ],
+  ac(W, D, H, c, a) {
+    return [
+      P(0, W, 0, D, H * 0.15, H, c, { part: 'body' }),
+      P(W * 0.05, W * 0.95, D * 0.4, D, 0, H * 0.2, a, { part: 'vent' }),
+    ];
+  },
+};
+SHAPES.armchair = SHAPES.sofa;
+
+/** A chair in [u0,u1]×[v0,v1], its back at v0 when dir is 1 (it faces +v) or at v1 when dir is -1. */
+function chair(u0, u1, v0, v1, H, dir, c, a) {
+  const seat = m(0.47, H * 0.52),
+    bk = m(0.06, (v1 - v0) * 0.15),
+    w = u1 - u0,
+    d = v1 - v0,
+    out = [P(u0, u1, v0, v1, seat - 0.05, seat, c, { part: 'seat' })];
+  out.push(
+    dir > 0
+      ? P(u0, u1, v0, v0 + bk, seat, H, c, { part: 'back' })
+      : P(u0, u1, v1 - bk, v1, seat, H, c, { part: 'back' }),
+  );
+  for (const p of legs(w, d, seat - 0.05, a, 0.035, 0.02))
+    out.push({ ...p, u0: p.u0 + u0, u1: p.u1 + u0, v0: p.v0 + v0, v1: p.v1 + v0 });
+  return out;
+}
+
+/**
+ * The parts of an object, in plan coordinates: { x0, x1, y0, y1, z0, z1, color, shape, axis, gloss, opacity, part }.
+ * `bounds` is the object's box on the plan, [x0, y0, x1, y1] (core's box()); z counts from the object's floor and
+ * includes the object's `z`. shape: box, cylinder (axis x, y or z), ball or cone. A plain block is one part.
+ */
+export function furnitureParts(item, bounds0) {
+  const [x0, y0, x1, y1] = bounds0;
+  const kind = kindOf(item),
+    def = FURNITURE[kind],
+    facing = FACINGS.includes(item.facing) ? item.facing : 'y+',
+    alongX = facing[0] === 'y',
+    W = alongX ? x1 - x0 : y1 - y0,
+    D = alongX ? y1 - y0 : x1 - x0,
+    H = heightOf(item),
+    z = Number(item.z) || 0;
+  if (!(W > 0 && D > 0 && H > 0)) return [];
+  const color = item.color || def.color,
+    accent = item.accent || def.accent;
+  // local (u, v) to the plan: u runs along the front, v from the back to the front
+  const at = (u, v) =>
+    facing === 'y+'
+      ? [x0 + u, y0 + v]
+      : facing === 'y-'
+        ? [x1 - u, y1 - v]
+        : facing === 'x+'
+          ? [x0 + v, y1 - u]
+          : [x1 - v, y0 + u];
+  return SHAPES[kind](W, D, H, color, accent).map(p => {
+    const [ax, ay] = at(p.u0, p.v0),
+      [bx, by] = at(p.u1, p.v1),
+      axis = p.axis === 'u' ? (alongX ? 'x' : 'y') : p.axis === 'v' ? (alongX ? 'y' : 'x') : 'z';
+    return {
+      x0: Math.min(ax, bx),
+      x1: Math.max(ax, bx),
+      y0: Math.min(ay, by),
+      y1: Math.max(ay, by),
+      z0: z + p.z0,
+      z1: z + p.z1,
+      color: p.c,
+      shape: p.shape || 'box',
+      ...(p.shape === 'cylinder' ? { axis } : {}),
+      ...(p.gloss ? { gloss: true } : {}),
+      ...(p.opacity ? { opacity: p.opacity } : {}),
+      ...(p.glow ? { glow: true } : {}),
+      part: p.part || 'part',
+    };
+  });
+}

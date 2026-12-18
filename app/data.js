@@ -75,6 +75,7 @@ function server(info, onChange, onStatus, text, onBack) {
     Object.assign(house, i.house, { _photos: i.photos });
     houseStale = false;
   };
+  let codeSeen = '';
   const listen = () => {
     if (es) es.close();
     es = new EventSource('api/events/' + encodeURIComponent(sid));
@@ -97,6 +98,12 @@ function server(info, onChange, onStatus, text, onBack) {
       if (d.house != null && d.house !== (house.version || 0)) houseStale = true;
       later();
     };
+    // the server says which page code it serves: when that changes (it came back with new code), load again,
+    // a moment later, so saves sent on the way back go first
+    es.addEventListener('code', e => {
+      if (!codeSeen) codeSeen = e.data;
+      else if (e.data !== codeSeen) setTimeout(() => location.reload(), 1500);
+    });
     es.onerror = () => {
       lost = true;
       onStatus(text('reconnecting'));

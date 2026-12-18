@@ -21,6 +21,8 @@ import {
   esc,
   COLOR,
 } from './core.js';
+import { furnitureParts, heightOf, layerOf } from './furniture.js';
+import { layersMenu, layerInfo } from './layers.js';
 import { connect } from './data.js';
 import { pickLocale, stringsFor, applyStrings, fill } from './strings.js';
 
@@ -69,7 +71,8 @@ const cam = new THREE.PerspectiveCamera(50, 1, 0.05, 400);
 const ctl = new THREE.OrbitControls(cam, renderer.domElement);
 ctl.enableDamping = true;
 ctl.maxPolarAngle = Math.PI * 0.495;
-scene.add(new THREE.HemisphereLight('#ffffff', '#b9b2a3', 0.8));
+const hemi = new THREE.HemisphereLight('#ffffff', '#b9b2a3', 0.8);
+scene.add(hemi);
 const sun = new THREE.DirectionalLight('#fff6e8', 0.75);
 sun.castShadow = true;
 sun.shadow.mapSize.set(2048, 2048);
@@ -80,6 +83,8 @@ const lamp = new THREE.PointLight('#fff3e0', 0, 12, 1);
 scene.add(lamp);
 let G = new THREE.Group();
 scene.add(G);
+// the layers menu (app/layers.js): hidden layers are not built; night turns the lights on
+const LY = layersMenu(document.querySelector('#layers'), { night: true, onChange: () => rebuild() });
 
 const matCache = {};
 const mat = (c, o = {}) => {
@@ -110,6 +115,106 @@ function cube(x0, x1, y0, y1, z0, z1, m, sh = true) {
   G.add(b);
   return b;
 }
+// lights of the night view, filled while building
+let lamps = [];
+const FACE_ANGLE = { 'x+': 0, 'y+': Math.PI / 2, 'x-': Math.PI, 'y-': -Math.PI / 2 };
+/**
+ * A camera or floodlight with a target: its parts turn to look at the point, and the ground it covers shows as a
+ * fan in its layer's colour (fov degrees wide, range metres long; a camera sees 90° and 12 m unless it says).
+ */
+function aim(r, made, z) {
+  const [x0, y0, x1, y1] = box(r),
+    cx = (x0 + x1) / 2,
+    cy = (y0 + y1) / 2,
+    [tx, ty] = r.target,
+    a = Math.atan2(ty - cy, tx - cx),
+    d = a - FACE_ANGLE[r.facing || 'y+'];
+  const g = new THREE.Group();
+  g.position.set(cx, 0, cy);
+  g.rotation.y = -d;
+  for (const m of made) {
+    G.remove(m);
+    m.position.x -= cx;
+    m.position.z -= cy;
+    g.add(m);
+  }
+  G.add(g);
+  const cam = r.kind === 'camera',
+    fov = ((r.fov || (cam ? 90 : 60)) * Math.PI) / 180,
+    range = r.range || (cam ? 12 : 10),
+    n = 24,
+    pts = [cx, z + 0.04, cy];
+  for (let i = 0; i <= n; i++) {
+    const t = a - fov / 2 + (fov * i) / n;
+    pts.push(cx + Math.cos(t) * range, z + 0.04, cy + Math.sin(t) * range);
+  }
+  const idx = [];
+  for (let i = 1; i <= n; i++) idx.push(0, i, i + 1);
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
+  geo.setIndex(idx);
+  const fan = new THREE.Mesh(
+    geo,
+    new THREE.MeshBasicMaterial({
+      color: layerInfo(layerOf(r), H, T).color,
+      transparent: true,
+      opacity: 0.22,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    }),
+  );
+  fan.name = `${r.id} view`;
+  fan.renderOrder = 2;
+  G.add(fan);
+}
+/** Night view: sun and sky down, and a lamp at each light that is shown (a spot for a floodlight with a target). */
+function nightLights() {
+  const on = LY.night;
+  scene.background = new THREE.Color(on ? '#0f1824' : '#b9d3e6');
+  sun.intensity = on ? 0.04 : 0.75;
+  hemi.intensity = on ? 0.12 : 0.8;
+  for (const { r, p, z } of lamps) {
+    const x = (p.x0 + p.x1) / 2,
+      y = (p.y0 + p.y1) / 2,
+      h = z + p.z0;
+    let l;
+    if (r.kind === 'floodlight' && r.target) {
+      l = new THREE.SpotLight('#fff1d0', 2.2, r.range || 14, ((r.fov || 60) * Math.PI) / 360, 0.4, 1.2);
+      l.target.position.set(r.target[0], z, r.target[1]);
+      G.add(l.target);
+    } else l = new THREE.PointLight('#ffe9c4', r.kind === 'strip' ? 0.35 : 0.8, r.kind === 'floodlight' ? 12 : 6, 1.6);
+    l.position.set(x, h - 0.05, y);
+    G.add(l);
+  }
+}
+/** A round part of a piece of furniture (cylinder, ball or cone) filling its box. */
+function solid(p, z, m) {
+  const w = p.x1 - p.x0,
+    d = p.y1 - p.y0,
+    h = p.z1 - p.z0;
+  if (w <= 0.001 || d <= 0.001 || h <= 0.001) return null;
+  const g =
+    p.shape === 'ball'
+      ? new THREE.SphereGeometry(0.5, 20, 14)
+      : p.shape === 'cone'
+        ? new THREE.ConeGeometry(0.5, 1, 20)
+        : new THREE.CylinderGeometry(0.5, 0.5, 1, 20);
+  const b = new THREE.Mesh(g, m);
+  b.name = part;
+  b.position.set((p.x0 + p.x1) / 2, z + (p.z0 + p.z1) / 2, (p.y0 + p.y1) / 2);
+  // a cylinder lies along x or along the plan's y (three's z) when its axis says so
+  if (p.axis === 'x') {
+    b.rotation.z = Math.PI / 2;
+    b.scale.set(h, w, d);
+  } else if (p.axis === 'y') {
+    b.rotation.x = Math.PI / 2;
+    b.scale.set(w, d, h);
+  } else b.scale.set(w, h, d);
+  b.castShadow = true;
+  b.receiveShadow = true;
+  G.add(b);
+  return b;
+}
 const tag = (m, id) => {
   if (!m) return;
   m.userData.id = id;
@@ -127,6 +232,7 @@ function build() {
   G = new THREE.Group();
   G.name = 'house';
   scene.add(G);
+  lamps = [];
   const all = Object.values(R).filter(onPlan),
     byId = index(all),
     d = H.defaults || {};
@@ -185,11 +291,29 @@ function build() {
           cube(q.x0, q.x1, z + CH[q.o] - 0.03, z + CH[q.o], q.y0, q.y1, finish(r.ceilingFinish), false);
       }
     }
-    // objects
-    part = 'object';
-    for (const r of all.filter(r => isObject(r) && here(r))) {
-      const [a, bb, c, e] = box(r);
-      tag(cube(a, c, z, z + (r.height || 0.8), bb, e, r.floor ? finish(r.floor) : mat(r.color || '#8b8f93')), r.id);
+    // objects: a plain block, or the parts of a piece of furniture (src/furniture.js)
+    for (const r of all.filter(r => isObject(r) && here(r) && !LY.hidden(r))) {
+      part = 'object';
+      if (!r.kind || r.kind === 'box') {
+        const [a, bb, c, e] = box(r),
+          z0 = z + (Number(r.z) || 0);
+        tag(cube(a, c, z0, z0 + heightOf(r), bb, e, r.floor ? finish(r.floor) : mat(r.color || '#8b8f93')), r.id);
+        continue;
+      }
+      const made = [];
+      for (const p of furnitureParts(r, box(r))) {
+        part = p.part;
+        const m = mat(p.color, {
+          ...(p.gloss ? { roughness: 0.2, metalness: 0.15 } : {}),
+          ...(p.opacity ? { transparent: true, opacity: p.opacity, depthWrite: false } : {}),
+          ...(p.glow ? { emissive: p.color, emissiveIntensity: LY.night ? 1.4 : 0.35 } : {}),
+        });
+        const mesh = p.shape === 'box' ? cube(p.x0, p.x1, z + p.z0, z + p.z1, p.y0, p.y1, m) : solid(p, z, m);
+        tag(mesh, r.id);
+        if (mesh) made.push(mesh);
+        if (p.glow && LY.night && lamps.length < 48) lamps.push({ r, p, z });
+      }
+      if (r.target) aim(r, made, z);
     }
     // door leaves
     for (const dr of all.filter(r => isDoor(r) && here(r))) leaf(dr, doorHeight(dr), z);
@@ -261,6 +385,7 @@ function build() {
     all.filter(r => (isRoom(r) || isOutdoor(r)) && r.label !== false && shown.includes(levelOf(r, byId))),
     byId,
   );
+  nightLights();
   paint();
 }
 let reliefMat = null;
@@ -597,6 +722,7 @@ async function boot() {
         for (const d of items) R[d.id] = d;
         H = houseFor(house, meta);
         MAT = H.materials || {};
+        LY.update(items.filter(isObject), H, T);
         levelPicker();
         rebuild();
       },
@@ -612,6 +738,8 @@ async function boot() {
   T = stringsFor(locale);
   applyStrings(T);
   document.documentElement.lang = locale;
+  LY.start(house, T);
+  LY.update(Object.values(R).filter(isObject), house, T);
   document.title = '3D · ' + (house.name || 'ai-floorplan-3d');
   $('#title').textContent = house.name || T.title3d;
   const W = house.lot.width,

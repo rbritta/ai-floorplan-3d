@@ -57,6 +57,8 @@ test('serves the pages, the core and the house', async () => {
     'data.js',
     'strings.js',
     'core.js',
+    'furniture.js',
+    'layers.js',
     'vendor/three.min.js',
   ]) {
     const r = await fetch(base + f);

@@ -33,6 +33,7 @@ import {
   fieldHint,
   ITEM_ID,
 } from '../core.js';
+import { layerOf } from '../furniture.js';
 
 const EDGE_KEYS = ['x0', 'y0', 'x1', 'y1'];
 /** A floor= must be one of the materials the scenario sees (the house's and its own). */
@@ -81,7 +82,19 @@ export function fromEdges(fields, item = null) {
 const itemLine = r => {
   if (!isArea(r) || !Number.isFinite(r.x)) return `${r.id.padEnd(18)} ${String(r.type).padEnd(11)} ${r.name}`;
   const [a, b, c, e] = box(r);
-  return `${r.id.padEnd(18)} ${r.type.padEnd(11)} x ${r3(a)}–${r3(c)} y ${r3(b)}–${r3(e)} (${fmt(c - a)} × ${fmt(e - b)})  ${r.name}${r.onPlan === false ? '  [off the plan]' : ''}`;
+  // an object: what it is drawn as, where its front looks, how high it starts and its layer, when not the defaults
+  const what =
+    r.type === 'object' && (r.kind || r.z || r.layer)
+      ? `  [${[
+          r.kind,
+          r.facing && r.facing !== 'y+' ? `facing ${r.facing}` : '',
+          r.z ? `z ${r.z}` : '',
+          layerOf(r) !== 'furniture' ? layerOf(r) : '',
+        ]
+          .filter(Boolean)
+          .join(' ')}]`
+      : '';
+  return `${r.id.padEnd(18)} ${r.type.padEnd(11)} x ${r3(a)}–${r3(c)} y ${r3(b)}–${r3(e)} (${fmt(c - a)} × ${fmt(e - b)})  ${r.name}${what}${r.onPlan === false ? '  [off the plan]' : ''}`;
 };
 /**
  * Rotation of a door at (x, y): 90 when the nearest room edge on its level runs along y, otherwise 0; with the
@@ -148,15 +161,16 @@ export default [
   {
     name: 'items',
     group: 'Read',
-    usage: 'items [--type T]',
-    help: 'lists the items',
-    options: { type: 'text' },
+    usage: 'items [--type T] [--layer L]',
+    help: 'lists the items (--layer: the objects of one layer, such as cameras or lights)',
+    options: { type: 'text', layer: 'text' },
     run: ({ house, scenarioId, opts, out }) => {
       if (opts.type && !TYPES[opts.type])
         throw fail(`unknown type: ${opts.type}; types: ${Object.keys(TYPES).join(', ')}`);
       const l = house()
         .scenario(scenarioId())
-        .items.filter(r => !opts.type || r.type === opts.type);
+        .items.filter(r => !opts.type || r.type === opts.type)
+        .filter(r => !opts.layer || (r.type === 'object' && layerOf(r) === opts.layer));
       out(l.map(itemLine).join('\n') || 'none', l);
     },
   },
