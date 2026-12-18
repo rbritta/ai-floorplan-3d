@@ -85,6 +85,15 @@ test('a .gltf with its .bin next to it is packed into one .glb', async () => {
   fs.writeFileSync(path.join(d, 'inline.gltf'), JSON.stringify(inline.json));
   assert.deepEqual((await loadModel(path.join(d, 'inline.gltf'))).bin.subarray(0, inline.bin.length), inline.bin);
   await assert.rejects(loadModel(path.join(d, 'missing.glb')), /no such file/);
+  // its files stay next to it: not another file of the machine
+  const out = box([0, 0, 0], [1, 1, 1]);
+  fs.writeFileSync(path.join(tmp, 'outside.bin'), out.bin);
+  out.json.buffers[0].uri = '../outside.bin';
+  fs.writeFileSync(path.join(d, 'out.gltf'), JSON.stringify(out.json));
+  await assert.rejects(loadModel(path.join(d, 'out.gltf')), /not in the folder of the \.gltf/);
+  out.json.buffers[0].uri = path.join(tmp, 'outside.bin').replace(/\\/g, '/');
+  fs.writeFileSync(path.join(d, 'abs.gltf'), JSON.stringify(out.json));
+  await assert.rejects(loadModel(path.join(d, 'abs.gltf')), /not in the folder of the \.gltf/);
 });
 
 test('addModel refuses what the 3D page cannot decode and a key that is not one', async () => {

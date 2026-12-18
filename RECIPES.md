@@ -89,7 +89,7 @@ Every object is in a layer: `camera` in `cameras`, `floodlight`, `pendant` and `
    - `edge`, `add` and `remove` change the rest.
 3. `area --scenario renovation-1` and `validate --scenario renovation-1`.
 4. `render --scenario renovation-1 --view open` and `render --scenario renovation-1 --page plan`.
-5. In the browser, the button with the renovation's name turns it on and off (the scenario selector does too). On the plan, what it adds has a solid orange outline, what it changes a dashed one, and what it takes away a dashed red one.
+5. In the browser, the scenario selector shows it (on the plan, a button with the renovation's name also turns it on and off). On the plan, what it adds has a solid orange outline, what it changes a dashed one, and what it takes away a dashed red one.
 
 ## Adjust a measurement the owner sent
 

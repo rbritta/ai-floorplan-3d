@@ -267,12 +267,22 @@ export async function loadModel(src) {
     throw fail(`${src}: neither a .glb nor a .gltf`);
   }
   if (!json.asset || String(json.asset.version).split('.')[0] !== '2') throw fail(`${src}: only glTF 2.0`);
-  const remote = /^https?:\/\//i.test(src);
-  const load = async uri =>
-    dataUri(uri) ||
-    (remote
-      ? fetchBytes(new URL(uri, src).href)
-      : fetchBytes(path.resolve(path.dirname(src), decodeURIComponent(uri))));
+  const remote = /^https?:\/\//i.test(src),
+    home = path.resolve(path.dirname(src));
+  // the files a .gltf points to stay where it is: next to it (or below) on disk, http(s) beside an address.
+  // A model brought from elsewhere cannot pull in another file of this machine.
+  const load = async uri => {
+    const d = dataUri(uri);
+    if (d) return d;
+    if (remote) {
+      const u = new URL(uri, src);
+      if (!/^https?:$/.test(u.protocol)) throw fail(`${src}: "${uri}" is not an http(s) address`);
+      return fetchBytes(u.href);
+    }
+    const f = path.resolve(home, decodeURIComponent(uri));
+    if (!f.startsWith(home + path.sep)) throw fail(`${src}: "${uri}" is not in the folder of the .gltf`);
+    return fetchBytes(f);
+  };
   return packGltf(json, load);
 }
 

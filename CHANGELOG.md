@@ -11,6 +11,9 @@
 - Railings with `curb` (the low base; 0 leaves it out, for a gate of bars), rattan chairs (`wicker-chair`, leaning back from 0.95 m deep) and gas cylinders (`gas-bottle`, presets `gas-p13`, `gas-p45`).
 - Kitchen appliances: `dishwasher` (built in: the cabinets' sides and the worktop around a stainless door; with `open: true` it is drawn open, the door lying in front with the lower rack and plates), `oven` (built in under a counter), `microwave`, `oven-tower` (tall cabinet with a built-in oven and a microwave) and `water-filter`.
 - `buffet`: a sideboard whose doors sit between two full-height side panels in the accent color.
+- `model-add`: the files a .gltf points to must be next to it (or below), or http(s) beside its address; a model from elsewhere cannot pull another file of the machine into the house.
+- Recording stops by itself at 15 minutes, the longest take the server takes (it used to refuse the take, and the recording was lost).
+- `place` puts a microwave, a water filter, a sink and a cooktop at the counter height (0.9) and a built-in oven at 0.15 by default; every kind has a name on the pages in both languages.
 - Videos can be deleted: a red trash next to *Download* asks first, and a video being made stops; `video-remove <id>` from the command line.
 - States of a piece (`open` for a dishwasher), switched with a checkbox in the 3D panel and the plan editor; a recording captions and replays the switch.
 - Cabinet doors are 1 cm apart with a dark groove between them, so each door reads in 3D.

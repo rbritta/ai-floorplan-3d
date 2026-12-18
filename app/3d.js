@@ -976,6 +976,8 @@ async function switchVariant(r, k, on) {
     REC.act({ act: 'variant', id: r.id, k, v: on, cap: `${r.name}: ${T['variant_' + k + (on ? '' : '_off')] || k}` });
   R[r.id] = item;
   rebuild();
+  // a page that may only look switches it for itself
+  if (D.readOnly) return;
   try {
     await D.save(r.id, item, base);
   } catch (e) {

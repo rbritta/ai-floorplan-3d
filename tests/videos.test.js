@@ -16,6 +16,7 @@ import {
   removeVideo,
   videoQueue,
   KEEP_DAYS,
+  MAX_SECONDS,
 } from '../src/videos.js';
 import { browser } from '../src/render.js';
 import { readConfig } from '../src/house.js';
@@ -180,3 +181,12 @@ test(
     q.stop();
   },
 );
+
+test('a take may switch a piece between its states (variant), and is as long as the page lets it be', async () => {
+  const ok = take({ events: [{ t: 0.4, act: 'variant', id: 'dw', k: 'open', v: true, cap: 'Dishwasher: door open' }] });
+  assert.equal(takeProblem(ok), null);
+  assert.match(takeProblem(take({ events: [{ t: 0.4, act: 'variant', id: 'dw', k: 'open', v: 'yes' }] })), /variant/);
+  assert.match(takeProblem(take({ events: [{ t: 0.4, act: 'variant', id: 'dw', k: 'Open!', v: true }] })), /variant/);
+  const { MAX_SECONDS: page } = await import('../app/record.js');
+  assert.equal(page, MAX_SECONDS, 'the page stops where the server stops taking');
+});

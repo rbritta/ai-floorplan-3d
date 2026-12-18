@@ -268,10 +268,21 @@ test(
     p.on('pageerror', e => errors.push(e.message));
     await p.goto(base + '3d.html?lang=en');
     await p.waitForFunction(() => window.floorplan3d && window.floorplan3d.ready > 0);
+    const { listVideos, removeVideo } = await import('../src/videos.js');
+    for (const v of listVideos(dir)) removeVideo(dir, v.id);
     await p.evaluate(() => window.floorplan3d.select('dw'));
-    const box = p.locator('#pn input[data-var="open"]');
-    await box.check();
+    await p.locator('#b-rec').click();
+    await new Promise(r => setTimeout(r, 300));
+    await p.locator('#pn input[data-var="open"]').check();
     assert.ok(await until(() => item('dw').open === true), 'saved open');
+    await p.locator('#b-rec').click();
+    assert.ok(await until(() => listVideos(dir).length === 1), 'the take with the switch reached the server');
+    const [v] = listVideos(dir);
+    const { take } = JSON.parse(fs.readFileSync(path.join(dir, 'videos', v.id + '.json'), 'utf8'));
+    assert.deepEqual(
+      take.events.filter(e => e.act === 'variant').map(e => [e.id, e.k, e.v, e.cap]),
+      [['dw', 'open', true, 'Dishwasher: Door open']],
+    );
     await p.waitForFunction(() => window.floorplan3d.items.find(r => r.id === 'dw')?.open === true);
     await p.evaluate(() => window.floorplan3d.select('dw'));
     await p.locator('#pn input[data-var="open"]').uncheck();

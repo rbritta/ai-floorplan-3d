@@ -60,7 +60,7 @@ Each feature has a fixed number. A new feature goes at the end of its group with
 | F3.3 | Surroundings: ground, streets, sidewalks | `surroundings` in house.json | ✅ |
 | F3.4 | Walls, railings, gates and feature walls around the lot; hidden where the house touches them | `fences` in house.json | ✅ |
 | F3.5 | Light and shadows sized to the lot (a fixed light, not the sun of the place: `north` does not move it) | automatic | ✅ |
-| F3.6 | Views (no roof, from above, front) and walking into a room | 3d.html, `?view=` | ✅ |
+| F3.6 | Views (no roof, low walls, from above, front) and walking into a room; a view picked by hand keeps the camera where it is (from above looks down on the same spot) | 3d.html (*View*), `?view=` | ✅ |
 | F3.7 | Roof | — | 📋 |
 | F3.8 | Furniture as glTF models: `model-add` brings a .glb or .gltf (file or address) in, normalised to metres and front +z, with its licence; `place` uses its real size; the 3D view fits it into the object's box | `models`, `model-add`, `model-remove`, `object.model` | ✅ |
 | F3.9 | Furniture from the photos: the agent identifies the piece, picks a kind or preset and sizes it from the room. Drawn kinds (F3.12) or glTF models (F3.8); a model of the very piece from its photos is not done yet | RECIPES.md, `place` | 🔶 |
@@ -71,15 +71,18 @@ Each feature has a fixed number. A new feature goes at the end of its group with
 | F3.14 | Place a piece against a wall of a room by its usual size, facing into the room, and say what it overlaps and where it sticks out | `place` | ✅ |
 | F3.15 | Layers (furniture, garden, cameras, security, lights, electrical, automation, network, plumbing, climate, or your own) shown or hidden on both pages | `object.layer`, house `layers`, `?hide=`, `?only=`, `render --hide/--only`, `items --layer` | ✅ |
 | F3.16 | Cameras and floodlights that turn to a target and show what they cover (fan in 3D and on the plan) | `target`, `fov`, `range` | ✅ |
-| F3.17 | Night: dimmed sun and the lights of the house on | Layers menu, `?night=1`, `render --night` | ✅ |
-| F3.18 | Video of the 3D view: the camera and the actions are recorded on the page and the server makes the video afterwards (30 fps, 1920 wide), captions of the actions only, the changed pieces flashing; listed in the side panel, kept 7 days; in a format (whole view, 16:9, 9:16, square) with what stays out darkened; a camera path written by hand makes one too | Record, `videos`, `video take.json` | ✅ |
+| F3.17 | Night: dimmed sun and the lights of the house on | *Night* button, `?night=1`, `render --night` | ✅ |
+| F3.18 | Video of the 3D view: the camera and the actions are recorded on the page and the server makes the video afterwards (30 fps, 1920 wide), captions of the actions only, the changed pieces flashing; listed in the side panel, kept 7 days; in a format (whole view, 16:9, 9:16, square) with what stays out darkened; a camera path written by hand makes one too; the red trash deletes one (a video being made stops) | Record, `videos`, `video take.json`, `video-remove` | ✅ |
+| F3.19 | States of a piece (a dishwasher with its door open), switched with a checkbox in the 3D panel and the plan editor; a video records the switch | `open`, `furniture` (*states*) | ✅ |
+| F3.20 | Streets and sidewalks with photos of their own, shown when tapped in 3D | `surroundings[].id`, `link` | ✅ |
+| F3.21 | Where the house is on the Earth: latitude and longitude of any plan point, map and Street View links (a button on a tapped street or sidewalk); private like the notes | `geo`, house.json `geo` | ✅ |
 
 ## F4 Scenarios
 
 | # | Feature | Where | State |
 |---|---|---|---|
 | F4.1 | Several scenarios per house ("as it is", "without the kitchen wall") | `scenarios`, `copy`, selector on both pages | ✅ |
-| F4.12 | A renovation as an overlay: only its changes are kept, on top of the house as it is now (fixes to the house reach it); one button on both pages turns it on and off, and the plan marks what it adds (solid orange), changes (dashed orange) and takes away (dashed red) | `copy --overlay`, `scenario.overlay` | ✅ |
+| F4.12 | A renovation as an overlay: only its changes are kept, on top of the house as it is now (fixes to the house reach it); picked in the scenario selector on both pages, and the plan marks what it adds (solid orange), changes (dashed orange) and takes away (dashed red) | `copy --overlay`, `scenario.overlay` | ✅ |
 | F4.2 | History of each scenario and restore | `history`, `restore` | ✅ |
 | F4.4 | Renovation cost estimate (m² of wall removed, new floor) | — | 📋 |
 | F4.5 | History of `house.json` and of the photo catalog, and restore | `history house`, `history photos`, `restore` | ✅ |

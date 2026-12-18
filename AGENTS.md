@@ -51,7 +51,7 @@ Step-by-step recipes are in [RECIPES.md](RECIPES.md): checking against photos, s
 | `src/export.js` | SVG and DXF of the plan, and the static copy of the pages. |
 | `src/server.js` | Local HTTP (127.0.0.1 and `allowedHosts`): pages, scenario API and live updates (SSE). |
 | `src/commands/*.js` | The CLI commands, one file per subject. |
-| `app/` | Pages: `plan.html/js` (2D editor), `3d.html/js` (Three.js r147 in `vendor/`), `data.js` (server, artifact or local), `layers.js` (the Layers menu of both pages), `record.js` (Record and its replay, the videos list), `strings.js` (every visible word, en and pt-BR). |
+| `app/` | Pages: `plan.html/js` (2D editor), `3d.html/js` (Three.js r147 in `vendor/`), `data.js` (server, artifact or local), `layers.js` (the layers of both pages: a menu on the plan, a section of the 3D side panel), `record.js` (Record and its replay, the videos list), `strings.js` (every visible word, en and pt-BR). |
 | `FORMAT.md` | Every field of `house.json`, the scenarios and the photo catalog. |
 | `FEATURES.md` | What exists, with the command or screen for each feature, and what is planned. |
 | `DESIGN.md` | Why it is built this way: walls from a cell grid, a CLI instead of a server for agents, no bundler. |

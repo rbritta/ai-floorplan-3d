@@ -13,7 +13,9 @@ import { withPage, ready } from './render.js';
 
 export const KEEP_DAYS = 7;
 export const FPS = 30;
-const ACTS = new Set(['scenario', 'layers', 'view', 'enter', 'select', 'level']);
+const ACTS = new Set(['scenario', 'layers', 'view', 'enter', 'select', 'level', 'variant']);
+/** The longest take, in seconds: the page stops recording there. */
+export const MAX_SECONDS = 900;
 const KEY = /^[a-z0-9][a-z0-9-]{0,63}$/;
 const ID = /^v[0-9]{8}-[0-9]{6}-[a-z0-9]{4}$/;
 
@@ -33,7 +35,7 @@ const layers = s =>
 export function takeProblem(t) {
   if (!t || typeof t !== 'object') return 'send { take }';
   if (!num(t.w, 100, 8000) || !num(t.h, 100, 8000)) return 'take.w and take.h: the size of the view, in pixels';
-  if (!num(t.duration, 0.2, 900)) return 'take.duration: 0.2 to 900 seconds';
+  if (!num(t.duration, 0.2, MAX_SECONDS)) return `take.duration: 0.2 to ${MAX_SECONDS} seconds`;
   if (t.glide != null && typeof t.glide !== 'boolean') return 'take.glide: true or false';
   const s = t.start;
   if (!s || typeof s !== 'object' || !cam(s.cam)) return 'take.start needs cam { p, q, f }';
@@ -47,7 +49,13 @@ export function takeProblem(t) {
     if (e.cam) {
       if (!cam(e.cam)) return 'a camera event is { t, cam: { p, q, f } }';
     } else if (!ACTS.has(e.act)) return `an event is a camera or an act: ${[...ACTS].join(', ')}`;
-    else if (!text(e.cap) || !text(e.id, 64) || !text(e.v, 16) || (e.act === 'layers' && !layers(e.state)))
+    else if (
+      !text(e.cap) ||
+      !text(e.id, 64) ||
+      (e.act === 'variant'
+        ? !KEY.test(String(e.k)) || typeof e.v !== 'boolean'
+        : !text(e.v, 16) || (e.act === 'layers' && !layers(e.state)))
+    )
       return `a ${e.act} event has a wrong field`;
   }
   return null;

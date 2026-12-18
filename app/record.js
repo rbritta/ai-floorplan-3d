@@ -58,6 +58,8 @@ export const cropFov = (f, H, h) =>
   h >= H ? f : (2 * Math.atan(Math.tan((f * Math.PI) / 360) * (h / H)) * 180) / Math.PI;
 
 export const CAPTION_SECONDS = 3.2;
+/** The longest take (src/videos.js MAX_SECONDS): recording stops by itself there. */
+export const MAX_SECONDS = 900;
 /** The captions on screen at time t: the last three actions said in the last 3.2 s, each fading in and out. */
 export function captionsAt(take, t) {
   return take.events
@@ -201,7 +203,7 @@ export function takeRecorder({ box, frame, text, snapshot, camera, size, onSent 
     take = { v: 1, w, h, start: { ...snapshot(), cam: cam() }, events: [] };
     last = JSON.stringify(take.start.cam);
     document.documentElement.dataset.recording = '1';
-    clock = setInterval(paint, 500);
+    clock = setInterval(() => (now() >= MAX_SECONDS - 0.5 ? stop() : paint()), 500);
     paint();
   }
   async function stop() {

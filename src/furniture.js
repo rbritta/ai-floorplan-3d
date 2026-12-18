@@ -103,14 +103,17 @@ export const FURNITURE = table({
   },
   oven: {
     about:
-      "built-in oven: stainless front with a dark window, control strip and handle; put it where a counter's doors are, its front just past them, and give z (about 0.15 under a counter)",
+      "built-in oven: stainless front with a dark window, control strip and handle; put it where a counter's doors are, its front just past them, z 0.15 under a 0.9 m counter",
     size: [0.6, 0.56, 0.6],
+    z: 0.15,
     color: '#c3c8cc',
     accent: '#1c1c1c',
   },
   microwave: {
-    about: 'microwave on a counter or a shelf: body, door with a dark window and a control panel; give z',
+    about:
+      'microwave on a counter or a shelf: body, door with a dark window and a control panel; z = the counter height',
     size: [0.48, 0.38, 0.28],
+    z: 0.9,
     color: '#c3c8cc',
     accent: '#1c1c1c',
   },
@@ -123,8 +126,9 @@ export const FURNITURE = table({
   },
   'water-filter': {
     about:
-      'water purifier on a counter or a wall: stainless body, display, spout and drip tray; give z (the counter height)',
+      'water purifier on a counter or a wall: stainless body, display, spout and drip tray; z = the counter height',
     size: [0.22, 0.3, 0.42],
+    z: 0.9,
     color: '#c3c8cc',
     accent: '#1c1c1c',
   },
@@ -138,6 +142,7 @@ export const FURNITURE = table({
     about:
       'kitchen sink set into a counter: steel basin (two from 0.8 m wide; `basins` sets it) and tap; z = the counter height',
     size: [0.6, 0.45, 0.32],
+    z: 0.9,
     color: '#c3c8cc',
     accent: '#9ea4a9',
   },
@@ -158,6 +163,7 @@ export const FURNITURE = table({
   cooktop: {
     about: 'cooktop set into a counter or an island: black glass with burners; z = the counter height',
     size: [0.75, 0.52, 0.02],
+    z: 0.9,
     color: '#141414',
     accent: '#4a4a4a',
   },

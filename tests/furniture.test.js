@@ -151,3 +151,17 @@ test('a dishwasher with open: true lies its door in front of its box', () => {
   assert.deepEqual(variantsOf({ kind: 'dishwasher' }), ['open']);
   assert.deepEqual(variantsOf({ kind: 'sofa' }), []);
 });
+
+test('every kind and every state has a name on the pages, in each language', async () => {
+  const { stringsFor } = await import('../app/strings.js');
+  for (const l of ['en', 'pt-BR']) {
+    const T = stringsFor(l);
+    assert.deepEqual(
+      KINDS.filter(k => !T.kinds[k]),
+      [],
+      `${l}: kinds without a name`,
+    );
+    for (const k of new Set(KINDS.flatMap(kind => variantsOf({ kind }))))
+      assert.ok(T['variant_' + k] && T['variant_' + k + '_off'], `${l}: state ${k}`);
+  }
+});
