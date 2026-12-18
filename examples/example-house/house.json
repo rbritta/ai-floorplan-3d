@@ -363,7 +363,6 @@
  "view3d": {
   "scenario": "renovation",
   "view": "open",
-  "night": true,
   "labels": false,
   "camera": {
    "from": [
