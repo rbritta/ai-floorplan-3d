@@ -24,7 +24,7 @@ import {
 } from './core.js';
 import { furnitureParts, heightOf, layerOf, partsBox, turnOf } from './furniture.js';
 import { layersMenu, layerInfo, overlaySwitch } from './layers.js';
-import { recorder, meshBoxes, threeFlash } from './record.js';
+import { recorder, canvasSource, meshBoxes, threeFlash } from './record.js';
 import { connect } from './data.js';
 import { pickLocale, stringsFor, applyStrings, fill } from './strings.js';
 
@@ -1093,6 +1093,22 @@ async function gltf() {
 }
 const REC = recorder({
   box: $('#rec'),
+  frame: stage,
+  // the video is the 3D view itself, with the names and the captions drawn in: no permission, nothing around it
+  source: () =>
+    canvasSource(renderer.domElement, () => [
+      ...document.querySelectorAll('#labels span'),
+      ...document.querySelectorAll('#rec-cap div'),
+    ]),
+  // while it records, the view is drawn at twice its pixels (up to 2560 wide), for a sharp video
+  sharp: on => {
+    renderer.setPixelRatio(
+      on
+        ? Math.min(2560 / Math.max(1, stage.clientWidth), 2 * Math.max(1, devicePixelRatio))
+        : Math.min(devicePixelRatio, 2),
+    );
+    resize();
+  },
   page: '3d',
   text: () => T,
   items: () => Object.values(R),

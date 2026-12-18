@@ -1460,6 +1460,7 @@ async function boot() {
 }
 const REC = recorder({
   box: $('#rec'),
+  frame: $('#wrap'),
   page: 'plan',
   text: () => T,
   items: () => Object.values(R),

@@ -86,7 +86,8 @@ export const FURNITURE = table({
     accent: '#151515',
   },
   sink: {
-    about: 'kitchen sink set into a counter: steel basin (two from 0.8 m wide) and tap; z = the counter height',
+    about:
+      'kitchen sink set into a counter: steel basin (two from 0.8 m wide; `basins` sets it) and tap; z = the counter height',
     size: [0.6, 0.45, 0.32],
     color: '#c3c8cc',
     accent: '#9ea4a9',
@@ -112,7 +113,8 @@ export const FURNITURE = table({
     accent: '#4a4a4a',
   },
   vanity: {
-    about: 'counter with one or two sinks (two from 1.3 m) and taps on top; height = top of the sinks',
+    about:
+      'counter with one or two sinks (two from 1.3 m; `basins` sets it) and taps on top; height = top of the sinks',
     size: [1.2, 0.5, 0.95],
     color: '#d8c4a6',
     accent: '#e8e2d8',
@@ -712,9 +714,9 @@ const SHAPES = {
       P(0.05, W - 0.05, D - over, D - over + 0.03, 0.2, 0.23, CHROME, { part: 'footrest' }),
     ];
   },
-  sink(W, D, H, c, a) {
+  sink(W, D, H, c, a, o) {
     const tap = m(0.3, H),
-      k = W >= 0.8 ? 2 : 1,
+      k = o.basins ? Math.max(1, Math.round(o.basins)) : W >= 0.8 ? 2 : 1,
       gap = 0.05,
       bw = (W - gap * (k + 1)) / k,
       basins = [];
@@ -787,10 +789,10 @@ const SHAPES = {
     );
     return out;
   },
-  vanity(W, D, H, c, a) {
+  vanity(W, D, H, c, a, o) {
     const bowl = m(0.14, H * 0.2),
       top = H - bowl,
-      k = W >= 1.3 ? 2 : 1,
+      k = o.basins ? Math.max(1, Math.round(o.basins)) : W >= 1.3 ? 2 : 1,
       out = [
         P(0, W, 0, D - 0.02, 0.15, top - 0.03, c, { part: 'body' }),
         ...doors(0, W, D - 0.02, D, 0.16, top - 0.04, 0.6, shade(c, 0.06)),
@@ -1215,6 +1217,7 @@ export function furnitureParts(item, bounds0) {
   return SHAPES[kind](W, D, H, color, accent, {
     opens: item.opens,
     leaves: item.leaves,
+    basins: item.basins,
     mirror: corner !== endU,
   }).map(p => {
     const [ax, ay] = at(p.u0, p.v0),

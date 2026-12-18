@@ -1,4 +1,4 @@
-/* global MediaRecorder, DOMPoint -- browser APIs */
+/* global MediaRecorder, DOMPoint, CropTarget -- browser APIs */
 // Recording the page as a video, with captions of what changes: the "Record" button both pages share.
 // While it records (or with ?captions=1 in the address), each button pressed is captioned, and when the items settle
 // after a change (a drag, an edit, a scenario switched on, an update from the CLI) a caption says what changed and the
@@ -22,6 +22,7 @@ const WORD = {
   accent: 'color',
   kind: 'kind',
   corner: 'kind',
+  basins: 'kind',
   model: 'kind',
   height: 'height',
   z: 'height',
@@ -99,7 +100,7 @@ export function captionLines(ch, T, max = 5) {
 }
 
 const CSS = `
-#rec-cap{position:fixed;left:50%;bottom:28px;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:6px;z-index:60;pointer-events:none;width:max-content;max-width:min(92vw,900px)}
+#rec-cap{position:absolute;left:50%;bottom:22px;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:6px;z-index:60;pointer-events:none;width:max-content;max-width:min(92vw,900px)}
 #rec-cap div{background:rgba(13,17,23,.88);color:#fff;font:600 18px/1.35 Inter,system-ui,-apple-system,'Segoe UI',sans-serif;padding:8px 16px;border-radius:10px;box-shadow:0 4px 18px rgba(0,0,0,.35);text-align:center;animation:rec-in .25s ease-out;transition:opacity .5s}
 #rec-cap div.out{opacity:0}
 @keyframes rec-in{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
@@ -115,7 +116,11 @@ button.rec.on .rd{background:#fff;border-radius:2px;animation:rec-blink 1s steps
 .fx-del{fill:rgba(248,81,73,.18);stroke:#f85149;stroke-dasharray:6 4}
 @keyframes rec-fx{0%{opacity:0}12%{opacity:1}35%{opacity:.4}55%{opacity:1}100%{opacity:0}}
 `;
+// avc3 first: it lets the size change during the video (a cropped tab that scrolls)
 const TYPES = [
+  'video/mp4;codecs=avc3.640033',
+  'video/mp4;codecs=avc3',
+  'video/mp4;codecs=avc1.640033',
   'video/mp4;codecs=avc1.640028',
   'video/mp4;codecs=avc1',
   'video/mp4',
@@ -132,19 +137,21 @@ const slug = s =>
 const two = n => String(n).padStart(2, '0');
 
 /**
- * The Record button and the captions. `box`: an empty element in the header for the button. `text()`: the page's
+ * The Record button and the captions. `box`: an empty element in the header for the button. `frame`: the element
+ * the video shows, where the captions go. `source()`: where the video comes from, `{ stream, stop }` (canvasSource);
+ * without it, the tab, cropped to `frame` where the browser can (it asks for permission). `text()`: the page's
  * words. `items()`: the items shown. `boxes()`: a Map from item id to where it is drawn, in whatever `flash` takes.
  * `flash([{ id, kind, box }])`: makes them flash. `layerOf(item)`: its layer. `name()`: the house, for the file.
  * The page calls `note()` after each time it draws the items.
  */
-export function recorder({ box, page, text, items, boxes, flash, layerOf, name }) {
+export function recorder({ box, frame, source, sharp, page, text, items, boxes, flash, layerOf, name }) {
   const st = document.createElement('style');
   st.textContent = CSS;
   document.head.append(st);
   const cap = document.createElement('div');
   cap.id = 'rec-cap';
   cap.setAttribute('aria-live', 'polite');
-  document.body.append(cap);
+  (frame || document.body).append(cap);
   const always = new URLSearchParams(location.search).get('captions') === '1';
   let rec = null,
     t0 = 0,
@@ -256,25 +263,46 @@ export function recorder({ box, page, text, items, boxes, flash, layerOf, name }
     btn.lastChild.textContent = rec ? `${T.recStop} ${Math.floor(s / 60)}:${two(s % 60)}` : T.rec;
     btn.title = rec ? '' : T.recHint || '';
   }
+  /** The tab, cropped to the frame: only the content, without the header and panels. */
+  async function tabSource() {
+    const stream = await navigator.mediaDevices.getDisplayMedia({
+      video: { frameRate: 30 },
+      audio: false,
+      preferCurrentTab: true,
+      selfBrowserSurface: 'include',
+      surfaceSwitching: 'exclude',
+    });
+    if (frame && window.CropTarget)
+      try {
+        await stream.getVideoTracks()[0].cropTo(await CropTarget.fromElement(frame));
+      } catch {
+        /* the whole tab, then */
+      }
+    return { stream, stop() {} };
+  }
   async function start() {
-    let stream;
+    let src;
     try {
-      stream = await navigator.mediaDevices.getDisplayMedia({
-        video: { frameRate: 30 },
-        audio: false,
-        preferCurrentTab: true,
-        selfBrowserSurface: 'include',
-        surfaceSwitching: 'exclude',
-      });
+      if (sharp) sharp(true);
+      src = source ? source() : await tabSource();
     } catch {
+      if (sharp) sharp(false);
       return; // not allowed, or the picker was closed
     }
+    const stream = src.stream;
     const type = TYPES.find(t => MediaRecorder.isTypeSupported(t)) || '';
-    const r = new MediaRecorder(stream, type ? { mimeType: type, videoBitsPerSecond: 8e6 } : {}),
+    // a steady, high bitrate: the encoder's own choice blurs a calm picture
+    const r = new MediaRecorder(stream, {
+        ...(type ? { mimeType: type } : {}),
+        videoBitsPerSecond: 20e6,
+        videoBitrateMode: 'constant',
+      }),
       parts = [];
     r.ondataavailable = e => e.data && e.data.size && parts.push(e.data);
     r.done = new Promise(ok => {
       r.onstop = () => {
+        src.stop();
+        if (sharp) sharp(false);
         for (const tr of stream.getTracks()) tr.stop();
         const kind = r.mimeType || type || 'video/webm',
           d = new Date(),
@@ -333,6 +361,64 @@ export function recorder({ box, page, text, items, boxes, flash, layerOf, name }
     },
     say,
   };
+}
+
+/**
+ * A video of a canvas (the 3D view) with what floats over it drawn in: `over()` lists the elements to draw (the
+ * names over the rooms, the captions), each as its box with its text, in its own colours. No permission is asked,
+ * and the video has only the view. At most 2560 pixels wide, an even size.
+ */
+export function canvasSource(src, over) {
+  const k = Math.min(1, 2560 / src.width),
+    c = document.createElement('canvas');
+  c.width = Math.round((src.width * k) / 2) * 2;
+  c.height = Math.round((src.height * k) / 2) * 2;
+  const g = c.getContext('2d');
+  let on = true;
+  const draw = () => {
+    if (!on) return;
+    g.drawImage(src, 0, 0, c.width, c.height);
+    const at = src.getBoundingClientRect(),
+      s = c.width / Math.max(1, at.width);
+    for (const el of over()) paintBox(g, el, at, s);
+    requestAnimationFrame(draw);
+  };
+  draw();
+  return {
+    stream: c.captureStream(30),
+    stop() {
+      on = false;
+    },
+  };
+}
+/** An element as a box with its text: its background, corners, colour and font, scaled by s. */
+function paintBox(g, el, at, s) {
+  const r = el.getBoundingClientRect();
+  if (!r.width || !r.height || !el.textContent) return;
+  const cs = getComputedStyle(el);
+  let a = Number(cs.opacity);
+  for (let p = el.parentElement; p && a > 0; p = p.parentElement) {
+    const ps = getComputedStyle(p);
+    if (ps.display === 'none' || ps.visibility === 'hidden') return;
+    a *= Number(ps.opacity);
+  }
+  if (!(a > 0)) return;
+  const x = (r.left - at.left) * s,
+    y = (r.top - at.top) * s,
+    w = r.width * s,
+    h = r.height * s;
+  g.save();
+  g.globalAlpha = a;
+  g.fillStyle = cs.backgroundColor;
+  g.beginPath();
+  g.roundRect(x, y, w, h, (parseFloat(cs.borderTopLeftRadius) || 0) * s);
+  g.fill();
+  g.fillStyle = cs.color;
+  g.font = `${cs.fontWeight} ${parseFloat(cs.fontSize) * s}px ${cs.fontFamily}`;
+  g.textBaseline = 'middle';
+  g.textAlign = 'center';
+  g.fillText(el.textContent, x + w / 2, y + h / 2, w - (parseFloat(cs.paddingLeft) || 0) * s);
+  g.restore();
 }
 
 /** Where each item is drawn on an SVG plan, in the plan's units: `[data-id]` groups, their main shape when they have one. */

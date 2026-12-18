@@ -98,6 +98,18 @@ test('a sliding wardrobe draws its doors on two tracks; leaves counts the doors'
   assert.ok(checkItem({ ...item, name: 'W', leaves: -1 }).some(p => p.field === 'leaves'));
 });
 
+test('basins sets how many a sink or a vanity has', () => {
+  const v = { id: 'v', type: 'object', kind: 'vanity', facing: 'y+', x: 1, y: 1, w: 1.8, h: 0.55 },
+    b = [0.1, 0.725, 1.9, 1.275],
+    sinks = item => furnitureParts(item, b).filter(p => p.part === 'sink').length;
+  assert.equal(sinks(v), 2);
+  assert.equal(sinks({ ...v, basins: 1 }), 1);
+  const s = { ...v, kind: 'sink', w: 1 };
+  assert.equal(furnitureParts(s, [0.5, 0.725, 1.5, 1.275]).filter(p => p.part === 'basin').length, 2);
+  assert.equal(furnitureParts({ ...s, basins: 1 }, [0.5, 0.725, 1.5, 1.275]).filter(p => p.part === 'basin').length, 1);
+  assert.deepEqual(checkItem({ ...v, name: 'V', basins: 1 }), []);
+});
+
 test('an L sofa turns forward at its corner end, inside its box', () => {
   const item = { id: 's', type: 'object', kind: 'corner-sofa', facing: 'y+', x: 3, y: 2, w: 3, h: 2.2 },
     b = [1.5, 0.9, 4.5, 3.1],

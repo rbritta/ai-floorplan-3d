@@ -44,7 +44,7 @@ A drawn kind is a sketch; a glTF model looks like the real thing. Use one for wh
 
 ## Record a walkthrough
 
-*Record* on either page records the tab as a video (mp4 where the browser can, else webm) and saves it to the downloads when it stops. While it records, each button pressed is captioned ("On: Renovation"), and when the items settle after a change (a drag, an edit, a scenario switched on, an update from the CLI) a caption says what changed ("Sofa: size, colour") and the pieces flash: green added, amber changed, red taken away. Going to the other page saves the video first. `?captions=1` shows the captions and flashes without recording, for a screen share or a screenshot.
+*Record* on either page makes a video of the view only (mp4 where the browser can, else webm) and saves it to the downloads when it stops: in 3D the view itself, with the names and captions drawn in, without asking anything; on the plan the drawing, cut out of the tab (the browser asks to share the tab once). While it records, each button pressed is captioned ("On: Renovation"), and when the items settle after a change (a drag, an edit, a scenario switched on, an update from the CLI) a caption says what changed ("Sofa: size, colour") and the pieces flash: green added, amber changed, red taken away. Going to the other page saves the video first. `?captions=1` shows the captions and flashes without recording, for a screen share or a screenshot.
 
 ## Cameras, lights and other layers
 

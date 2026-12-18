@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 - L-shaped sofas: kind `corner-sofa` (preset `sofa-l`), with `corner` for the end where it turns forward.
+- `basins` on a sink or a vanity: how many basins it has.
 - Shaggy rugs: kind `shag-rug`, a deep, fuzzy pile in 3D.
 - *Record* on both pages: the tab as a video, with captions of the buttons pressed and of what changed, and the changed pieces flashing; `?captions=1` without recording.
 - The 3D page keeps the layers in its side panel; a *Labels* switch (and `?labels=0`) hides the names over rooms and pieces on both pages.

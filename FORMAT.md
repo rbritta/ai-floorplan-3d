@@ -79,6 +79,7 @@ A history file is `<date>-<time>[-v<version>][-<origin>].json`: the version and 
 | `group` | a name (lowercase letters, digits and hyphens) shared by objects that move and turn as one: `group`, `move <group>`, `turn <group>`, and dragging one on the plan (Alt drags only that one) |
 | `model` | a key of `models/models.json`: in 3D the piece is that glTF model, scaled to fit its box (keeping its proportions), turned to `facing` and raised by `z`. The plan, and the 3D view while the file loads, draw its `kind`. `validate` warns about a key that is not there |
 | `opens`, `leaves` | the doors of a `wardrobe` (`opens: slide` = sliding doors on two tracks) and how many (`leaves`, also for a `cabinet`). Without them, one door per ~0.5 m (0.6 m on a cabinet) |
+| `basins` | how many basins a `sink` or a `vanity` has. Without it, two from 0.8 m wide (a sink) or 1.3 m (a vanity) |
 | `corner` | `x-`, `x+`, `y-` or `y+`: the end of a `corner-sofa` (an L) where the return comes forward, as a side of the plan (a sofa facing `y+` turns at its `x-` or `x+` end). Without it, the x+ or y+ end |
 | `rot` | turning a piece by a multiple of 90° is `facing`; any other angle (45 for an armchair across a corner) turns it around its centre, clockwise on the plan, with `facing` its front before turning. Its box on the plan is then the box around it |
 | `fov`, `range` | the fan of a camera or floodlight: its angle in degrees (1 to 360) and its reach in metres. Without them, 90° and 12 m for a camera, 60° and 10 m for a floodlight |
