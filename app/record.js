@@ -88,9 +88,10 @@ button.rec.on .rd{background:#fff;border-radius:2px;animation:rec-blink 1s steps
 .vids .vr small{color:var(--mu,#59636e)}
 .vids .vr button,.vids .vr a{font-size:12px;min-height:28px;padding:0 9px;border-radius:7px}
 .vids .vr a{display:inline-flex;align-items:center;border:1px solid var(--bo,#d0d7de);color:inherit;text-decoration:none}
-.vids .vr .del{display:inline-flex;align-items:center;justify-content:center;padding:0 7px;color:#cf222e;border:1px solid #f0b4b8;background:#fff5f5;cursor:pointer}
+.vids .vr .del{display:inline-flex;align-items:center;justify-content:center;background:none;border:none;color:#cf222e;padding:4px;min-height:0;line-height:0;cursor:pointer}
 .vids .vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
-.vids .vr .del:hover{background:#ffebe9;border-color:#cf222e}
+.vids .vr .del:hover{color:#a40e26}
+.vids .vr .del:active{opacity:.6}
 #vdel{border:1px solid var(--bo,#d0d7de);border-radius:12px;padding:18px 20px;max-width:320px;font:inherit;color:inherit;background:var(--bg,#fff)}
 #vdel::backdrop{background:rgba(0,0,0,.45)}
 #vdel p{margin:0 0 14px;font-size:14px}
@@ -325,7 +326,7 @@ export function videoList({ text, name, fold = () => {} }) {
       d.showModal();
     });
   const trash = T =>
-    `<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path fill="currentColor" d="M6 1.5h4a.5.5 0 0 1 .5.5V3H13a.5.5 0 0 1 0 1h-.6l-.7 9.1a1.5 1.5 0 0 1-1.5 1.4H5.8a1.5 1.5 0 0 1-1.5-1.4L3.6 4H3a.5.5 0 0 1 0-1h2.5V2a.5.5 0 0 1 .5-.5Zm.5 1.5h3v-.5h-3V3ZM4.6 4l.7 9a.5.5 0 0 0 .5.5h4.4a.5.5 0 0 0 .5-.5l.7-9H4.6Zm2 1.8a.5.5 0 0 1 .5.5v5a.5.5 0 0 1-1 0v-5a.5.5 0 0 1 .5-.5Zm2.8 0a.5.5 0 0 1 .5.5v5a.5.5 0 0 1-1 0v-5a.5.5 0 0 1 .5-.5Z"/></svg><span class="vh">${T.videoDelete}</span>`;
+    `<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14M10 11v6M14 11v6"/></svg><span class="vh">${T.videoDelete}</span>`;
   function draw() {
     const T = text();
     if (!list.length) {
