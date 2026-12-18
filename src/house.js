@@ -956,7 +956,7 @@ const NUMBER =
 
 // keys whose value is always text, wherever they are (a name of "2024" stays "2024")
 const TEXT_KEY =
-  /(^|\.)(name|id|notes|note|file|text|source|material|locale|defaultScenario|style|type|wall|ceiling|beam|color|gateColor|floors\.[A-Za-z0-9_-]+)$/;
+  /(^|\.)(name|id|notes|note|file|text|source|material|locale|defaultScenario|scenario|style|type|wall|ceiling|beam|color|gateColor|floors\.[A-Za-z0-9_-]+)$/;
 /**
  * Text from the command line as the value for a path in house.json: numbers (2, 2,5, .5, 2e-1), true/false, [..] and
  * {..} are parsed, except at keys that hold text; the rest stays text.

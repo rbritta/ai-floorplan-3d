@@ -166,10 +166,12 @@ export async function render({
       scenario: sid,
       ...(page === '3d' ? { view } : {}),
       ...(level != null ? { level } : {}),
-      // layers: the address wins over what a browser kept, so a render shows what was asked
+      // layers, lights and names: the address wins over what a browser kept and over how the house asks its 3D to
+      // open (view3d), so a render shows what was asked
       hide: hide || '',
       ...(only ? { only } : {}),
       ...(night ? { night: '1' } : { night: '0' }),
+      labels: '1',
     });
     await p.goto(`${base}${page === 'plan' ? 'plan' : '3d'}.html?${q}`);
     await ready(p, page);
@@ -195,7 +197,7 @@ export async function exportGltf({ house, scenario, out, config = readConfig() }
   return withPage({ house, config }, async (p, base, H) => {
     const sid = scenario || H.defaultScenario();
     H.scenario(sid);
-    await p.goto(`${base}3d.html?${new URLSearchParams({ scenario: sid, view: 'front' })}`);
+    await p.goto(`${base}3d.html?${new URLSearchParams({ scenario: sid, view: 'front', night: '0' })}`);
     await ready(p, '3d');
     const b64 = await p.evaluate(() => window.floorplan3d.gltf());
     const f = path.resolve(out);

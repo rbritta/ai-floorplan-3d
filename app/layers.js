@@ -61,15 +61,17 @@ export function overlaySwitch(btn, D, go) {
  * (a side panel). Last comes the Labels layer: the names drawn over the rooms and pieces (body.nolabels when off).
  * `onChange()` runs after any change, with what changed: { layer, on }, { night } or { labels }; read `hidden(item)`
  * and `night` from the returned object, `setNight(on)` for a Night button, and `state()` / `set(state)` to keep and
- * bring back what shows (a video's replay).
+ * bring back what shows (a video's replay). The browser keeps what was chosen in it, a piece at a time (the layers
+ * hidden, the lights, the names): a piece nobody chose follows the house.
  */
 export function layersMenu(box, { inline = false, onChange }) {
   const st = { hide: new Set(), night: false, labels: true, house: null, T: {}, keys: [] };
   const labels = () => document.body.classList.toggle('nolabels', !st.labels);
-  let key = null;
+  let key = null,
+    own = {}; // what was chosen in this browser: hide, night, labels, each only once chosen
   const save = () => {
     try {
-      if (key) localStorage.setItem(key, JSON.stringify({ hide: [...st.hide], night: st.night, labels: st.labels }));
+      if (key) localStorage.setItem(key, JSON.stringify({ v: 2, ...own }));
     } catch {
       /* private mode: the choice lasts until the page closes */
     }
@@ -101,9 +103,10 @@ export function layersMenu(box, { inline = false, onChange }) {
     if (t.dataset.l) {
       if (t.checked) st.hide.delete(t.dataset.l);
       else st.hide.add(t.dataset.l);
+      own.hide = [...st.hide];
       what = { layer: t.dataset.l, on: t.checked };
     } else if (t.dataset.labels) {
-      st.labels = t.checked;
+      st.labels = own.labels = t.checked;
       labels();
       what = { labels: t.checked };
     } else return;
@@ -112,8 +115,11 @@ export function layersMenu(box, { inline = false, onChange }) {
     onChange(what);
   });
   return {
-    /** Once the house is known: what was hidden here before, the house's defaults, or the address. */
-    start(house, T) {
+    /**
+     * Once the house is known: what was chosen here before, else how the house starts (its layers marked hidden and,
+     * from the page that has one, `open`: { night, labels }, the house's view3d), and over both what the address says.
+     */
+    start(house, T, open = null) {
       st.house = house;
       st.T = T;
       key = 'floorplan3d-layers-' + (house.id || house.name || '');
@@ -123,16 +129,21 @@ export function layersMenu(box, { inline = false, onChange }) {
       } catch {
         saved = null;
       }
-      if (saved) {
-        st.hide = new Set(keys(Array.isArray(saved.hide) ? saved.hide : []));
-        st.night = !!saved.night;
-        st.labels = saved.labels !== false;
-      } else
-        st.hide = new Set(
+      // a record from before kept all three, chosen or not, and cannot say which: the house's start wins over it
+      own = {};
+      if (saved && saved.v === 2) {
+        if (Array.isArray(saved.hide)) own.hide = keys(saved.hide);
+        if (typeof saved.night === 'boolean') own.night = saved.night;
+        if (typeof saved.labels === 'boolean') own.labels = saved.labels;
+      }
+      st.hide = new Set(
+        own.hide ||
           Object.entries(house.layers || {})
             .filter(([, l]) => l && l.hidden)
             .map(([k]) => k),
-        );
+      );
+      st.night = own.night ?? !!(open && open.night === true);
+      st.labels = own.labels ?? !(open && open.labels === false);
       if (param('hide') != null) st.hide = new Set(list(param('hide')));
       if (param('only') != null) st.only = new Set(list(param('only')));
       if (param('night') != null) st.night = param('night') === '1';
@@ -166,7 +177,7 @@ export function layersMenu(box, { inline = false, onChange }) {
     },
     /** The lights on or off (the page's Night button). */
     setNight(on) {
-      st.night = !!on;
+      st.night = own.night = !!on;
       save();
       onChange({ night: st.night });
     },

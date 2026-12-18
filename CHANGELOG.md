@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- The house says how its 3D opens: `view3d` in `house.json` names the scenario, the view, the camera (`from` and `to`, each `[x, y, height]`), the lights on and the names hidden. The address still wins, and `render` does not follow it. `house` shows it, and `floorplan3d.view3d` in the browser console gives the page as it is now, ready for `house-set view3d='...'`. The example house opens as in the README picture: after the renovation, at night, with the cameras and the air conditioning hidden.
+- Pages: the browser keeps what was chosen in it a piece at a time (the layers hidden, the lights, the names), and a piece nobody chose follows the house. What an older page kept, all three at once, is left aside.
 - 3D page: where nothing can be recorded (a static copy such as the demo, which has no server to make the video, or a page that may only look) *Record* stays in its place, dimmed, and pressing it says why. It used to be missing without a word.
 - Fixed, 3D page: the list of videos is drawn again only when something in it changed. While a video waited it was made anew every 2 seconds, which folded the section back and could take the trash from under a click.
 - The example house is furnished room by room (drawn furniture, lights, cameras, a car as a glTF model, groups and layers) and has a second scenario, *After renovation*, kept as an overlay on the first: the demo and `new-house --example` show both.

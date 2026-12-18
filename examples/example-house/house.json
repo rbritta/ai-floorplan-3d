@@ -351,5 +351,31 @@
    "source": "design",
    "built": 240
   }
+ },
+ "layers": {
+  "cameras": {
+   "hidden": true
+  },
+  "climate": {
+   "hidden": true
+  }
+ },
+ "view3d": {
+  "scenario": "renovation",
+  "view": "open",
+  "night": true,
+  "labels": false,
+  "camera": {
+   "from": [
+    20.62,
+    -3.52,
+    18.97
+   ],
+   "to": [
+    7.5,
+    12,
+    0
+   ]
+  }
  }
 }

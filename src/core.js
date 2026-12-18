@@ -133,6 +133,7 @@ export const HOUSE_KEYS = [
   'labels',
   'north',
   'layers',
+  'view3d',
   'geo',
 ];
 /** Keys the tool writes on every change of house.json: not set by hand. */
@@ -179,6 +180,16 @@ const ENTRIES = table({
 });
 const MATERIAL = { color: 'color', name: 'text', source: 'text', glossy: 'bool', pattern: ['relief'] };
 const LAYER = { name: 'text', color: 'color', hidden: 'bool' };
+// how the 3D page opens: a view of the house from outside (with the roof, without it, with low walls, from above)
+// and the rest; the camera is checked on its own, below
+const VIEW3D = {
+  scenario: 'text',
+  view: ['front', 'open', 'low', 'top'],
+  night: 'bool',
+  labels: 'bool',
+  camera: 'camera',
+};
+const CAMERA = { 'from!': 'point3', 'to!': 'point3' };
 // [lowest, highest]; a lowest of 0 here means "above 0", except where 0 itself makes sense
 const RANGES = table({
   'lot.width': [0, 1000],
@@ -230,17 +241,19 @@ function checkEntry(at, o, spec) {
                 ? !(typeof v === 'string' && COLOR.test(v)) && 'a colour like #8a5a35'
                 : kind === 'point'
                   ? !(Array.isArray(v) && v.length === 2 && v.every(isNum)) && '[x, y] in metres'
-                  : kind === 'rect'
-                    ? !(Array.isArray(v) && v.length === 4 && v.every(isNum)) && '[x0, y0, x1, y1] in metres'
-                    : kind === 'points'
-                      ? !(
-                          Array.isArray(v) &&
-                          v.length >= 3 &&
-                          v.every(q => Array.isArray(q) && q.length === 2 && q.every(isNum))
-                        ) && 'a list of at least 3 [x, y]'
-                      : kind === 'list'
-                        ? !(Array.isArray(v) && v.every(q => typeof q === 'string')) && 'a list of texts'
-                        : false;
+                  : kind === 'point3'
+                    ? !(Array.isArray(v) && v.length === 3 && v.every(isNum)) && '[x, y, height] in metres'
+                    : kind === 'rect'
+                      ? !(Array.isArray(v) && v.length === 4 && v.every(isNum)) && '[x0, y0, x1, y1] in metres'
+                      : kind === 'points'
+                        ? !(
+                            Array.isArray(v) &&
+                            v.length >= 3 &&
+                            v.every(q => Array.isArray(q) && q.length === 2 && q.every(isNum))
+                          ) && 'a list of at least 3 [x, y]'
+                        : kind === 'list'
+                          ? !(Array.isArray(v) && v.every(q => typeof q === 'string')) && 'a list of texts'
+                          : false;
     if (bad) out.push([p, `${p} must be ${bad} (got ${JSON.stringify(v)})`]);
   }
   return out;
@@ -248,8 +261,8 @@ function checkEntry(at, o, spec) {
 
 /**
  * Problems of the house settings (house.json, or it with a scenario's own settings on top), as [{ level, path, msg }]:
- * the lot, the defaults and their ranges, the aerial photo, the materials, fences, surroundings, labels and reference
- * outlines, and keys this version does not know.
+ * the lot, the defaults and their ranges, the aerial photo, the materials, fences, surroundings, labels, reference
+ * outlines and how the 3D opens, and keys this version does not know.
  */
 export function checkHouse(h) {
   const out = [];
@@ -333,6 +346,19 @@ export function checkHouse(h) {
         if (!LAYER_KEY.test(key)) add('error', `layers.${key}`, 'a layer key is lowercase letters, digits and hyphens');
         checkEntry(`layers.${key}`, l, LAYER).forEach(([at, msg]) => add('error', at, msg));
       }
+  }
+  if (h.view3d != null) {
+    checkEntry('view3d', h.view3d, VIEW3D).forEach(([at, msg]) =>
+      // the layers have their own place
+      add('error', at, at === 'view3d.hide' ? `${msg}; a layer starts hidden with layers.<key>.hidden=true` : msg),
+    );
+    const c = isPlain(h.view3d) ? h.view3d.camera : undefined;
+    if (c !== undefined) {
+      const bad = checkEntry('view3d.camera', c, CAMERA);
+      bad.forEach(([at, msg]) => add('error', at, msg));
+      if (!bad.length && c.from.every((v, i) => v === c.to[i]))
+        add('error', 'view3d.camera', 'view3d.camera looks from one point at another: from and to are the same');
+    }
   }
   const ref = h.references;
   if (ref != null) {

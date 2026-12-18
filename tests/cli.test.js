@@ -504,6 +504,51 @@ test('edge --inside takes a tape measure; add, open and validate --strict say wh
   assert.match((await runIn(d, 'show', 'bedroom')).out, /^\{"id":"bedroom"/);
 });
 
+test('view3d: house-set says how the 3D opens, house shows it, validate tells when its scenario is gone', async () => {
+  const d = copyOf('opens');
+  await runIn(d, 'copy', 'renovation', 'Renovation');
+  await runIn(
+    d,
+    'house-set',
+    'view3d.scenario=renovation',
+    'view3d.view=low',
+    'view3d.night=true',
+    'view3d.labels=false',
+    'view3d.camera={"from":[22,-9,20],"to":[5,10,0]}',
+  );
+  assert.deepEqual((await jsonIn(d, 'house')).house.view3d, {
+    scenario: 'renovation',
+    view: 'low',
+    night: true,
+    labels: false,
+    camera: { from: [22, -9, 20], to: [5, 10, 0] },
+  });
+  assert.match(
+    (await runIn(d, 'house')).out,
+    /^3D opens: scenario renovation · view low · at night · without the names · camera from 22, -9, 20 to 5, 10, 0$/m,
+  );
+  await assert.rejects(runIn(d, 'house-set', 'view3d.scenario=nope'), /scenario nope does not exist/);
+  await assert.rejects(runIn(d, 'house-set', 'view3d={"scenario":"nope"}'), /scenario nope does not exist/);
+  await assert.rejects(runIn(d, 'house-set', 'view3d.night=true', '--in-scenario'), /view3d belong to the house/);
+  await assert.rejects(runIn(d, 'house-set', 'view3d.view=side'), /one of front, open, low, top/);
+  await assert.rejects(runIn(d, 'house-set', 'view3d.camera.to=[5,10]'), /\[x, y, height\]/);
+  await assert.rejects(runIn(d, 'house-set', 'view3d.hide=lights'), /layers\.<key>\.hidden=true/);
+  // a scenario whose id is digits stays text
+  await runIn(d, 'copy', '2030', 'Later');
+  await runIn(d, 'house-set', 'view3d.scenario=2030');
+  assert.equal((await jsonIn(d, 'house')).house.view3d.scenario, '2030');
+  assert.equal((await runIn(d, 'validate')).out.includes('view3d'), false);
+  // the scenario goes away: the setting stays, and validate says what the page does with it
+  await runIn(d, 'scenario-remove', '2030');
+  const told = (await jsonIn(d, 'validate')).find(p => p.path === 'view3d.scenario');
+  assert.equal(told.level, 'warning');
+  assert.equal(told.code, 'house');
+  assert.match(told.msg, /2030 is not a scenario of this house: the 3D page opens on the default one/);
+  await runIn(d, 'house-set', 'view3d=');
+  assert.equal('view3d' in (await jsonIn(d, 'house')).house, false);
+  assert.doesNotMatch((await runIn(d, 'house')).out, /3D opens/);
+});
+
 test('--if-version and --note on every kind of change; names like constructor find nothing', async () => {
   const d = copyOf('guards');
   await assert.rejects(runIn(d, 'summary', '--note', 'x'), /summary takes no --if-version or --note/);

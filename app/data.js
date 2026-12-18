@@ -4,9 +4,11 @@
 //  - artifact: the page published as a claude.ai artifact, with the artifact database (collection `items`, one scenario);
 //  - local: this browser only (localStorage), when none of these is there.
 // `text(key)` gives the page's words for the status messages. onChange(items, scenario) gets the scenario too,
-// with its own house settings (scenario.house), or null.
+// with its own house settings (scenario.house), or null. `first(house)` may name the scenario the page opens on when
+// the address names none (the 3D page, from the house's view3d); one the house does not have is left aside.
 
 const param = k => new URLSearchParams(location.search).get(k);
+const known = (id, list) => (typeof id === 'string' && (list || []).some(s => s.id === id) ? id : null);
 const failed = async r => {
   const o = await r.json().catch(() => ({}));
   const e = new Error(o.error || 'HTTP ' + r.status);
@@ -14,7 +16,7 @@ const failed = async r => {
   return e;
 };
 
-export async function connect({ onChange, onStatus = () => {}, onBack = () => {}, text = k => k }) {
+export async function connect({ onChange, onStatus = () => {}, onBack = () => {}, text = k => k, first = () => null }) {
   // 1. the ai-floorplan-3d server. Only "not here" (404, or a page that is not JSON) moves on to the next source;
   //    a server that answers with an error says so, instead of letting the page edit a copy nobody else sees.
   //    A page copied by `export --static` says so, and skips this.
@@ -27,7 +29,7 @@ export async function connect({ onChange, onStatus = () => {}, onBack = () => {}
   }
   if (r) {
     const json = (r.headers.get('content-type') || '').includes('json');
-    if (r.ok && json) return server(await r.json(), onChange, onStatus, text, onBack);
+    if (r.ok && json) return server(await r.json(), onChange, onStatus, text, onBack, first);
     if (r.status !== 404 && (json || r.status >= 500)) throw await failed(r);
   }
   const get = f =>
@@ -40,7 +42,7 @@ export async function connect({ onChange, onStatus = () => {}, onBack = () => {}
   house._models = ((await get('models/models.json')) || {}).models || {};
   // 2. a static copy
   const site = await get('static.json');
-  if (site) return staticCopy(house, site, onChange, onStatus, text);
+  if (site) return staticCopy(house, site, onChange, onStatus, text, first);
   // 3. claude.ai artifact
   let db = null;
   try {
@@ -53,12 +55,12 @@ export async function connect({ onChange, onStatus = () => {}, onBack = () => {}
   return local(house, onChange, onStatus, text);
 }
 
-function server(info, onChange, onStatus, text, onBack) {
+function server(info, onChange, onStatus, text, onBack, first) {
   const { house, readOnly } = info;
   house._photos = info.photos;
   house._models = info.models || {};
   let scenarios = info.scenarios,
-    sid = param('scenario') || info.defaultScenario,
+    sid = param('scenario') || known(first(house), info.scenarios) || info.defaultScenario,
     es = null,
     t = 0;
   const load = async () => {
@@ -184,9 +186,9 @@ function server(info, onChange, onStatus, text, onBack) {
   return api;
 }
 
-function staticCopy(house, site, onChange, onStatus, text) {
+function staticCopy(house, site, onChange, onStatus, text, first) {
   const edit = param('edit') === '1';
-  let sid = param('scenario') || site.defaultScenario;
+  let sid = param('scenario') || known(first(house), site.scenarios) || site.defaultScenario;
   const key = () => `floorplan3d:${house.id}:${sid}`;
   // the visitor's copy says which version of the file it started from: a newer file wins, and the page says so
   let version = null;

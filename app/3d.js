@@ -1096,6 +1096,8 @@ async function boot() {
     D = await connect({
       onStatus: status,
       text: k => T[k],
+      // the scenario the house asks its 3D to open on (a video's replay opens what its take says)
+      first: h => (REPLAY || !h.view3d ? null : h.view3d.scenario),
       onChange: (items, meta) => {
         R = {};
         for (const d of items) R[d.id] = d;
@@ -1117,7 +1119,10 @@ async function boot() {
   T = stringsFor(locale);
   applyStrings(T);
   document.documentElement.lang = locale;
-  LY.start(house, T);
+  // how the house asks its 3D to open (house.json view3d): the address wins, and so does what was chosen in this
+  // browser; a video's replay follows its take alone
+  const open = !REPLAY && house.view3d && typeof house.view3d === 'object' ? house.view3d : {};
+  LY.start(house, T, open);
   nightButton();
   LY.update(Object.values(R).filter(isObject), house, T);
   if (REC) REC.retext();
@@ -1189,7 +1194,16 @@ async function boot() {
       text: () => T,
       why: D.mode === 'server' ? 'recOffReadOnly' : 'recOffNoServer',
     });
+  const asked = param('view') != null,
+    c = !asked && open.camera,
+    xyz = v => Array.isArray(v) && v.length === 3 && v.every(Number.isFinite);
+  if (!asked && ['front', 'open', 'low', 'top'].includes(open.view)) view = open.view;
   setView(view);
+  // [x, y, height] on the plan is [x, height, y] here
+  if (c && xyz(c.from) && xyz(c.to)) {
+    pos([c.from[0], c.from[2], c.from[1]], [c.to[0], c.to[2], c.to[1]]);
+    ctl.minDistance = Math.min(1, cam.position.distanceTo(ctl.target));
+  }
   panel();
   await D.start();
 }
@@ -1407,6 +1421,20 @@ window.floorplan3d = {
   /** Where the camera is and the point it looks at. */
   get camera() {
     return { p: cam.position.toArray(), t: ctl.target.toArray() };
+  },
+  /** The page as it shows the house now, the way house.json's view3d takes it (house-set view3d='{...}'). */
+  get view3d() {
+    const r = v => Math.round(v * 100) / 100,
+      p = cam.position,
+      t = ctl.target;
+    return {
+      ...(D && D.scenario ? { scenario: D.scenario } : {}),
+      view: ['front', 'open', 'low', 'top'].includes(view) ? view : 'open',
+      night: LY.night,
+      labels: LY.state().labels,
+      // the plan counts [x, y, height]
+      camera: { from: [r(p.x), r(p.z), r(p.y)], to: [r(t.x), r(t.z), r(t.y)] },
+    };
   },
 };
 boot();

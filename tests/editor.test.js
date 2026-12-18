@@ -357,6 +357,7 @@ async function ownHouse(name, prepare = () => {}) {
       open(d)
         .scenario(scenario)
         .items.find(i => i.id === id),
+    house: () => open(d).house,
     close: () => {
       own.delete(s);
       return shut(s);
@@ -712,6 +713,87 @@ test(
         await p.close();
       }
     } finally {
+      await h.close();
+    }
+  },
+);
+
+test(
+  'the 3D opens as the house asks (view3d): scenario, view, camera, lights and names; the address and a choice made here win',
+  { timeout: 240000 },
+  async t => {
+    if (skip || noWebgl) return t.skip(skip || noWebgl);
+    const h = await ownHouse('opens', async (d, cli) => {
+      await cli('copy', 'renovation', 'Renovation');
+      await cli(
+        'house-set',
+        'view3d.scenario=renovation',
+        'view3d.view=low',
+        'view3d.night=true',
+        'view3d.labels=false',
+        'view3d.camera={"from":[20,-6,14],"to":[5,6,1]}',
+      );
+    });
+    const small = { width: 1000, height: 640 },
+      asked = { from: [20, 14, -6], to: [5, 1, 6], view: 'low', toPlan: 'renovation', night: true, names: false };
+    const state = p =>
+      p.evaluate(() => ({
+        // the page counts x, height, y
+        from: window.floorplan3d.camera.p.map(v => +v.toFixed(2)),
+        to: window.floorplan3d.camera.t.map(v => +v.toFixed(2)),
+        view: document.querySelector('#view').value,
+        toPlan: new URL(document.querySelector('#toPlan').href).searchParams.get('scenario'),
+        night: document.querySelector('#b-night').getAttribute('aria-pressed') === 'true',
+        names: !document.body.classList.contains('nolabels'),
+      }));
+    const pages = [];
+    const at = async (url, more) => {
+      const p = await pageOf(h.base + url, small, more);
+      pages.push(p);
+      return p;
+    };
+    try {
+      let p = await at('3d.html?lang=en');
+      assert.deepEqual(await state(p), asked);
+      // the page says how it shows the house now, in the words house.json takes
+      assert.deepEqual(await p.evaluate(() => window.floorplan3d.view3d), h.house().view3d);
+      // a choice made here is kept, a piece at a time: the lights go off and stay off, the names still follow the house
+      await p.locator('#b-night').click();
+      await p.reload();
+      await p.waitForFunction(() => window.floorplan3d && window.floorplan3d.ready > 0);
+      assert.deepEqual(await state(p), { ...asked, night: false });
+      assert.deepEqual(p.errors, []);
+      // the address wins: a view named there has its usual camera
+      p = await at('3d.html?lang=en&view=top&scenario=current&night=0&labels=1');
+      const named = await state(p);
+      assert.deepEqual(
+        { ...named, from: null, to: null },
+        { from: null, to: null, view: 'top', toPlan: 'current', night: false, names: true },
+      );
+      assert.notDeepEqual(named.from, asked.from);
+      // what an older page kept (all three, chosen or not) gives way to the house
+      const key = 'floorplan3d-layers-' + JSON.parse(fs.readFileSync(path.join(h.dir, 'house.json'), 'utf8')).id;
+      p = await b.newPage({ viewport: small });
+      pages.push(p);
+      await p.goto(h.base + 'api/house');
+      await p.evaluate(
+        k => window.localStorage.setItem(k, JSON.stringify({ hide: [], night: false, labels: true })),
+        key,
+      );
+      await p.goto(h.base + '3d.html?lang=en');
+      await p.waitForFunction(() => window.floorplan3d && window.floorplan3d.ready > 0);
+      assert.deepEqual(await state(p), asked);
+      // the plan keeps its own start: the default scenario, with the names
+      p = await at('plan.html?lang=en');
+      assert.equal(await p.locator('#scenario').inputValue(), 'current');
+      assert.equal(await p.evaluate(() => document.body.classList.contains('nolabels')), false);
+      // the scenario is gone: the 3D opens on the default one, the rest as asked
+      await main(['scenario-remove', 'renovation', '--folder', h.dir], () => {});
+      p = await at('3d.html?lang=en');
+      assert.deepEqual(await state(p), { ...asked, toPlan: 'current' });
+      assert.deepEqual(p.errors, []);
+    } finally {
+      for (const p of pages) await p.close();
       await h.close();
     }
   },

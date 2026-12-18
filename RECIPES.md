@@ -56,6 +56,16 @@ Every object is in a layer: `camera` in `cameras`, `floodlight`, `pendant` and `
 2. `items --layer cameras` lists them; `render --only cameras,lights --view top` shows only those; `render --night` turns the lights on.
 3. On the pages, the layers show or hide each layer (a menu on the plan, a list in the 3D side panel), *Labels* hides the names over rooms and pieces, and *Night* turns the lights on. In the address: `?hide=garden`, `?only=cameras`, `?labels=0`, `?night=1`.
 
+## Choose how the 3D opens
+
+The house may say what its 3D page shows first to whoever opens it with no address of their own: a static copy sent to someone, the demo.
+
+1. `house-set view3d.scenario=renovation view3d.view=open view3d.night=true view3d.labels=false`: the scenario, the view (`front`, `open`, `low` or `top`), the lights on and the names hidden. Each one is optional.
+2. The camera: `house-set 'view3d.camera={"from":[22,-9,20],"to":[7.5,12,0]}'`, where it stands and what it looks at, each `[x, y, height]` in metres on the plan. To take it from the page instead, arrange the page as you want it and run `JSON.stringify(floorplan3d.view3d)` in the browser console: it gives the scenario, the view, the lights, the names and the camera as they are now, ready for `house-set view3d='...'`.
+3. A layer that starts hidden is `house-set layers.cameras.hidden=true`, on the plan too.
+
+`house` shows it in a line (*3D opens: ...*) and `house-set view3d=` takes it away. The address still wins (`?view=top`, `?scenario=current`, `?night=0`, `?labels=1`), and so does what someone switches on the page: the browser keeps it, a piece at a time. `render` does not follow `view3d`, so a picture shows what its own options ask.
+
 ## Look at the street around the house
 
 1. Put the plan on the Earth once: the latitude and longitude of the corner x=0 y=0 of the lot (from the city cadastre, or a map) with `house-set geo.lat=... geo.lon=...`, and the north arrow (`north.angle`). `geo` then lists the corners of the lot: check them against the map.

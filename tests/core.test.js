@@ -360,6 +360,30 @@ test('lookups ignore names like constructor; sizes in centimetres are caught', (
   assert.match(checkHouse({ ...house, labels: [{ x: 1, y: 1 }] })[0].msg, /labels.0 needs text/);
 });
 
+test('view3d, how the 3D page opens: a known view, true or false, a camera that looks from one point at another', () => {
+  const view3d = {
+    scenario: 'renovation',
+    view: 'low',
+    night: true,
+    labels: false,
+    camera: { from: [22, -9, 20], to: [7.5, 12, 0] },
+  };
+  assert.deepEqual(checkHouse({ ...house, view3d }), []);
+  const said = v =>
+    checkHouse({ ...house, view3d: v })
+      .map(p => `${p.level} ${p.path}: ${p.msg}`)
+      .join('\n');
+  assert.match(said({ view: 'side' }), /^error view3d\.view: .*one of front, open, low, top/);
+  assert.match(said({ night: 'yes' }), /view3d\.night must be true or false/);
+  assert.match(said({ scenario: 7 }), /view3d\.scenario must be text/);
+  assert.match(said({ camera: { from: [1, 2], to: [1, 2, 3] } }), /view3d\.camera\.from must be \[x, y, height\]/);
+  assert.match(said({ camera: { from: [1, 2, 3] } }), /view3d\.camera needs to/);
+  assert.match(said({ camera: { from: [1, 2, 3], to: [1, 2, 3] } }), /from and to are the same/);
+  assert.match(said({ camera: [1, 2, 3] }), /view3d\.camera is an object/);
+  assert.match(said({ hide: ['cameras'] }), /view3d has no "hide".*layers\.<key>\.hidden=true/);
+  assert.match(said('low'), /view3d is an object/);
+});
+
 test('validate: codes, a wall running into a door, storeys', () => {
   const lot = { lot: { width: 20, depth: 20 }, defaults: { wallThickness: 0.15 } },
     way = [

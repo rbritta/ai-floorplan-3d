@@ -108,6 +108,21 @@ export const asciiName = name =>
     .replace(/^-+|-+$/g, '')
     .toLowerCase() || 'image';
 
+/** How the house asks its 3D page to open (view3d), in a line. */
+const opens = v =>
+  [
+    v.scenario && `scenario ${v.scenario}`,
+    v.view && `view ${v.view}`,
+    v.night === true && 'at night',
+    v.labels === false && 'without the names',
+    v.camera &&
+      Array.isArray(v.camera.from) &&
+      Array.isArray(v.camera.to) &&
+      `camera from ${v.camera.from.join(', ')} to ${v.camera.to.join(', ')}`,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+
 export default [
   {
     name: 'house',
@@ -136,6 +151,7 @@ export default [
         `references: ${eff.references ? Object.keys(eff.references).join(', ') : 'none'}${eff.north ? ` · north arrow at ${eff.north.x},${eff.north.y}` : ''}`,
         `aerial photo: ${eff.baseImage ? `${eff.baseImage.file} at ${eff.baseImage.x},${eff.baseImage.y} ${fmt(eff.baseImage.width)} × ${fmt(eff.baseImage.height)} m` : 'none'}`,
       ];
+      if (h.view3d && typeof h.view3d === 'object' && opens(h.view3d)) lines.push(`3D opens: ${opens(h.view3d)}`);
       if (c.house) lines.push(`scenario ${c.id} changes: ${JSON.stringify(c.house)}`);
       ctx.out(lines.join('\n'), { house: h, scenario: c.house || null, effective: eff });
     },
@@ -150,7 +166,10 @@ export default [
       'Numbers, true/false and JSON ([..], {..}) are parsed; anything else is text. Paths: FORMAT.md, "House".\n' +
       'A number in the path is a position in a list (surroundings.2.color=#777777: house lists them with their\n' +
       'positions); path+=value adds to a list (labels+=\'{"text":"Main St","x":5,"y":-2,"style":"street"}\');\n' +
-      'surroundings.2= removes that entry. Names, notes, colours and other text keys stay text (name=2024).',
+      'surroundings.2= removes that entry. Names, notes, colours and other text keys stay text (name=2024).\n' +
+      'How the 3D page opens: view3d.scenario=<id> view3d.view=front|open|low|top view3d.night=true\n' +
+      'view3d.labels=false view3d.camera=\'{"from":[22,-9,20],"to":[7.5,12,0]}\' (each [x, y, height] in metres);\n' +
+      'view3d= takes it away. render never follows it: a picture shows what its own options ask.',
     args: [1, Infinity],
     options: { 'in-scenario': 'bool' },
     run: ctx => {
@@ -162,18 +181,25 @@ export default [
         return [key, looseValue(p.slice(i + 1), key), append];
       });
       if (sets.some(([k]) => /^(format|id)$/.test(k))) throw fail('format and id cannot change');
-      if (ctx.opts['in-scenario'] && sets.some(([k]) => /^(name|locale|defaultScenario)$/.test(k)))
-        throw fail('name, locale and defaultScenario belong to the house, not to a scenario');
-      for (const [k, v] of sets)
+      if (ctx.opts['in-scenario'] && sets.some(([k]) => /^(name|locale|defaultScenario)$|^view3d(\.|$)/.test(k)))
+        throw fail('name, locale, defaultScenario and view3d belong to the house, not to a scenario');
+      for (const [k, v] of sets) {
+        // a scenario named as the default, or as the one the 3D opens on, has to be there
+        const id =
+          k === 'defaultScenario' || k === 'view3d.scenario'
+            ? v
+            : k === 'view3d' && v && typeof v === 'object'
+              ? v.scenario
+              : undefined;
         if (
-          k === 'defaultScenario' &&
-          v !== undefined &&
+          id !== undefined &&
           !ctx
             .house()
             .scenarios()
-            .some(s => s.id === v)
+            .some(s => s.id === id)
         )
-          throw fail(`scenario ${v} does not exist`, 404);
+          throw fail(`scenario ${id} does not exist`, 404);
+      }
       const r = edit(ctx, (t, eff) => {
         for (const [k, v, append] of sets) {
           // a scenario changes a list of the house as a whole: it starts from the house's list

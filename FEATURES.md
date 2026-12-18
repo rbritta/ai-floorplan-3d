@@ -76,6 +76,7 @@ Each feature has a fixed number. A new feature goes at the end of its group with
 | F3.19 | States of a piece (a dishwasher with its door open), switched with a checkbox in the 3D panel and the plan editor; a video records the switch | `open`, `furniture` (*states*) | ✅ |
 | F3.20 | Streets and sidewalks with photos of their own, shown when tapped in 3D | `surroundings[].id`, `link` | ✅ |
 | F3.21 | Where the house is on the Earth: latitude and longitude of any plan point, map and Street View links (a button on a tapped street or sidewalk); private like the notes | `geo`, house.json `geo` | ✅ |
+| F3.22 | The house says how its 3D opens: the scenario, the view, where the camera stands and what it looks at, the lights on, the names hidden. The address still wins, and so does what someone switches on the page, which the browser keeps a piece at a time | house.json `view3d`, `house-set view3d.…`, `floorplan3d.view3d` | ✅ |
 
 ## F4 Scenarios
 

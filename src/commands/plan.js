@@ -259,6 +259,22 @@ export default [
             code: 'no-model',
             msg: `model ${it.model} is not in models/ (models lists them; model-add brings one in): drawn as its kind`,
           });
+      // the scenario the 3D opens on (house.json view3d) may have been removed since
+      const first = (ctx.house().house.view3d || {}).scenario;
+      if (
+        typeof first === 'string' &&
+        !ctx
+          .house()
+          .scenarios()
+          .some(s => s.id === first)
+      )
+        p.push({
+          level: 'warning',
+          id: null,
+          code: 'house',
+          path: 'view3d.scenario',
+          msg: `house.json: view3d.scenario ${first} is not a scenario of this house: the 3D page opens on the default one`,
+        });
       if (p.some(x => x.level === 'error' || (ctx.opts.strict && x.level === 'warning'))) ctx.exitCode = 2;
       ctx.out(
         p.length
