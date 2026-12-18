@@ -280,8 +280,13 @@ export default [
       if (!Number.isFinite(dx) || !Number.isFinite(dy)) throw fail('move <id> <dx> <dy>: two numbers in metres');
       let moved = [],
         ls = '';
-      let many = null;
+      let many = null,
+        alsoGroup = '';
       const r = change(c => {
+        const me = byId(c, args[0]);
+        // the id of one piece and the name of its group can be the same word: say so, the group stayed put
+        if (me && me.group && !opts.group)
+          alsoGroup = `; only it: ${me.group === args[0] ? `${args[0]} is also the name of its group` : `it is in group ${me.group}`} (--group moves all of it)`;
         const t = byId(c, args[0]) && !opts.group ? null : targets(c, args[0], !!opts.group);
         if (t) {
           for (const it of t.items) {
@@ -312,7 +317,7 @@ export default [
         return done(`group ${many.group} moved (${many.items.map(i => i.id).join(', ')})`, r, {
           moved: many.items.map(i => i.id),
         });
-      done(`${args[0]} moved${carried(moved)}${ls}`, r, { carried: moved });
+      done(`${args[0]} moved${carried(moved)}${ls}${alsoGroup}`, r, { carried: moved });
     },
   },
   {

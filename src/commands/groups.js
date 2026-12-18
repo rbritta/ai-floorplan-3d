@@ -131,7 +131,11 @@ export default [
             if (JSON.stringify(cur[k]) !== JSON.stringify(o[k])) f[k] = o[k];
           setFields(c, o.id, f);
         }
-        said = `${t.group ? `group ${t.group} (${t.items.length} objects)` : t.items[0].id} turned ${deg}°, now ${where(t.items.map(i => byId(c, i.id)))}`;
+        const solo =
+          !t.group && t.items[0].group ? `; only it (in group ${t.items[0].group}: --group turns all of it)` : '';
+        said =
+          `${t.group ? `group ${t.group} (${t.items.length} objects)` : t.items[0].id} turned ${deg}°, now ${where(t.items.map(i => byId(c, i.id)))}` +
+          solo;
       });
       done(said, r);
     },
