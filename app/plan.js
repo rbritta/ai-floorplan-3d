@@ -700,9 +700,10 @@ async function write(ids) {
       else delete BASE[ch.id];
       unsent.delete(ch.id);
     }
-    // a room removed takes its windows with it on the server: the page drops them too
+    // a room removed takes its windows with it on the server: the page drops them too, unless it changed one again
+    // while this save was on its way (an undo brought it back): that one stays, and its own save follows
     for (const id of r.removed || []) {
-      delete R[id];
+      if (!waiting.has(id)) delete R[id];
       delete BASE[id];
     }
     if (!unsent.size) tries = 0;

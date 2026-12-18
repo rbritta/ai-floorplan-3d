@@ -298,6 +298,8 @@ test(
       [['dw', 'open', true, 'Dishwasher: Door open']],
     );
     await p.waitForFunction(() => window.floorplan3d.items.find(r => r.id === 'dw')?.open === true);
+    // the page shows the house and its videos once the take is with the server: only then is the piece picked again
+    await p.waitForFunction(() => !document.querySelector('#pn input[data-var]'));
     await p.evaluate(() => window.floorplan3d.select('dw'));
     await p.locator('#pn input[data-var="open"]').uncheck();
     assert.ok(await until(() => item('dw') && !item('dw').open), 'saved shut');
@@ -457,6 +459,22 @@ test(
       assert.ok(await until(() => !h.item('living') && !h.item('w-living')), 'the room and its window are gone');
       await p.keyboard.press('Control+z');
       assert.ok(await until(() => !!h.item('living') && !!h.item('w-living')), 'both are back');
+      // undo pressed while the removal is still on its way: its answer, coming late, does not take them away again
+      await new Promise(r => setTimeout(r, 500));
+      await p.route(/\/api\//, async route => {
+        if (route.request().method() === 'GET') return route.continue();
+        const answer = await route.fetch();
+        await new Promise(r => setTimeout(r, 700));
+        await route.fulfill({ response: answer });
+      });
+      await p.evaluate(() => window.floorplan3d.select('living'));
+      await p.click('#b-del');
+      await p.click('#b-del');
+      assert.ok(await until(() => !h.item('living') && !h.item('w-living')), 'gone again');
+      await p.keyboard.press('Control+z');
+      assert.ok(await until(() => !!h.item('living') && !!h.item('w-living')), 'back, though the answer came late');
+      await new Promise(r => setTimeout(r, 900));
+      await p.unroute(/\/api\//);
       // Delete pressed on one item does not count as the first press on another
       await p.evaluate(() => window.floorplan3d.select('table'));
       await p.click('#b-del');
