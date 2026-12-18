@@ -73,6 +73,13 @@ export const FURNITURE = table({
     color: '#d8cbb6',
     accent: '#6b6b6b',
   },
+  buffet: {
+    about:
+      'sideboard: doors (color; one per ~0.6 m, or `leaves`) between two full-height side panels (accent), with the top and a recessed plinth in the body color',
+    size: [1.8, 0.45, 0.8],
+    color: '#e6dccb',
+    accent: '#8a5a35',
+  },
   wardrobe: {
     about:
       'tall cabinet with doors and handles (one door per ~0.5 m, or `leaves`; `opens: slide` = sliding doors on two tracks)',
@@ -724,6 +731,20 @@ const SHAPES = {
       P(0.03, W - 0.03, 0, D - 0.05, 0, pl, a, { part: 'plinth' }),
       P(0, W, 0, D - 0.02, pl, H, c, { part: 'body' }),
       ...doors(0, W, D - 0.02, D, pl + 0.01, H - 0.01, o.leaves ? W / o.leaves : 0.6, shade(c, 0.06)),
+    ];
+  },
+  buffet(W, D, H, c, a, o) {
+    const t = m(0.03, W / 10),
+      pl = m(0.1, H * 0.15),
+      n = o.leaves ? Math.max(1, Math.round(o.leaves)) : Math.max(1, Math.round((W - 2 * t) / 0.6));
+    return [
+      P(t, W - t, 0.03, D - 0.05, 0, pl, shade(c, -0.25), { part: 'plinth' }),
+      P(0, t, 0, D, 0, H, a, { part: 'side' }),
+      P(W - t, W, 0, D, 0, H, a, { part: 'side' }),
+      P(t, W - t, 0, D, H - t, H, c, { part: 'top' }),
+      P(t, W - t, 0, D, pl, pl + t, shade(c, -0.04), { part: 'base' }),
+      P(t, W - t, 0, D - 0.02, pl + t, H - t, shade(c, -0.08), { part: 'body' }),
+      ...doors(t, W - t, D - 0.02, D - 0.006, pl + t + 0.004, H - t - 0.004, (W - 2 * t) / n, c),
     ];
   },
   wardrobe(W, D, H, c, a, o) {
