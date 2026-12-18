@@ -825,6 +825,9 @@ test('furniture lists kinds and presets; place puts a piece against a wall, faci
   assert.deepEqual(wr.overlaps, []);
   const ns = await jsonIn(d, 'place', 'ns', 'nightstand', 'room=bedroom', 'wall=y+', 'at=1.3');
   assert.deepEqual(ns.overlaps, [{ id: 'bed', cm: 26 }]);
+  const n2 = await jsonIn(d, 'place', 'ns2', 'nightstand', 'room=bedroom', 'wall=y+', 'x=4');
+  assert.deepEqual(n2.x, [3.75, 4.25], 'x= on a y wall is its centre along it');
+  assert.deepEqual(n2.y, [11.6, 12]);
   await assert.rejects(runIn(d, 'show', 'lamp'), /does not exist/);
   await jsonIn(d, 'place', 'lamp', 'pendant', 'room=bedroom');
   const l = JSON.parse((await runIn(d, 'show', 'lamp')).out);

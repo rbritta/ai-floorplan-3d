@@ -33,7 +33,7 @@ import {
   esc,
   turnObjects,
 } from './core.js';
-import { furnitureParts, heightOf, KINDS, layerOf } from './furniture.js';
+import { furnitureParts, heightOf, KINDS, layerOf, partsBox, turnOf } from './furniture.js';
 import { layersMenu, layerInfo, overlaySwitch } from './layers.js';
 import { connect } from './data.js';
 import { pickLocale, stringsFor, applyStrings, fill } from './strings.js';
@@ -148,8 +148,9 @@ function zoomAt(px, py, f) {
 // ---------- drawing ----------
 /** A piece of furniture seen from above: its parts, lowest first, so what stands on top covers what is under it. */
 function pieces(r, rot) {
-  const ps = furnitureParts(r, box(r)).sort((p, q) => p.z1 - q.z1);
-  return `<g transform="rotate(${-rot}) translate(${-n(r.x) * U} ${-n(r.y) * U})" class="fp">${ps
+  // turned off the grid, the parts are drawn on the piece's own box and turn with the group around it
+  const ps = furnitureParts(r, partsBox(r, box(r))).sort((p, q) => p.z1 - q.z1);
+  return `<g transform="${turnOf(r) ? '' : `rotate(${-rot}) `}translate(${-n(r.x) * U} ${-n(r.y) * U})" class="fp">${ps
     .map(p =>
       p.shape === 'box' || p.axis === 'x' || p.axis === 'y'
         ? `<rect x="${p.x0 * U}" y="${p.y0 * U}" width="${(p.x1 - p.x0) * U}" height="${(p.y1 - p.y0) * U}" style="fill:${esc(p.color)}"/>`

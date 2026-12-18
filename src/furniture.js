@@ -45,16 +45,23 @@ export const FURNITURE = table({
     accent: '#5a4636',
   },
   chair: { about: 'seat, back and legs', size: [0.45, 0.5, 0.9], color: '#8a6f55', accent: '#4a3a2c' },
+  'office-chair': {
+    about: 'swivel office chair: star base, column, seat, back and arms',
+    size: [0.62, 0.62, 1.1],
+    color: '#2b2b2b',
+    accent: '#1c1c1c',
+  },
   stool: { about: 'high seat on legs (bar stool)', size: [0.4, 0.4, 0.75], color: '#2a2a2a', accent: '#2a2a2a' },
   bench: { about: 'plank on two solid legs', size: [1.6, 0.35, 0.45], color: '#b08a62', accent: '#b08a62' },
   cabinet: {
-    about: 'low cabinet with doors on the front (one per ~0.6 m): TV unit, sideboard, nightstand, chest',
+    about: 'low cabinet with doors on the front (one per ~0.6 m, or `leaves`): TV unit, sideboard, nightstand, chest',
     size: [1.2, 0.45, 0.6],
     color: '#d8cbb6',
     accent: '#6b6b6b',
   },
   wardrobe: {
-    about: 'tall cabinet with doors and handles (one door per ~0.5 m)',
+    about:
+      'tall cabinet with doors and handles (one door per ~0.5 m, or `leaves`; `opens: slide` = sliding doors on two tracks)',
     size: [1.8, 0.6, 2.3],
     color: '#e6dccb',
     accent: '#9a9a9a',
@@ -453,6 +460,31 @@ function doors(u0, u1, v0, v1, z0, z1, width, c, handles = null) {
   return out;
 }
 
+/** A wardrobe with sliding doors: panels on two tracks, each overlapping the next, a long handle at the outer edge, framed in the accent. */
+function slidingWardrobe(W, D, H, c, a, pl, leaves) {
+  const n = Math.max(2, leaves || Math.round(W / 0.9)),
+    dw = (W - 0.05) / n,
+    lap = m(0.04, dw * 0.1),
+    top = m(0.05, H * 0.03),
+    out = [
+      P(0.02, W - 0.02, 0, D - 0.07, 0, pl, shade(c, -0.3), { part: 'plinth' }),
+      P(0, W, 0, D - 0.055, pl, H, c, { part: 'body' }),
+      P(0, W, D - 0.055, D, H - top, H, a, { part: 'rail' }),
+      P(0, 0.025, D - 0.055, D, pl, H - top, a, { part: 'post' }),
+      P(W - 0.025, W, D - 0.055, D, pl, H - top, a, { part: 'post' }),
+    ];
+  for (let i = 0; i < n; i++) {
+    const u0 = 0.025 + i * dw - (i ? lap / 2 : 0),
+      u1 = 0.025 + (i + 1) * dw + (i < n - 1 ? lap / 2 : 0),
+      [v0, v1] = i % 2 ? [D - 0.027, D - 0.012] : [D - 0.05, D - 0.035],
+      left = (u0 + u1) / 2 < W / 2,
+      hx = left ? u0 + 0.035 : u1 - 0.055;
+    out.push(P(u0, u1, v0, v1, pl + 0.005, H - top, shade(c, 0.05), { part: 'door' }));
+    out.push(P(hx, hx + 0.02, v1, v1 + 0.012, m(0.8, H * 0.35), m(1.6, H * 0.7), a, { part: 'handle' }));
+  }
+  return out;
+}
+
 const SHAPES = {
   sofa(W, D, H, c, a) {
     const arm = W < 1.2 ? m(0.15, W * 0.15) : m(0.22, W * 0.1),
@@ -521,6 +553,29 @@ const SHAPES = {
     ];
   },
   chair: (W, D, H, c, a) => chair(0, W, 0, D, H, 1, c, a),
+  'office-chair'(W, D, H, c, a) {
+    const seat = m(0.5, H * 0.45),
+      cu = W / 2,
+      cv = D / 2,
+      r = m(W, D) / 2,
+      arm = m(0.05, W * 0.1),
+      out = [
+        P(cu - r, cu + r, cv - 0.02, cv + 0.02, 0, 0.05, a, { part: 'base' }),
+        P(cu - 0.02, cu + 0.02, cv - r, cv + r, 0, 0.05, a, { part: 'base' }),
+        P(cu - 0.03, cu + 0.03, cv - 0.03, cv + 0.03, 0.05, seat - 0.08, CHROME, { shape: 'cylinder', part: 'column' }),
+        P(arm, W - arm, 0.07, D - 0.03, seat - 0.08, seat, c, { part: 'seat' }),
+        P(arm + 0.02, W - arm - 0.02, 0, 0.07, seat + 0.03, H, c, { part: 'back' }),
+      ];
+    for (const [u0, u1] of [
+      [0, arm],
+      [W - arm, W],
+    ])
+      out.push(
+        P(u0, u1, D * 0.42, D * 0.52, seat - 0.04, seat + 0.18, a, { part: 'arm post' }),
+        P(u0, u1, D * 0.25, D * 0.75, seat + 0.18, seat + 0.22, a, { part: 'arm' }),
+      );
+    return out;
+  },
   stool(W, D, H, c, a) {
     return [P(0, W, 0, D, H - 0.05, H, c, { part: 'seat' }), ...legs(W, D, H - 0.05, a, 0.03, 0.03)];
   },
@@ -550,20 +605,21 @@ const SHAPES = {
     }
     return out;
   },
-  cabinet(W, D, H, c, a) {
+  cabinet(W, D, H, c, a, o) {
     const pl = m(0.08, H * 0.15);
     return [
       P(0.03, W - 0.03, 0, D - 0.05, 0, pl, a, { part: 'plinth' }),
       P(0, W, 0, D - 0.02, pl, H, c, { part: 'body' }),
-      ...doors(0, W, D - 0.02, D, pl + 0.01, H - 0.01, 0.6, shade(c, 0.06)),
+      ...doors(0, W, D - 0.02, D, pl + 0.01, H - 0.01, o.leaves ? W / o.leaves : 0.6, shade(c, 0.06)),
     ];
   },
-  wardrobe(W, D, H, c, a) {
+  wardrobe(W, D, H, c, a, o) {
     const pl = m(0.06, H * 0.05);
+    if (o.opens === 'slide') return slidingWardrobe(W, D, H, c, a, pl, o.leaves);
     return [
       P(0.02, W - 0.02, 0, D - 0.06, 0, pl, shade(c, -0.3), { part: 'plinth' }),
       P(0, W, 0, D - 0.035, pl, H, c, { part: 'body' }),
-      ...doors(0, W, D - 0.035, D - 0.012, pl + 0.005, H - 0.005, 0.5, shade(c, 0.05), {
+      ...doors(0, W, D - 0.035, D - 0.012, pl + 0.005, H - 0.005, o.leaves ? W / o.leaves : 0.5, shade(c, 0.05), {
         v1: D,
         z0: m(1.0, H * 0.45),
         z1: m(1.3, H * 0.6),
@@ -1038,6 +1094,19 @@ function chair(u0, u1, v0, v1, H, dir, c, a) {
  * `bounds` is the object's box on the plan, [x0, y0, x1, y1] (core's box()); z counts from the object's floor and
  * includes the object's `z`. shape: box, cylinder (axis x, y or z), ball or cone. A plain block is one part.
  */
+/** The angle of an object turned off the grid (not a multiple of 90°), else 0. */
+export function turnOf(item) {
+  const r = (((Number(item.rot) || 0) % 360) + 360) % 360;
+  return r % 90 ? r : 0;
+}
+/**
+ * The box an object's parts are drawn in: its box on the plan, or, for one turned off the grid, its own w × h box
+ * before the turn (facing is then its front before turning); the pages turn the parts by rot around its centre.
+ */
+export function partsBox(item, planBox) {
+  return turnOf(item) ? [item.x - item.w / 2, item.y - item.h / 2, item.x + item.w / 2, item.y + item.h / 2] : planBox;
+}
+
 export function furnitureParts(item, bounds0) {
   const [x0, y0, x1, y1] = bounds0;
   const kind = kindOf(item),
@@ -1060,7 +1129,7 @@ export function furnitureParts(item, bounds0) {
         : facing === 'x+'
           ? [x0 + v, y1 - u]
           : [x1 - v, y0 + u];
-  return SHAPES[kind](W, D, H, color, accent).map(p => {
+  return SHAPES[kind](W, D, H, color, accent, { opens: item.opens, leaves: item.leaves }).map(p => {
     const [ax, ay] = at(p.u0, p.v0),
       [bx, by] = at(p.u1, p.v1),
       axis = p.axis === 'u' ? (alongX ? 'x' : 'y') : p.axis === 'v' ? (alongX ? 'y' : 'x') : 'z';

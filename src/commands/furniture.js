@@ -178,7 +178,8 @@ export default [
     help: 'puts a piece against a wall of a room (or in its middle), at its usual size, facing into the room',
     more:
       'wall= is the wall its back goes against; it then faces into the room. at= slides it along that wall: start (the\n' +
-      'corner at the lower x or y), end, center (the default), or metres from that corner to the piece. gap= leaves\n' +
+      'corner at the lower x or y), end, center (the default), or metres from that corner to the piece; or give the\n' +
+      'centre along the wall as x= (y- and y+ walls) or y= (x- and x+ walls). gap= leaves\n' +
       'space between the wall and its back. Without wall= it stands in the middle of the room (or at x= y=), facing y+\n' +
       'unless facing= says. across= deep= height= change the size; any object field goes along (name=, color=, z=, layer=).\n' +
       'A model of the house (models lists them) goes in at its real size and is drawn from its glTF file in 3D.\n' +
@@ -202,7 +203,7 @@ export default [
         if (!Number.isFinite(n) || n < 0) throw fail(`${k} is metres (got "${v}")`);
         return n;
       };
-      const own = { room: null, wall: null, at: 'center', gap: 0, across: null, deep: null };
+      const own = { room: null, wall: null, at: null, gap: 0, across: null, deep: null };
       for (const k of Object.keys(own))
         if (k in raw) {
           own[k] = raw[k];
@@ -241,8 +242,11 @@ export default [
             lo = onX ? f0 : g0,
             hi = onX ? f1 : g1,
             len = across;
+          const along = onX ? x : y;
           let mid;
-          if (own.at === 'start') mid = lo + len / 2;
+          // without at=, the coordinate along the wall (x= on a y wall, y= on an x wall) is its centre
+          if (own.at == null) mid = Number.isFinite(along) ? along : (lo + hi) / 2;
+          else if (own.at === 'start') mid = lo + len / 2;
           else if (own.at === 'end') mid = hi - len / 2;
           else if (own.at === 'center') mid = (lo + hi) / 2;
           else mid = lo + num('at', own.at) + len / 2;

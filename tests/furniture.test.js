@@ -11,6 +11,8 @@ import {
   heightOf,
   layerOf,
   kindOf,
+  partsBox,
+  turnOf,
 } from '../src/furniture.js';
 import { checkItem } from '../src/core.js';
 
@@ -79,4 +81,28 @@ test('objects take kind, facing, z, layer, target, fov and range; bad ones are r
   assert.ok(bad('target', [1]));
   assert.ok(bad('fov', 0));
   assert.ok(bad('z', -1));
+});
+
+test('a sliding wardrobe draws its doors on two tracks; leaves counts the doors', () => {
+  const item = { id: 'w', type: 'object', kind: 'wardrobe', opens: 'slide', leaves: 2, x: 2, y: 2, w: 1.8, h: 0.6 },
+    b = [1.1, 1.7, 2.9, 2.3],
+    parts = furnitureParts(item, b),
+    doors = parts.filter(p => p.part === 'door');
+  assert.equal(doors.length, 2);
+  assert.notEqual(doors[0].y0, doors[1].y0, 'one in front of the other');
+  for (const p of parts)
+    assert.ok(p.x0 >= b[0] - E && p.x1 <= b[2] + E && p.y0 >= b[1] - E && p.y1 <= b[3] + E, `${p.part} inside`);
+  const swing = furnitureParts({ ...item, opens: undefined, leaves: 3 }, b);
+  assert.equal(swing.filter(p => p.part === 'door').length, 3);
+  assert.deepEqual(checkItem({ ...item, name: 'W' }), []);
+  assert.ok(checkItem({ ...item, name: 'W', leaves: -1 }).some(p => p.field === 'leaves'));
+});
+
+test('a piece turned off the grid is drawn on its own box, to be turned around its centre', () => {
+  const chair = { id: 'c', type: 'object', kind: 'armchair', x: 5, y: 5, w: 0.8, h: 0.6, rot: 45 };
+  assert.equal(turnOf(chair), 45);
+  assert.equal(turnOf({ ...chair, rot: 90 }), 0);
+  assert.equal(turnOf({ ...chair, rot: -45 }), 315);
+  assert.deepEqual(partsBox(chair, [0, 0, 1, 1]), [4.6, 4.7, 5.4, 5.3]);
+  assert.deepEqual(partsBox({ ...chair, rot: 180 }, [0, 0, 1, 1]), [0, 0, 1, 1]);
 });

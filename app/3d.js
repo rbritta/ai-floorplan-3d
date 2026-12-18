@@ -21,7 +21,7 @@ import {
   esc,
   COLOR,
 } from './core.js';
-import { furnitureParts, heightOf, layerOf } from './furniture.js';
+import { furnitureParts, heightOf, layerOf, partsBox, turnOf } from './furniture.js';
 import { layersMenu, layerInfo, overlaySwitch } from './layers.js';
 import { connect } from './data.js';
 import { pickLocale, stringsFor, applyStrings, fill } from './strings.js';
@@ -122,6 +122,19 @@ const FACE_ANGLE = { 'x+': 0, 'y+': Math.PI / 2, 'x-': Math.PI, 'y-': -Math.PI /
  * A camera or floodlight with a target: its parts turn to look at the point, and the ground it covers shows as a
  * fan in its layer's colour (fov degrees wide, range metres long; a camera sees 90° and 12 m unless it says).
  */
+/** Turns the meshes of a piece by deg (clockwise on the plan) around the point cx, cy. */
+function turn(made, cx, cy, deg) {
+  const g = new THREE.Group();
+  g.position.set(cx, 0, cy);
+  g.rotation.y = (-deg * Math.PI) / 180;
+  for (const m of made) {
+    G.remove(m);
+    m.position.x -= cx;
+    m.position.z -= cy;
+    g.add(m);
+  }
+  G.add(g);
+}
 function aim(r, made, z) {
   const [x0, y0, x1, y1] = box(r),
     cx = (x0 + x1) / 2,
@@ -260,7 +273,7 @@ function wantModel(key) {
 const FACE_Y = { 'y+': 0, 'x+': Math.PI / 2, 'y-': Math.PI, 'x-': -Math.PI / 2 };
 /** A model in the object's box: as big as fits (its proportions kept), on its floor plus z, its front to facing. */
 function placeModel(r, src, z) {
-  const [x0, y0, x1, y1] = box(r),
+  const [x0, y0, x1, y1] = partsBox(r, box(r)),
     f = r.facing || 'y+',
     side = f[0] === 'x',
     across = side ? y1 - y0 : x1 - x0,
@@ -273,7 +286,7 @@ function placeModel(r, src, z) {
   const o = new THREE.Group();
   o.add(inner);
   o.scale.setScalar(Math.min(across / sz.x, deep / sz.z, heightOf(r) / sz.y));
-  o.rotation.y = FACE_Y[f] || 0;
+  o.rotation.y = (FACE_Y[f] || 0) - (turnOf(r) * Math.PI) / 180;
   o.position.set((x0 + x1) / 2, z + (Number(r.z) || 0), (y0 + y1) / 2);
   o.name = `${r.id} model ${r.model}`;
   o.traverse(m => {
@@ -375,14 +388,17 @@ function build() {
         const e = wantModel(r.model);
         if (e.scene && placeModel(r, e.scene, z)) continue;
       }
+      const t = turnOf(r);
       if (!r.kind || r.kind === 'box') {
-        const [a, bb, c, e] = box(r),
-          z0 = z + (Number(r.z) || 0);
-        tag(cube(a, c, z0, z0 + heightOf(r), bb, e, r.floor ? finish(r.floor) : mat(r.color || '#8b8f93')), r.id);
+        const [a, bb, c, e] = partsBox(r, box(r)),
+          z0 = z + (Number(r.z) || 0),
+          m = cube(a, c, z0, z0 + heightOf(r), bb, e, r.floor ? finish(r.floor) : mat(r.color || '#8b8f93'));
+        tag(m, r.id);
+        if (t && m) turn([m], r.x, r.y, t);
         continue;
       }
       const made = [];
-      for (const p of furnitureParts(r, box(r))) {
+      for (const p of furnitureParts(r, partsBox(r, box(r)))) {
         part = p.part;
         const m =
           p.texture === 'weave'
@@ -397,7 +413,8 @@ function build() {
         if (mesh) made.push(mesh);
         if (p.glow && LY.night && lamps.length < 48) lamps.push({ r, p, z });
       }
-      if (r.target) aim(r, made, z);
+      if (t) turn(made, r.x, r.y, t);
+      else if (r.target) aim(r, made, z);
     }
     // door leaves
     for (const dr of all.filter(r => isDoor(r) && here(r))) leaf(dr, doorHeight(dr), z);
