@@ -90,6 +90,9 @@ export function parse(argv, options) {
     let value = eq > 0 ? a.slice(eq + 1) : argv[++i];
     if (value === undefined || (eq < 0 && value.startsWith('--') && value.length > 2))
       throw fail(`--${key} needs a value`);
+    // an empty house, scenario or folder (a variable that was not set) would quietly mean the default one
+    if (value === '' && PLACE.includes(key))
+      throw fail(`--${key} is empty: give the ${key}, or leave --${key} out for the default one`);
     if (kind === 'number') {
       const n = Number(String(value).replace(',', '.'));
       if (!Number.isFinite(n) || value === '') throw fail(`--${key} must be a number (got "${value}")`);
@@ -147,8 +150,9 @@ function helpFor(c) {
 export async function main(argv = process.argv.slice(2), print = console.log) {
   const commands = await loadCommands(),
     name = commandName(argv);
-  // options with no command: an option that takes a value took the command's name (--house validate)
-  if (!name && argv.length)
+  // options with no command: an option that takes a value took the command's name (--house validate); --help
+  // alone asks for the list
+  if (!name && argv.length && !argv.some(a => /^--help(=(true|yes|1))?$/i.test(a)))
     throw fail(
       `no command in "${argv.join(' ')}": --house, --scenario and --folder each take a value (--house <id> validate)`,
     );
@@ -173,7 +177,9 @@ export async function main(argv = process.argv.slice(2), print = console.log) {
     throw fail('--if-version is a version number (see scenarios)');
   // an option the command would not use is an error, not something quietly ignored
   if (!command.writes && (opts['if-version'] != null || opts.note != null))
-    throw fail(`${name} changes nothing: --if-version and --note go with commands that change something`);
+    throw fail(
+      `${name} takes no --if-version or --note: they go with the commands that save a version (of a scenario, house.json or the photo catalog)`,
+    );
   if (command.globals)
     for (const k of Object.keys(GLOBAL))
       if (opts[k] != null && k !== 'help' && !command.globals.includes(k))
@@ -181,7 +187,7 @@ export async function main(argv = process.argv.slice(2), print = console.log) {
           `${name} does not take --${k}${PLACE.includes(k) ? ': it works on the config, not on one house' : ''}`,
         );
   if (opts.help) {
-    print(helpFor(command));
+    print(opts.json ? JSON.stringify({ ok: true, help: helpFor(command) }) : helpFor(command));
     return 0;
   }
   const [min, max] = command.args;

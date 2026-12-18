@@ -94,12 +94,14 @@ button.rec.on .rd{background:#fff;border-radius:2px;animation:rec-blink 1s steps
 .vids .vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 .vids .vr .del:hover{color:#a40e26}
 .vids .vr .del:active{opacity:.6}
-#vdel{border:1px solid var(--bo,#d0d7de);border-radius:12px;padding:18px 20px;max-width:320px;font:inherit;color:inherit;background:var(--bg,#fff)}
-#vdel::backdrop{background:rgba(0,0,0,.45)}
-#vdel p{margin:0 0 14px;font-size:14px}
-#vdel .dbt{display:flex;justify-content:flex-end;gap:8px}
-#vdel button{min-height:32px;padding:0 14px;border-radius:7px;border:1px solid var(--bo,#d0d7de);background:transparent;color:inherit;font:inherit;cursor:pointer}
+#vdel,#recfail{border:1px solid var(--bo,#d0d7de);border-radius:12px;padding:18px 20px;max-width:320px;font:inherit;color:inherit;background:var(--bg,#fff)}
+#vdel::backdrop,#recfail::backdrop{background:rgba(0,0,0,.45)}
+#vdel p,#recfail p{margin:0 0 14px;font-size:14px;overflow-wrap:anywhere}
+#vdel .dbt,#recfail .dbt{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:8px}
+#vdel button,#recfail button,#recfail a{min-height:32px;padding:0 14px;border-radius:7px;border:1px solid var(--bo,#d0d7de);background:transparent;color:inherit;font:inherit;cursor:pointer}
+#recfail a{display:inline-flex;align-items:center;text-decoration:none}
 #vdel button.dno{background:#cf222e;border-color:#cf222e;color:#fff}
+#recfail button.dgo{background:var(--ac,#0969da);border-color:var(--ac,#0969da);color:#fff}
 .vids .bar{height:4px;border-radius:2px;background:var(--bo,#d0d7de);margin-top:3px;overflow:hidden}
 .vids .bar i{display:block;height:100%;background:var(--ac,#0969da)}
 .vids p{font-size:12px;color:var(--mu,#59636e);margin:6px 0 0}
@@ -131,6 +133,8 @@ export function takeRecorder({ box, frame, text, snapshot, camera, size, onSent 
   let take = null,
     t0 = 0,
     last = '',
+    lastT = 0, // when the last camera sample was written
+    held = null, // a sample not written yet: the camera moved again within a video frame of the last one
     clock = 0,
     sending = false,
     fmt = 'screen';
@@ -141,6 +145,14 @@ export function takeRecorder({ box, frame, text, snapshot, camera, size, onSent 
     /* private mode */
   }
   const now = () => (performance.now() - t0) / 1000;
+  // the time of an event: never past the longest take, even when the clock that stops it ran late (a hidden tab)
+  const at = () => Math.min(MAX_SECONDS, Math.round(now() * 1000) / 1000);
+  const flush = () => {
+    if (!held) return;
+    take.events.push(held);
+    lastT = held.t;
+    held = null;
+  };
   const pick = document.createElement('select');
   pick.className = 'recf';
   pick.id = 'rec-format';
@@ -202,32 +214,74 @@ export function takeRecorder({ box, frame, text, snapshot, camera, size, onSent 
     t0 = performance.now();
     take = { v: 1, w, h, start: { ...snapshot(), cam: cam() }, events: [] };
     last = JSON.stringify(take.start.cam);
+    lastT = 0;
+    held = null;
     document.documentElement.dataset.recording = '1';
     clock = setInterval(() => (now() >= MAX_SECONDS - 0.5 ? stop() : paint()), 500);
     paint();
   }
+  async function send(t) {
+    const r = await fetch('api/videos', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ take: t }),
+    });
+    const o = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(o.error || r.status);
+    return o.id;
+  }
+  /**
+   * The take did not reach the server. It is not thrown away: send it again, keep it as a file (the `video` command
+   * makes the video of it), or let it go. Resolves true for "send again".
+   */
+  const failed = (t, why) =>
+    new Promise(ok => {
+      const T = text();
+      let d = document.querySelector('#recfail');
+      if (!d) {
+        d = document.createElement('dialog');
+        d.id = 'recfail';
+        document.body.append(d);
+      }
+      d.innerHTML =
+        '<p></p><div class="dbt"><button value="drop"></button><a download="take.json"></a><button value="again" class="dgo"></button></div>';
+      d.querySelector('p').textContent = fill(T.recFailed, why);
+      const [drop, again] = d.querySelectorAll('button'),
+        a = d.querySelector('a');
+      drop.textContent = T.recDiscard;
+      again.textContent = T.recRetry;
+      a.textContent = T.recSave;
+      a.href = URL.createObjectURL(new Blob([JSON.stringify(t)], { type: 'application/json' }));
+      // Esc does not close it: closing would let the take go without anyone choosing that
+      d.oncancel = e => e.preventDefault();
+      for (const b of [drop, again]) b.onclick = () => d.close(b.value);
+      d.onclose = () => {
+        URL.revokeObjectURL(a.href);
+        ok(d.returnValue === 'again');
+      };
+      d.returnValue = '';
+      d.showModal();
+    });
   async function stop() {
     if (!take) return;
+    flush();
     const t = take;
     take = null;
     clearInterval(clock);
     delete document.documentElement.dataset.recording;
-    t.duration = Math.max(0.2, Math.round(now() * 1000) / 1000);
+    t.duration = Math.max(0.2, at());
     // the camera where it ended, so the video holds the last frame to the end
     t.events.push({ t: t.duration, cam: cam() });
     sending = true;
     paint();
     try {
-      const r = await fetch('api/videos', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ take: t }),
-      });
-      const o = await r.json().catch(() => ({}));
-      if (!r.ok) throw new Error(o.error || r.status);
-      onSent(o.id);
-    } catch (e) {
-      alert(fill(text().recFailed, e.message));
+      for (;;)
+        try {
+          onSent(await send(t));
+          break;
+        } catch (e) {
+          if (!(await failed(t, e.message))) break;
+        }
     } finally {
       sending = false;
       paint();
@@ -235,23 +289,35 @@ export function takeRecorder({ box, frame, text, snapshot, camera, size, onSent 
   }
   btn.onclick = () => (take ? stop() : start());
   addEventListener('beforeunload', e => {
-    if (take) e.preventDefault();
+    if (take || sending) e.preventDefault();
   });
   paint();
   place();
   return {
-    /** Each frame: the camera, when it moved. */
+    /**
+     * Each frame: the camera, when it moved. The video has 30 frames a second, so that is as often as a sample is
+     * written (a 144 Hz screen would only make the take five times heavier); where the camera came to rest is always
+     * written, with its own time.
+     */
     tick() {
       if (!take) return;
       const c = cam(),
         k = JSON.stringify(c);
-      if (k === last) return;
+      if (k === last) return flush();
       last = k;
-      take.events.push({ t: Math.round(now() * 1000) / 1000, cam: c });
+      const t = at();
+      if (t - lastT < 1 / 31) held = { t, cam: c };
+      else {
+        held = null;
+        lastT = t;
+        take.events.push({ t, cam: c });
+      }
     },
     /** Something switched: { act: 'scenario' | 'layers' | 'view' | 'enter' | 'select' | 'level' | 'variant', ..., cap }. */
     act(a) {
-      if (take) take.events.push({ t: Math.round(now() * 1000) / 1000, ...a });
+      if (!take) return;
+      flush();
+      take.events.push({ t: at(), ...a });
     },
     retext: paint,
     get recording() {

@@ -5,6 +5,17 @@ import { readConfig, configPath, readJson, writeJson, withLock, pickHouse, ID, f
 import { FORMAT } from '../core.js';
 import { stringsFor } from '../../app/strings.js';
 
+/**
+ * The house used without --house as the config stands: its "default", or its only house (which is used without
+ * being named). Adding a house must not move it by accident.
+ */
+const usedNow = raw => {
+  const list = raw.houses || [];
+  // a "default" that names no house stops every command: no house is in use, and the new one takes its place
+  if (raw.default != null) return list.some(h => h.id === raw.default) ? raw.default : null;
+  return list.length === 1 ? list[0].id : null;
+};
+
 export default [
   {
     name: 'houses',
@@ -35,8 +46,8 @@ export default [
           const rel = path.relative(path.dirname(path.resolve(file)), dir);
           const where = !rel.startsWith('..') && !path.isAbsolute(rel) ? rel || '.' : dir;
           const houses = [...(raw.houses || []), { id, folder: where.replace(/\\/g, '/') }];
-          const known = houses.some(h => h.id === raw.default);
-          writeJson(file, { ...raw, houses, ...(known ? {} : { default: id }) });
+          // the house used until now stays the one used (also when it was the only one, used without a "default")
+          writeJson(file, { ...raw, houses, default: usedNow(raw) ?? id });
         });
         return out(`house ${id} (${dir}) added to ${file}`, { ok: true, id, folder: dir });
       }
@@ -107,6 +118,15 @@ export default [
         if (opts[k] != null && !(opts[k] > 0 && opts[k] < 1000)) throw fail(`--${k} is the lot's size in metres`);
       const dir = path.resolve(folder);
       if (fs.existsSync(path.join(dir, 'house.json'))) throw fail(`there is already a house.json in ${dir}`);
+      // a house that lost its house.json still has its plan: a new house written over it would empty the scenario
+      const there = sub => fs.existsSync(path.join(dir, sub)) && fs.readdirSync(path.join(dir, sub)).length > 0;
+      if (there('scenarios') || there('history'))
+        throw fail(
+          `${dir} already holds the scenarios of a house (without its house.json): pick another folder, or bring its house.json back (history/_house keeps the old versions)`,
+          409,
+        );
+      if (opts.example && there('.'))
+        throw fail(`${dir} is not empty: --example copies the whole example house into an empty folder`, 409);
       const cfgFile = configPath();
       const T = stringsFor(locale),
         tpl = readJson(path.join(ROOT, 'examples', 'example-house', 'house.json'));
@@ -165,7 +185,7 @@ export default [
         writeJson(cfgFile, {
           ...raw,
           houses: [...(raw.houses || []), { id, folder: where.replace(/\\/g, '/') }],
-          default: opts['keep-default'] && (raw.houses || []).some(h => h.id === raw.default) ? raw.default : id,
+          default: (opts['keep-default'] && usedNow(raw)) || id,
         });
       }
       out(`house ${id} created in ${dir} and added to ${cfgFile}`, { ok: true, id, folder: dir, config: cfgFile });

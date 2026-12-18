@@ -19,7 +19,7 @@ export default [
     run: ({ args, house, out }) => {
       const cat = readModels(house().folder).models;
       if (args[0]) {
-        const e = cat[args[0]];
+        const e = Object.hasOwn(cat, args[0]) ? cat[args[0]] : null;
         if (!e) throw fail(`no model "${args[0]}"; models: ${Object.keys(cat).join(', ') || 'none'}`, 404);
         return out(JSON.stringify(e, null, 1), { key: args[0], ...e });
       }

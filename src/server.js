@@ -209,13 +209,17 @@ export function createServer({ config = readConfig(), videos = false } = {}) {
       'cache-control': cache,
     });
   };
-  const body = async (req, limit = 512 * 1024) => {
+  /** A write comes from a page of this server: another origin is refused. */
+  const sameOrigin = req => {
     const host = String(req.headers.host || ''),
       origin = String(req.headers.origin || '');
     if (origin && origin !== `https://${host}` && origin !== `http://${host}`) {
       req.resume();
       throw fail('origin not allowed', 403);
     }
+  };
+  const body = async (req, limit = 512 * 1024) => {
+    sameOrigin(req);
     if (!/^application\/json(?:;|$)/i.test(String(req.headers['content-type'] || ''))) {
       req.resume();
       throw fail('send JSON', 415);
@@ -246,9 +250,16 @@ export function createServer({ config = readConfig(), videos = false } = {}) {
     const size = fs.statSync(f).size,
       m = String(req.headers.range || '').match(/^bytes=(\d*)-(\d*)$/);
     const head = { 'content-type': MIME['.mp4'], 'accept-ranges': 'bytes', 'cache-control': 'no-cache' };
+    // a player that goes away mid file (it seeks, the tab closes) lets go of the file: pipe alone would keep it open
+    const send = range => {
+      const s = fs.createReadStream(f, range);
+      s.on('error', () => res.destroy());
+      res.on('close', () => s.destroy());
+      return s.pipe(res);
+    };
     if (!m || (m[1] === '' && m[2] === '')) {
       res.writeHead(200, { ...head, 'content-length': size });
-      return req.method === 'HEAD' ? res.end() : fs.createReadStream(f).pipe(res);
+      return req.method === 'HEAD' ? res.end() : send();
     }
     let a = m[1] === '' ? size - Number(m[2]) : Number(m[1]),
       b = m[1] === '' || m[2] === '' ? size - 1 : Math.min(Number(m[2]), size - 1);
@@ -258,7 +269,7 @@ export function createServer({ config = readConfig(), videos = false } = {}) {
       return res.end();
     }
     res.writeHead(206, { ...head, 'content-range': `bytes ${a}-${b}/${size}`, 'content-length': b - a + 1 });
-    return req.method === 'HEAD' ? res.end() : fs.createReadStream(f, { start: a, end: b }).pipe(res);
+    return req.method === 'HEAD' ? res.end() : send({ start: a, end: b });
   };
 
   // writes still waiting for a lock give up when their client goes away or the server closes: nothing is written
@@ -329,8 +340,13 @@ export function createServer({ config = readConfig(), videos = false } = {}) {
           return file(res, f, rest.startsWith('base/') ? 'no-cache' : 'max-age=86400');
         }
         let q;
+        // the page gets no path of this machine: not the file's, and not one inside the error of a video that failed
         if (rest === 'api/videos')
-          return reply(res, 200, { videos: listVideos(H.folder).map(({ file: _, ...v }) => v) });
+          return reply(res, 200, {
+            videos: listVideos(H.folder).map(({ file: _, pid: __, ...v }) =>
+              v.error ? { ...v, error: withoutPaths(v.error) } : v,
+            ),
+          });
         if ((q = rest.match(/^api\/videos\/([a-z0-9-]+)\.mp4$/))) return stream(req, res, videoFile(H.folder, q[1]));
         if (rest === 'api/house')
           return reply(res, 200, {
@@ -413,6 +429,7 @@ export function createServer({ config = readConfig(), videos = false } = {}) {
           return reply(res, 200, { ok: true, version: r.version, item: x.item, removed: x.removed, ...said(r) });
         }
         if (req.method === 'DELETE' && (q = rest.match(/^api\/videos\/([a-z0-9-]+)$/))) {
+          sameOrigin(req);
           req.resume();
           if (VQ) await VQ.cancel(q[1]);
           if (!removeVideo(H.folder, q[1])) throw fail('not found', 404);

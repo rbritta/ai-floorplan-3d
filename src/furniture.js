@@ -583,7 +583,7 @@ function doors(u0, u1, v0, v1, z0, z1, width, c, handles = null) {
 
 /** A wardrobe with sliding doors: panels on two tracks, each overlapping the next, a long handle at the outer edge, framed in the accent. */
 function slidingWardrobe(W, D, H, c, a, pl, leaves) {
-  const n = Math.max(2, leaves || Math.round(W / 0.9)),
+  const n = Math.max(2, Math.round(leaves) || Math.round(W / 0.9)),
     dw = (W - 0.05) / n,
     lap = m(0.04, dw * 0.1),
     top = m(0.05, H * 0.03),

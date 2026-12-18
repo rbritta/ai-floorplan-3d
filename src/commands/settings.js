@@ -6,6 +6,7 @@ import crypto from 'node:crypto';
 import path from 'node:path';
 import { fail, looseValue, setHousePath, checkHouseChange } from '../house.js';
 import { houseFor, floorOf, COLOR, isArea, fmt, FENCE_TYPES } from '../core.js';
+import { withoutMetadata } from '../image.js';
 
 const copy = v => JSON.parse(JSON.stringify(v));
 
@@ -228,7 +229,7 @@ export default [
     run: ctx => {
       const key = ctx.args[0];
       const r = edit(ctx, (t, eff) => {
-        if (!(eff.materials || {})[key]) throw fail(`no material ${key}`, 404);
+        if (!Object.hasOwn(eff.materials || {}, key)) throw fail(`no material ${key}`, 404);
         const users = ctx
           .house()
           .scenarios()
@@ -279,11 +280,26 @@ export default [
       for (const k of ['height', 'thickness']) if (o[k] != null && !(o[k] > 0)) throw fail(`--${k} above 0`);
       const fence = { name: ctx.args[0], from: point(o.from, 'from'), to: point(o.to, 'to'), type };
       for (const k of ['height', 'thickness', 'curb', 'material', 'color']) if (o[k] != null) fence[k] = o[k];
+      let already = false;
       const r = edit(ctx, (t, eff) => {
-        if (fence.material && !(eff.materials || {})[fence.material]) throw fail(`no material ${fence.material}`, 404);
-        t.fences = [...(t.fences ?? eff.fences ?? []), fence];
+        if (fence.material && !Object.hasOwn(eff.materials || {}, fence.material))
+          throw fail(`no material ${fence.material}`, 404);
+        // the same command run again (a retry) adds nothing; another fence on the same line is a mistake
+        const all = t.fences ?? eff.fences ?? [],
+          same = (a, b) => JSON.stringify(a) === JSON.stringify(b),
+          there = all.find(
+            f =>
+              (same(f.from, fence.from) && same(f.to, fence.to)) || (same(f.from, fence.to) && same(f.to, fence.from)),
+          );
+        if (there && same({ ...there }, { ...there, ...fence })) return void (already = true);
+        if (there)
+          throw fail(
+            `there is already a fence from ${there.from} to ${there.to} (${there.name || there.type}): fence-remove it first, or house-set its fields`,
+            409,
+          );
+        t.fences = [...all, fence];
       });
-      ctx.done(`fence ${fence.name} added${where(ctx)}`, r);
+      ctx.done(`fence ${fence.name} ${already ? 'is already there' : 'added'}${where(ctx)}`, r);
     },
   },
   {
@@ -312,14 +328,16 @@ export default [
     group: 'House',
     writes: true,
     usage:
-      'base <image> [--points "px,py=x,y;px,py=x,y"] [--x -4] [--y -4] [--width m] [--height m] [--opacity 0.85] [--angle deg]',
+      'base [image] [--points "px,py=x,y;px,py=x,y"] [--x -4] [--y -4] [--width m] [--height m] [--opacity 0.85] [--angle deg] | base --remove',
     help: 'puts an aerial photo or a scanned plan under the editor, in metres',
     more:
-      'The image (JPEG, PNG or WebP) is copied into base/ under a plain name and a short hash of its content.\n' +
+      'The image (JPEG, PNG or WebP) is copied into base/ under a plain name and a short hash of its content,\n' +
+      'without its metadata (EXIF: where and when it was taken, the camera).\n' +
       '--points places it from two pixels whose spot on the lot you know (two corners of the lot, say:\n' +
       '"120,340=0,0;980,350=12,0"): scale, turn and position come out of them. Without --points and --width, its\n' +
       "corner is 4 m left of and 4 m above the lot's corner, it is the lot's width plus 8 m wide, and its height\n" +
-      'follows the image. Change the numbers until the walls sit on the photo. base --remove takes it away\n' +
+      'follows the image. Change the numbers until the walls sit on the photo; --width or --height alone keeps\n' +
+      'the proportions the photo is drawn with (give both to stretch it). base --remove takes it away\n' +
       '(the file stays in base/).',
     args: [0, 1],
     options: {
@@ -351,11 +369,15 @@ export default [
       for (const k of ['width', 'height']) if (o[k] != null && !(o[k] > 0)) throw fail(`--${k} in metres, above 0`);
       let file = cur && cur.file,
         size = null,
-        src = null;
+        src = null,
+        bytes = null;
       if (ctx.args.length) {
         src = path.resolve(ctx.args[0]);
         if (!fs.existsSync(src)) throw fail(`${src} does not exist`, 404);
         if (!/\.(jpe?g|png|webp)$/i.test(src)) throw fail('the image is a JPEG, PNG or WebP');
+        // an aerial photo says where it was taken (EXIF GPS) and with what: only the picture is kept
+        bytes = withoutMetadata(fs.readFileSync(src));
+        if (!bytes) throw fail(`${src} could not be read as a JPEG, PNG or WebP`);
         // named by its content: a new image never overwrites the one an earlier version of house.json points to,
         // so restore house brings the old photo back with its placement
         const ext = path.extname(src).toLowerCase(),
@@ -367,13 +389,25 @@ export default [
         throw fail('--points: the size of the image could not be read (a JPEG, PNG or WebP)');
       const fresh = !!src,
         pts = o.points != null ? fromPoints(o.points, size) : null,
-        next = { ...(cur || {}), file, ...(pts || {}) };
+        // another image starts over: where the old one was put, its turn and its size were measured on the old one
+        next = { ...(fresh ? {} : cur || {}), file, ...(pts || {}) };
+      if (fresh && cur && cur.opacity != null) next.opacity = cur.opacity;
       next.x = o.x ?? next.x ?? -4;
       next.y = o.y ?? next.y ?? -4;
+      // one side given alone for the photo already there keeps the proportions it is drawn with: the other side
+      // follows, instead of staying as it was and stretching the photo
+      const drawn = !fresh && !pts && cur && cur.width > 0 && cur.height > 0 ? cur : null,
+        r3 = v => Math.round(v * 1000) / 1000,
+        follow = (given, other, mine) =>
+          drawn && given != null && other == null
+            ? r3((given * drawn[mine]) / (mine === 'width' ? drawn.height : drawn.width))
+            : null;
       // a new image starts over (lot + 8 m wide, its own proportions) unless --points placed it
-      next.width = o.width ?? (fresh && !pts ? null : next.width) ?? lot.width + 8;
+      next.width =
+        o.width ?? follow(o.height, o.width, 'width') ?? (fresh && !pts ? null : next.width) ?? lot.width + 8;
       next.height =
         o.height ??
+        follow(o.width, o.height, 'height') ??
         (fresh && !pts ? null : next.height) ??
         (size ? Math.round((next.width * size.height * 1000) / size.width) / 1000 : null);
       if (next.height == null) throw fail('--height: the image size could not be read (a JPEG, PNG or WebP)');
@@ -384,7 +418,7 @@ export default [
         // copied only once the version check passed
         if (src) {
           fs.mkdirSync(path.join(H.folder, 'base'), { recursive: true });
-          fs.copyFileSync(src, path.join(H.folder, file));
+          fs.writeFileSync(path.join(H.folder, file), bytes);
         }
         h.baseImage = next;
       }, ctx.guard());

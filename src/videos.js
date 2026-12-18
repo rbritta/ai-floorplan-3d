@@ -41,16 +41,18 @@ export function takeProblem(t) {
   if (!s || typeof s !== 'object' || !cam(s.cam)) return 'take.start needs cam { p, q, f }';
   if (s.scenario != null && !KEY.test(String(s.scenario))) return 'take.start.scenario: a scenario id';
   if (s.layers != null && !layers(s.layers)) return 'take.start.layers: { hide: [...], night, labels }';
+  if (s.narrow != null && typeof s.narrow !== 'boolean') return 'take.start.narrow: true or false';
   if (!Array.isArray(t.events) || t.events.length > 100000) return 'take.events: a list of at most 100000';
   let last = 0;
   for (const e of t.events) {
     if (!e || typeof e !== 'object' || !num(e.t, 0, t.duration + 1) || e.t < last) return 'events go in time order';
     last = e.t;
-    if (e.cam) {
-      if (!cam(e.cam)) return 'a camera event is { t, cam: { p, q, f } }';
-    } else if (!ACTS.has(e.act)) return `an event is a camera or an act: ${[...ACTS].join(', ')}`;
-    else if (
-      !text(e.cap) ||
+    if (e.cam != null && !cam(e.cam)) return 'a camera event is { t, cam: { p, q, f } }';
+    if (!text(e.cap)) return 'cap: a caption of at most 120 characters';
+    // an event may be both (a take written by hand that moves the camera and switches something at once)
+    if (e.act == null && e.cam) continue;
+    if (!ACTS.has(e.act)) return `an event is a camera or an act: ${[...ACTS].join(', ')}`;
+    if (
       !text(e.id, 64) ||
       (e.act === 'variant'
         ? !KEY.test(String(e.k)) || typeof e.v !== 'boolean'
@@ -113,8 +115,8 @@ export function listVideos(folder) {
     .sort((a, b) => (a.created < b.created ? 1 : -1));
 }
 
-/** Keeps a take to be made into a video: its id. */
-export function addTake(folder, take, now = new Date()) {
+/** Keeps a take to be made into a video: its id. `mine`: this process makes it now, the server's queue leaves it. */
+export function addTake(folder, take, now = new Date(), { mine = false } = {}) {
   const bad = takeProblem(take);
   if (bad) throw fail(bad);
   const dir = videosDir(folder);
@@ -126,11 +128,39 @@ export function addTake(folder, take, now = new Date()) {
     duration: take.duration,
     size: [take.w, take.h],
     scenario: take.start.scenario || null,
-    state: 'queued',
+    state: mine ? 'rendering' : 'queued',
+    ...(mine ? { pid: process.pid } : {}),
     progress: 0,
     take,
   });
   return id;
+}
+
+// the videos this process is making now
+const making = new Set();
+const pidRuns = pid => {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    return e.code === 'EPERM';
+  }
+};
+/**
+ * True while someone is making the video `v` (an entry of listVideos): this process, or another one (the server, or
+ * the `video` command) that still runs and told its progress in the last 10 minutes. A take left `rendering` by a
+ * process that died is not being made: the queue takes it again, and video-remove takes it away.
+ */
+export function beingMade(folder, v) {
+  if (!v || v.state !== 'rendering') return false;
+  if (making.has(v.id)) return true;
+  if (v.pid === process.pid || !pidRuns(v.pid)) return false;
+  try {
+    return Date.now() - fs.statSync(metaFile(videosDir(folder), v.id)).mtimeMs < 600000;
+  } catch {
+    return false;
+  }
 }
 
 /** Takes a video away: its take, its file and a file half made. False when there was none. */
@@ -140,9 +170,13 @@ export function removeVideo(folder, id) {
   let was = false;
   for (const f of [id + '.json', id + '.mp4', id + '.mp4.part.mp4']) {
     const p = path.join(dir, f);
-    if (fs.existsSync(p)) {
+    if (!fs.existsSync(p)) continue;
+    was = true;
+    try {
       fs.rmSync(p, { force: true });
-      was = true;
+    } catch (e) {
+      // a file half made that ffmpeg still holds: whoever makes it sees the take gone, stops and takes it away
+      if (!f.endsWith('.part.mp4')) throw e;
     }
   }
   return was;
@@ -153,6 +187,7 @@ const update = (folder, id, o) => {
   const dir = videosDir(folder),
     m = read(metaFile(dir, id));
   if (m) write(dir, { ...m, ...o });
+  return !!m;
 };
 
 /** The page's viewport and pixel ratio for a take: its own size, drawn 1920 pixels on its long side (even sizes). */
@@ -174,12 +209,14 @@ export async function renderVideo({ house, id, config = readConfig(), onProgress
     dir = videosDir(entry.folder),
     meta = read(metaFile(dir, id));
   if (!meta || !meta.take) throw fail(`no take ${id}`, 404);
+  if (making.has(id)) throw fail(`${id} is being made already`, 409);
   const take = meta.take,
     n = Math.max(1, Math.ceil(take.duration * FPS)),
     size = frameSize(take),
     out = path.join(dir, id + '.mp4'),
     tmp = out + '.part.mp4';
-  update(entry.folder, id, { state: 'rendering', progress: 0, error: null });
+  making.add(id);
+  update(entry.folder, id, { state: 'rendering', pid: process.pid, progress: 0, error: null });
   try {
     await withPage({ house: entry.id, config, size: size.viewport, scale: size.scale }, async (p, base) => {
       const q = new URLSearchParams({ replay: '1', ...(take.start.scenario ? { scenario: take.start.scenario } : {}) });
@@ -226,20 +263,29 @@ export async function renderVideo({ house, id, config = readConfig(), onProgress
           c === 0 ? ok() : ko(fail(`ffmpeg failed: ${said.trim().split('\n').slice(-2).join(' / ')}`, 500)),
         );
       });
+      // ffmpeg may fail long before anyone waits for it (not installed, a bad build): the failure is kept, the frames
+      // stop, and the video ends as failed instead of taking the process down
+      let broke = false;
+      done.catch(() => (broke = true));
       ff.stdin.on('error', () => {});
       let stop = null;
       try {
-        for (let i = 0; i < n; i++) {
+        for (let i = 0; i < n && !broke; i++) {
           if (signal && signal.aborted) {
             stop = fail('stopped', 499);
             break;
           }
           await p.evaluate(t => window.floorplan3d.replay.frame(t), i / FPS);
           const jpg = await p.screenshot({ type: 'jpeg', quality: 92 });
-          if (!ff.stdin.write(jpg)) await Promise.race([once(ff.stdin, 'drain'), done]);
+          if (broke) break;
+          if (!ff.stdin.write(jpg)) await Promise.race([once(ff.stdin, 'drain'), done.catch(() => {})]);
           if (i % 15 === 0) {
             const pr = Math.round((i / n) * 100) / 100;
-            update(entry.folder, id, { progress: pr });
+            // the take was deleted meanwhile: nothing left to make
+            if (!update(entry.folder, id, { progress: pr })) {
+              stop = fail(`${id} was removed`, 499);
+              break;
+            }
             onProgress(pr);
           }
         }
@@ -264,8 +310,10 @@ export async function renderVideo({ house, id, config = readConfig(), onProgress
     return out;
   } catch (e) {
     fs.rmSync(tmp, { force: true });
-    update(entry.folder, id, { state: 'failed', error: e.message.slice(0, 300) });
+    update(entry.folder, id, { state: 'failed', error: String(e.message).slice(0, 300) });
     throw e;
+  } finally {
+    making.delete(id);
   }
 }
 
@@ -273,12 +321,24 @@ export async function renderVideo({ house, id, config = readConfig(), onProgress
  * The queue the server keeps: one video made at a time. `add(house)` looks again for takes waiting in that house
  * (a take left half made when the server stopped starts again).
  */
-export function videoQueue({ config: cfg }) {
+export function videoQueue({ config: cfg, again = 60000 }) {
   let running = false,
     stopped = false,
     current = null; // the video being made: { id, ctl, done }
-  const waiting = new Set();
+  const waiting = new Set(),
+    later = new Map(); // houses to look at again: house -> timer
   const ctl = new AbortController();
+  // a take another process is making is looked at again after a while: that process may die and leave it half made
+  const lookAgain = house => {
+    if (stopped || later.has(house)) return;
+    const t = setTimeout(() => {
+      later.delete(house);
+      waiting.add(house);
+      next();
+    }, again);
+    t.unref();
+    later.set(house, t);
+  };
   async function next() {
     if (running || stopped) return;
     const house = waiting.values().next().value;
@@ -290,9 +350,13 @@ export function videoQueue({ config: cfg }) {
     } catch {
       return next();
     }
-    const todo = listVideos(entry.folder)
-      .filter(v => v.state === 'queued' || v.state === 'rendering')
-      .sort((a, b) => (a.created < b.created ? -1 : 1));
+    // a take another process is making (the video command, another server) is left to it
+    const all = listVideos(entry.folder),
+      theirs = all.filter(v => v.state === 'rendering' && beingMade(entry.folder, v)),
+      todo = all
+        .filter(v => v.state === 'queued' || (v.state === 'rendering' && !theirs.includes(v)))
+        .sort((a, b) => (a.created < b.created ? -1 : 1));
+    if (theirs.length) lookAgain(house);
     if (!todo.length) return next();
     running = true;
     const job = { id: todo[0].id, ctl: new AbortController() },
@@ -325,6 +389,8 @@ export function videoQueue({ config: cfg }) {
     },
     stop() {
       stopped = true;
+      for (const t of later.values()) clearTimeout(t);
+      later.clear();
       ctl.abort();
     },
   };

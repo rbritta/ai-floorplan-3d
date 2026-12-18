@@ -21,7 +21,7 @@ export default [
     usage:
       'export [--svg plan.svg] [--dxf plan.dxf] [--gltf house.glb] [--static folder [--all-photos] [--with-notes] [--no-photos]] [--level M]',
     help: 'the plan as SVG or DXF, the 3D model as glTF, or the pages as a static site',
-    more: 'SVG: one level (--level, the lowest by default), 100 units per metre.\nDXF: metres, layers WALLS, ROOMS, DOORS, WINDOWS, NAMES; each level drawn above the previous one.\nglTF: binary .glb from the 3D page (needs playwright-core and Chrome, like render).\nStatic: a folder for a web server (npx serve, GitHub Pages; not opened from disk). It opens read-only,\nand ?edit=1 edits a copy kept in the visitor’s browser. It is meant to be shared: only the photos shown on\nsome item go (not the ones tagged discard), without notes and photo sources; --all-photos and --with-notes\nput them in.',
+    more: 'SVG: one level (--level, the lowest by default), 100 units per metre.\nDXF: metres, layers WALLS, ROOMS, DOORS, WINDOWS, NAMES; each level drawn above the previous one.\nglTF: binary .glb from the 3D page (needs playwright-core and Chrome, like render).\nStatic: a folder for a web server (npx serve, GitHub Pages; not opened from disk). It opens read-only,\nand ?edit=1 edits a copy kept in the visitor’s browser. It is meant to be shared: only the photos shown on\nsome item go (not the ones tagged discard), without notes, photo sources and where the house is (geo), and\nthe aerial photo goes without its EXIF. --all-photos puts every photo in; --with-notes puts in the notes, the\nphoto sources and geo (the coordinates of the house): only for a copy that stays private.',
     options: {
       svg: 'text',
       dxf: 'text',

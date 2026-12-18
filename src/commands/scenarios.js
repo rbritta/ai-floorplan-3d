@@ -5,7 +5,9 @@ import { catalogHistoryEntries, restoreCatalog, readCatalog } from '../photos.js
 const subject = word => {
   if (word === undefined) return 'scenario';
   if (word === 'house' || word === 'photos') return word;
-  throw fail(`history of what? house, photos, or nothing for the scenario (got "${word}")`);
+  throw fail(
+    `"${word}" is not something with versions here: house, photos, or no word at all for the scenario (another scenario: --scenario <id>)`,
+  );
 };
 
 export default [

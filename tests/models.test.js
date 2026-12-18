@@ -5,9 +5,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import http from 'node:http';
 import { fileURLToPath } from 'node:url';
 import { main } from '../bin/cli.js';
-import { readGlb, writeGlb, bounds, normalise, loadModel, addModel, readModels } from '../src/models.js';
+import { readGlb, writeGlb, bounds, normalise, loadModel, addModel, readModels, removeModel } from '../src/models.js';
 
 const FIXTURE = fileURLToPath(new URL('./fixtures/small-house', import.meta.url));
 let tmp;
@@ -144,4 +145,69 @@ test('model-add, models, place a model at its real size, validate, model-remove'
   assert.match((await run('model-remove', 'car-test')).out, /model car-test removed/);
   assert.equal(fs.existsSync(path.join(d, 'models', 'car-test.glb')), false);
   assert.deepEqual(readModels(d).models, {});
+});
+
+test('a .gltf from an address brings only files of its own site', async () => {
+  // two sites on this machine: the one the model comes from, and one only this machine reaches
+  const asked = [];
+  const m = box([0, 0, 0], [0.5, 0.8, 0.5]);
+  const gltf = uri => JSON.stringify({ ...m.json, buffers: [{ ...m.json.buffers[0], uri }] });
+  let inner, outer;
+  const listen = handler =>
+    new Promise(ok => {
+      const s = http.createServer(handler);
+      s.listen(0, '127.0.0.1', () => ok(s));
+    });
+  inner = await listen((req, res) => {
+    asked.push(req.url);
+    res.end('a secret of the local network');
+  });
+  const secret = `http://127.0.0.1:${inner.address().port}/admin`;
+  outer = await listen((req, res) => {
+    const u = req.url;
+    if (u === '/good/chair.gltf') return res.end(gltf('chair.bin'));
+    if (u === '/good/chair.bin') return res.end(m.bin);
+    if (u === '/moved/chair.gltf') return res.writeHead(302, { location: '/good/chair.gltf' }).end();
+    if (u === '/other/chair.gltf') return res.end(gltf(secret));
+    if (u === '/hop/chair.gltf') return res.end(gltf('hop.bin'));
+    if (u === '/hop/hop.bin') return res.writeHead(302, { location: secret }).end();
+    if (u === '/file/chair.gltf') return res.end(gltf('file:///etc/passwd'));
+    res.writeHead(404).end();
+  });
+  const at = p => `http://127.0.0.1:${outer.address().port}${p}`;
+  try {
+    const got = await loadModel(at('/good/chair.gltf'));
+    assert.deepEqual(got.bin.subarray(0, m.bin.length), m.bin);
+    // the model itself may have moved: its files are then read from where it is now
+    assert.deepEqual((await loadModel(at('/moved/chair.gltf'))).bin.subarray(0, m.bin.length), m.bin);
+    await assert.rejects(loadModel(at('/other/chair.gltf')), /is on another site/);
+    await assert.rejects(loadModel(at('/hop/chair.gltf')), /sends to another address/);
+    await assert.rejects(loadModel(at('/file/chair.gltf')), /not an http\(s\) address/);
+    assert.deepEqual(asked, [], 'the other site was never asked');
+  } finally {
+    await Promise.all([inner, outer].map(s => new Promise(ok => s.close(ok))));
+  }
+});
+
+test('model-remove takes away the model file of that key and nothing else', async () => {
+  const d = fs.mkdtempSync(path.join(tmp, 'house-rm-')),
+    m = box([0, 0, 0], [1, 1, 1]),
+    f = path.join(d, 'chair.glb'),
+    keep = path.join(d, 'house.json');
+  fs.writeFileSync(f, writeGlb(m.json, m.bin));
+  fs.writeFileSync(keep, '{}');
+  await addModel(d, f, 'chair');
+  // a models.json edited by hand that points its model at another file of the house
+  const list = path.join(d, 'models', 'models.json'),
+    raw = JSON.parse(fs.readFileSync(list, 'utf8'));
+  raw.models.chair.file = '../house.json';
+  fs.writeFileSync(list, JSON.stringify(raw));
+  removeModel(d, 'chair');
+  assert.ok(fs.existsSync(keep), 'house.json is still there');
+  assert.deepEqual(readModels(d).models, {});
+  // as the catalog has it, the file of the model goes with it
+  await addModel(d, f, 'stool');
+  assert.ok(fs.existsSync(path.join(d, 'models', 'stool.glb')));
+  removeModel(d, 'stool');
+  assert.equal(fs.existsSync(path.join(d, 'models', 'stool.glb')), false);
 });

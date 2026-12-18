@@ -9,6 +9,7 @@ import path from 'node:path';
 import { browser } from '../src/render.js';
 import { createServer } from '../src/server.js';
 import { open } from '../src/house.js';
+import { main } from '../bin/cli.js';
 
 let tmp,
   dir,
@@ -315,4 +316,312 @@ test('the red trash asks first, then deletes the video', { timeout: 60000 }, asy
   await p.locator('#pn .vids details').waitFor({ state: 'detached' });
   assert.deepEqual(errors, []);
   await p.close();
+});
+
+/** A house of its own with its server, for a test that must not see what the others left. */
+async function ownHouse(name, prepare = () => {}) {
+  const d = path.join(tmp, name);
+  fs.cpSync(new URL('./fixtures/small-house', import.meta.url), d, { recursive: true });
+  await prepare(d, (...a) => main([...a, '--folder', d], () => {}));
+  const s = createServer({ config: { houses: [{ id: 'example', folder: d }] } });
+  await new Promise(ok => s.listen(0, '127.0.0.1', ok));
+  return {
+    dir: d,
+    base: `http://127.0.0.1:${s.address().port}/h/example/`,
+    item: (id, scenario = 'current') =>
+      open(d)
+        .scenario(scenario)
+        .items.find(i => i.id === id),
+    close: () => new Promise(ok => s.close(ok)),
+  };
+}
+/** A page of a house, ready, with its errors kept. */
+async function pageOf(url, viewport = { width: 1400, height: 900 }) {
+  const p = await b.newPage({ viewport });
+  p.errors = [];
+  p.on('pageerror', e => p.errors.push(e.message));
+  await p.goto(url);
+  await p.waitForFunction(() => window.floorplan3d && window.floorplan3d.ready > 0);
+  return p;
+}
+
+test(
+  'a field typed and left by a click on another item is saved to the item it was typed on',
+  { timeout: 60000 },
+  async t => {
+    if (skip) return t.skip(skip);
+    const h = await ownHouse('typed'),
+      p = await pageOf(h.base + 'plan.html?lang=en');
+    try {
+      const bedroom = JSON.stringify(h.item('bedroom')),
+        x0 = h.item('table').x;
+      // a corner of the bedroom clear of its door and of every piece
+      const pickBedroom = async () => {
+        // typing draws the plan again on the next frame: let that frame pass, then measure the room that stays
+        await p.evaluate(() => new Promise(ok => window.requestAnimationFrame(() => window.requestAnimationFrame(ok))));
+        const box = p.locator('g.room[data-id="bedroom"] .rb');
+        let r = null;
+        for (let i = 0; i < 50 && !r; i++) r = await box.boundingBox();
+        await p.mouse.click(r.x + 14, r.y + 14);
+      };
+      await p.locator('g.room[data-id="table"] .rb').click();
+      await p.locator('#f-name').fill('Dining table');
+      await pickBedroom();
+      assert.ok(await until(() => h.item('table').name === 'Dining table'), 'the name went to the table');
+      await p.locator('g.room[data-id="table"] .rb').click();
+      await p.locator('#f-x').fill('8');
+      await pickBedroom();
+      assert.ok(await until(() => h.item('table').x === 8), 'the number went to the table');
+      assert.equal(JSON.stringify(h.item('bedroom')), bedroom, 'the item clicked on is as it was');
+      // undo takes that last change back from the table
+      await p.keyboard.press('Control+z');
+      assert.ok(await until(() => h.item('table').x === x0));
+      assert.equal(JSON.stringify(h.item('bedroom')), bedroom);
+      // an object made a room: what only an object has (its height) goes, instead of stopping the save
+      await p.locator('g.room[data-id="table"] .rb').click();
+      await p.selectOption('#f-type', 'living');
+      assert.ok(await until(() => h.item('table').type === 'living'), 'saved as a room');
+      assert.equal(h.item('table').height, undefined);
+      assert.deepEqual(p.errors, []);
+    } finally {
+      await p.close();
+      await h.close();
+    }
+  },
+);
+
+test(
+  'undo gives back only what it took; a room deleted comes back with its windows; Delete asks for each item',
+  { timeout: 60000 },
+  async t => {
+    if (skip) return t.skip(skip);
+    const h = await ownHouse('undo'),
+      p = await pageOf(h.base + 'plan.html?lang=en');
+    try {
+      const t0 = h.item('table');
+      await p.evaluate(() => window.floorplan3d.select('table'));
+      await p.keyboard.press('ArrowRight');
+      assert.ok(await until(() => h.item('table').x !== t0.x), 'moved and saved');
+      // someone else (the CLI, another page) changes other fields of the same item
+      open(h.dir).change('current', c => {
+        const x = c.items.find(i => i.id === 'table');
+        x.notes = 'measured on site';
+        x.color = '#112233';
+      });
+      assert.ok(
+        await until(() => p.evaluate(() => window.floorplan3d.items.find(i => i.id === 'table').notes !== '')),
+        'the page got it',
+      );
+      await p.keyboard.press('Control+z');
+      assert.ok(await until(() => h.item('table').x === t0.x), 'the move is undone');
+      await new Promise(r => setTimeout(r, 400));
+      assert.deepEqual([h.item('table').notes, h.item('table').color], ['measured on site', '#112233']);
+      // a room goes with its windows, and comes back with them
+      await p.evaluate(() => window.floorplan3d.select('living'));
+      await p.click('#b-del');
+      await p.click('#b-del');
+      assert.ok(await until(() => !h.item('living') && !h.item('w-living')), 'the room and its window are gone');
+      await p.keyboard.press('Control+z');
+      assert.ok(await until(() => !!h.item('living') && !!h.item('w-living')), 'both are back');
+      // Delete pressed on one item does not count as the first press on another
+      await p.evaluate(() => window.floorplan3d.select('table'));
+      await p.click('#b-del');
+      await p.evaluate(() => window.floorplan3d.select('bedroom'));
+      await p.click('#b-del');
+      await new Promise(r => setTimeout(r, 800));
+      assert.ok(h.item('bedroom') && h.item('table'), 'nothing was deleted by one press');
+      assert.deepEqual(p.errors, []);
+    } finally {
+      await p.close();
+      await h.close();
+    }
+  },
+);
+
+test(
+  'See from outside leaves the room, and a street stays picked when the scene is drawn again',
+  { timeout: 60000 },
+  async t => {
+    if (skip) return t.skip(skip);
+    const h = await ownHouse('outside', (d, run) => run('house-set', 'surroundings.3.id=sidewalk')),
+      p = await pageOf(h.base + '3d.html?lang=en');
+    try {
+      const view = () => p.evaluate(() => document.querySelector('#view').value),
+        eye = () => p.evaluate(() => window.floorplan3d.camera.p.map(v => Math.round(v * 100) / 100));
+      const far = await eye();
+      await p.evaluate(() => window.floorplan3d.select('living'));
+      await p.click('#b-in');
+      assert.equal(await view(), 'inside');
+      assert.equal((await eye())[1], 1.6, 'at eye height');
+      await p.evaluate(() => window.floorplan3d.select('living'));
+      await p.click('#b-out');
+      assert.deepEqual([await view(), await eye()], ['open', far], 'out of the room, the whole house in view');
+      // a street is of the house, not of the scenario: a change to the scenario leaves it picked
+      await p.evaluate(() => window.floorplan3d.select('sidewalk'));
+      const title = await p.textContent('#pn h2');
+      const n = await p.evaluate(() => window.floorplan3d.ready);
+      open(h.dir).change('current', c => {
+        c.items.find(i => i.id === 'yard').notes = 'mown';
+      });
+      await p.waitForFunction(k => window.floorplan3d.ready > k, n);
+      assert.equal(await p.textContent('#pn h2'), title);
+      assert.ok((await p.locator('#b-out').count()) === 1, 'still the panel of the street');
+      assert.deepEqual(p.errors, []);
+    } finally {
+      await p.close();
+      await h.close();
+    }
+  },
+);
+
+test(
+  'a replay: labels in a narrow video, an act that comes with a camera, a piece shut until the take opens it',
+  { timeout: 90000 },
+  async t => {
+    if (skip) return t.skip(skip);
+    const h = await ownHouse('replay', async (d, run) => {
+      await run('place', 'dw', 'dishwasher', 'room=kitchen', 'wall=y+');
+      await run('copy', 'reno', 'Renovation');
+      // on disk the renovation has it open already, as a take that opened it leaves it
+      await run('set', 'dw', 'open=true', '--scenario', 'reno');
+      await run('add', 'object', 'island', 'kind=counter', 'x=2', 'y=5', 'w=2', 'h=0.9', '--scenario', 'reno');
+    });
+    const cam = x => ({ p: [x, 12, 22], q: [5, 0, 7], f: 50 }),
+      take = {
+        v: 1,
+        w: 473,
+        h: 840,
+        duration: 2,
+        start: { scenario: 'current', view: 'open', cam: cam(4) },
+        events: [
+          { t: 0.2, cam: cam(5), act: 'scenario', id: 'reno', cap: 'View: Renovation' },
+          { t: 0.8, act: 'variant', id: 'dw', k: 'open', v: true, cap: 'Dishwasher: Door open' },
+        ],
+      };
+    // the video is tall and narrow: the page that plays it back is as wide as the video
+    const replay = async tk => {
+      const p = await pageOf(h.base + '3d.html?lang=en&replay=1&scenario=current', { width: 473, height: 840 });
+      await p.evaluate(x => window.floorplan3d.replay.start(x), tk);
+      return p;
+    };
+    const labels = p =>
+        p.evaluate(() => [...document.querySelectorAll('#labels > *')].filter(s => s.style.display !== 'none').length),
+      piece = (p, id) => p.evaluate(i => window.floorplan3d.items.find(r => r.id === i), id);
+    const p = await replay(take);
+    try {
+      assert.ok((await labels(p)) > 0, 'the labels the wide view showed while recording');
+      await p.evaluate(() => window.floorplan3d.replay.frame(0.5));
+      assert.ok(await piece(p, 'island'), 'the scenario was switched by the event that also moved the camera');
+      assert.ok(!(await piece(p, 'dw')).open, 'still shut: the take opens it later');
+      await p.evaluate(() => window.floorplan3d.replay.frame(1));
+      assert.equal((await piece(p, 'dw')).open, true);
+      assert.deepEqual(p.errors, []);
+    } finally {
+      await p.close();
+    }
+    // recorded on a phone, where only the picked room has its label
+    const q = await replay({ ...take, start: { ...take.start, narrow: true } });
+    try {
+      assert.equal(await labels(q), 0);
+    } finally {
+      await q.close();
+      await h.close();
+    }
+  },
+);
+
+test(
+  'a take that does not reach the server is kept: sent again, saved as a file, or let go',
+  { timeout: 90000 },
+  async t => {
+    if (skip) return t.skip(skip);
+    const { listVideos } = await import('../src/videos.js');
+    // a layer written with a capital in the address is still that layer in the take (the server takes keys only)
+    const h = await ownHouse('take-kept'),
+      p = await pageOf(h.base + '3d.html?lang=en&hide=Furniture,nonsense!');
+    try {
+      let fails = 2;
+      await p.route('**/api/videos', route =>
+        route.request().method() === 'POST' && fails-- > 0 ? route.abort() : route.continue(),
+      );
+      const record = async () => {
+        await p.locator('#b-rec').click();
+        // the camera moves on every frame: the take keeps at most 30 positions a second
+        await p.evaluate(
+          () =>
+            new Promise(ok => {
+              let i = 0;
+              const step = () => {
+                window.floorplan3d.pos([10 + i * 0.02, 12, 22], [5, 0, 7]);
+                if (++i < 90) window.requestAnimationFrame(step);
+                else ok();
+              };
+              step();
+            }),
+        );
+        await p.locator('#b-rec').click();
+      };
+      await record();
+      const box = p.locator('#recfail');
+      await box.waitFor({ state: 'visible' });
+      assert.equal(listVideos(h.dir).length, 0);
+      const link = box.locator('a[download="take.json"]');
+      assert.match(await link.getAttribute('href'), /^blob:/, 'the take can be saved as a file');
+      const [file] = await Promise.all([p.waitForEvent('download'), link.click()]);
+      const saved = JSON.parse(fs.readFileSync(await file.path(), 'utf8'));
+      assert.equal(file.suggestedFilename(), 'take.json');
+      assert.ok(saved.duration > 0 && saved.events.some(e => e.cam), 'the file is the take');
+      assert.deepEqual(saved.start.layers.hide, ['furniture']);
+      assert.ok(
+        saved.events.filter(e => e.cam).length <= Math.ceil(saved.duration * 31) + 2,
+        `${saved.events.filter(e => e.cam).length} camera positions in ${saved.duration} s`,
+      );
+      // sent again: fails once more, then gets through
+      await box.locator('button[value="again"]').click();
+      await p.waitForFunction(() => document.querySelector('#recfail').open);
+      assert.equal(listVideos(h.dir).length, 0);
+      await box.locator('button[value="again"]').click();
+      assert.ok(await until(() => listVideos(h.dir).length === 1), 'the take reached the server');
+      assert.equal(await p.evaluate(() => document.querySelector('#recfail').open), false);
+      // let go: nothing is sent, and the page records again
+      fails = 1;
+      await record();
+      await box.waitFor({ state: 'visible' });
+      await box.locator('button[value="drop"]').click();
+      await new Promise(r => setTimeout(r, 500));
+      assert.equal(listVideos(h.dir).length, 1);
+      assert.equal(await p.locator('#b-rec').isDisabled(), false);
+      assert.deepEqual(p.errors, []);
+    } finally {
+      await p.close();
+      await h.close();
+    }
+  },
+);
+
+test('in an overlay, a new item never takes the id of one the overlay took away', { timeout: 60000 }, async t => {
+  if (skip) return t.skip(skip);
+  const h = await ownHouse('overlay-ids', async (d, run) => {
+    await run('add', 'door', 'door-1', 'x=6.2', 'y=10.5', 'w=0.7', 'rot=0');
+    await run('copy', 'reno', 'Renovation', '--overlay');
+  });
+  const p = await pageOf(h.base + 'plan.html?lang=en&scenario=reno');
+  try {
+    const entries = () =>
+      JSON.parse(fs.readFileSync(path.join(h.dir, 'scenarios', 'reno.json'), 'utf8')).items.map(i =>
+        i.removed ? `${i.id} removed` : i.change ? `${i.id} changed` : `${i.id} added`,
+      );
+    await p.evaluate(() => window.floorplan3d.select('door-1'));
+    await p.click('#b-del');
+    await p.click('#b-del');
+    assert.ok(await until(() => entries().includes('door-1 removed')), 'the overlay takes the door away');
+    await p.click('#b-door');
+    assert.ok(await until(() => entries().includes('door-2 added')), 'the new door has an id of its own');
+    assert.deepEqual(entries().sort(), ['door-1 removed', 'door-2 added']);
+    assert.ok(h.item('door-1'), 'the house as it is keeps its door');
+    assert.deepEqual(p.errors, []);
+  } finally {
+    await p.close();
+    await h.close();
+  }
 });

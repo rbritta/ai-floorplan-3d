@@ -455,3 +455,30 @@ test('the plan on the Earth: a point of the plan as lat, lon, and links to the m
   assert.match(l.osm, /openstreetmap\.org/);
   assert.equal(mapLinks({}, 1, 1), null);
 });
+
+test('a door in a wall two walls thick is not a wall running into it', () => {
+  const lot = { lot: { width: 20, depth: 20 }, defaults: { wallThickness: 0.15 } },
+    way = { id: 'e', name: 'e', type: 'door', x: 3, y: 1, w: 0.9, rot: 0 },
+    codes = plan => validate(lot, plan).map(p => `${p.id} ${p.code}`);
+  // two rooms a little apart: each has its own wall, and together they fill the gap
+  for (const gap of [0.2, 0.3, 0.33]) {
+    const plan = [
+      room('a', 1, 1, 5, 5),
+      room('b', 1, 5 + gap, 5, 9),
+      way,
+      { id: 'd', name: 'd', type: 'door', x: 3, y: 5, w: 0.9, rot: 0 },
+    ];
+    assert.ok(!codes(plan).includes('d door-across-wall'), `a gap of ${gap} m`);
+  }
+  // the same door where the wall between two other rooms ends: that one does run into it
+  const plan = [
+    room('a', 1, 1, 5, 5),
+    room('b', 1, 5.3, 3, 9),
+    room('c', 3, 5.3, 5, 9),
+    way,
+    { id: 'f', name: 'f', type: 'door', x: 2, y: 9, w: 0.9, rot: 0 },
+    { id: 'g', name: 'g', type: 'door', x: 4, y: 9, w: 0.9, rot: 0 },
+    { id: 'd', name: 'd', type: 'door', x: 3, y: 5, w: 1.2, rot: 0 },
+  ];
+  assert.ok(codes(plan).includes('d door-across-wall'));
+});

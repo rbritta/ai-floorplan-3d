@@ -9,7 +9,8 @@ import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
 import { readConfig, open, fail, pickHouse } from './house.js';
 import { createServer } from './server.js';
-import { esc, levels } from './core.js';
+import { esc, levels, isObject, isRoom, isOutdoor } from './core.js';
+import { LAYERS, layerOf } from './furniture.js';
 
 /** Chrome through playwright-core: the one FLOORPLAN3D_CHROME (or "chrome" in the config) names, else Chrome, else Edge. */
 export async function browser() {
@@ -140,8 +141,27 @@ export async function render({
       ['highlight', highlight],
     ])
       if (v && !ids.has(v)) throw fail(`--${k} ${v}: no such item in ${sid}`, 404);
+    if (inside && page !== '3d') throw fail('--inside goes with the 3D page (the plan has no inside)');
+    const room = inside && c.items.find(r => r.id === inside);
+    if (room && !isRoom(room) && !isOutdoor(room))
+      throw fail(
+        `--inside ${inside}: it is ${room.type === 'object' ? 'an object' : `a ${room.type}`}; walk into a room or an outdoor area`,
+      );
     if (level != null && !levels(c.items).includes(level))
       throw fail(`no level ${level}; levels: ${levels(c.items).join(', ')}`, 404);
+    // a layer nobody knows is a typo: --only with it would hide everything and still give a picture
+    const used = [...new Set(c.items.filter(isObject).map(layerOf))],
+      known = new Set([...Object.keys(LAYERS), ...Object.keys(H.house.layers || {}), ...used]);
+    for (const [k, v] of [
+      ['hide', hide],
+      ['only', only],
+    ])
+      for (const l of String(v || '').split(','))
+        if (l.trim() && !known.has(l.trim().toLowerCase()))
+          throw fail(
+            `--${k} ${l.trim()}: no such layer; the layers of ${sid}: ${used.sort().join(', ') || 'none'}`,
+            404,
+          );
     const q = new URLSearchParams({
       scenario: sid,
       ...(page === '3d' ? { view } : {}),

@@ -34,7 +34,7 @@ import {
   ITEM_ID,
 } from '../core.js';
 import { layerOf } from '../furniture.js';
-import { targets } from './groups.js';
+import { targets, groupsOf } from './groups.js';
 import { readModels } from '../models.js';
 
 const EDGE_KEYS = ['x0', 'y0', 'x1', 'y1'];
@@ -67,14 +67,21 @@ export const pairs = list =>
  * The edges x0 y0 x1 y1, as summary prints them, turned into the centre and size the file keeps (w and h swap at
  * 90°). Edges not given keep the item's own; a new item needs all four.
  */
-export function fromEdges(fields, item = null) {
+export function fromEdges(fields, item = null, type = item && item.type) {
   if (!EDGE_KEYS.some(k => k in fields)) return fields;
+  // a door has no box of its own (the wall gives its depth) and a window is told along its wall
+  if (type === 'door') throw fail('a door is its centre on the wall and its width (x= y= w=), not edges');
+  if (type === 'window') throw fail('a window is told along its wall (center= w=), not by edges');
   if (['x', 'y', 'w', 'h'].some(k => k in fields))
     throw fail('give the edges (x0 y0 x1 y1) or the centre and size (x y w h), not both');
-  const shape = item || { rot: fields.rot || 0 },
+  // the rotation given in the same command counts: w and h swap by where the item ends up, not where it was
+  const shape = { ...(item || {}), rot: fields.rot ?? (item && item.rot) ?? 0 },
     cur = item && Number.isFinite(item.x) ? box(item) : [],
     b = EDGE_KEYS.map((k, j) => fields[k] ?? cur[j]);
-  if (!b.every(Number.isFinite)) throw fail('x0 y0 x1 y1: a new item needs all four');
+  if (!b.every(Number.isFinite))
+    throw fail(
+      item ? `${item.id} has no box yet (no x y w h): give all four edges` : 'x0 y0 x1 y1: a new item needs all four',
+    );
   if (!(b[2] > b[0] && b[3] > b[1])) throw fail('x1 goes above x0 and y1 above y0');
   if (![0, 90].includes(rot180(shape))) throw fail('edges work at 0° and 90°');
   const rest = { ...fields };
@@ -82,7 +89,10 @@ export function fromEdges(fields, item = null) {
   return { ...rest, ...fromBox(shape, b) };
 }
 const itemLine = r => {
-  if (!isArea(r) || !Number.isFinite(r.x)) return `${r.id.padEnd(18)} ${String(r.type).padEnd(11)} ${r.name}`;
+  // a file edited by hand may hold an item without its id or type: the list still shows it, validate says what it lacks
+  const id = String(r.id ?? '(no id)');
+  if (!isArea(r) || !Number.isFinite(r.x))
+    return `${id.padEnd(18)} ${String(r.type).padEnd(11)} ${r.name}${r.onPlan === false ? '  [off the plan]' : ''}`;
   const [a, b, c, e] = box(r);
   // an object: what it is drawn as, where its front looks, how high it starts and its layer, when not the defaults
   const what =
@@ -97,7 +107,7 @@ const itemLine = r => {
           .filter(Boolean)
           .join(' ')}]`
       : '';
-  return `${r.id.padEnd(18)} ${r.type.padEnd(11)} x ${r3(a)}–${r3(c)} y ${r3(b)}–${r3(e)} (${fmt(c - a)} × ${fmt(e - b)})  ${r.name}${what}${r.onPlan === false ? '  [off the plan]' : ''}`;
+  return `${id.padEnd(18)} ${r.type.padEnd(11)} x ${r3(a)}–${r3(c)} y ${r3(b)}–${r3(e)} (${fmt(c - a)} × ${fmt(e - b)})  ${r.name}${what}`;
 };
 /**
  * Rotation of a door at (x, y): 90 when the nearest room edge on its level runs along y, otherwise 0; with the
@@ -135,11 +145,19 @@ function lShapes(before, after) {
   for (const k of was) if (!now.has(k)) say.push(`${k.replace('>', ' no longer cuts ')}`);
   return say.length ? `; ${say.join('; ')}` : '';
 }
-/** Moves the doors and windows of a room that changed, as the plan editor does. Returns their ids. */
-export function carry(c, before, house) {
+/**
+ * Moves the doors and windows of a room that changed, as the plan editor does. Returns their ids. `skip`: the ones
+ * another room of the same change already carried (a door on the wall two rooms share moves once, not once for each).
+ */
+export function carry(c, before, house, skip = []) {
   const after = byId(c, before.id);
   if (!after || !isRoom(before)) return [];
-  const changes = carryOpenings(before, after, c.items.filter(isOpening), wallThickness(houseFor(house, c)));
+  const changes = carryOpenings(
+    before,
+    after,
+    c.items.filter(o => isOpening(o) && !skip.includes(o.id)),
+    wallThickness(houseFor(house, c)),
+  );
   for (const [id, f] of Object.entries(changes)) Object.assign(byId(c, id), f);
   return Object.keys(changes);
 }
@@ -172,7 +190,8 @@ export default [
         throw fail(`unknown type: ${opts.type}; types: ${Object.keys(TYPES).join(', ')}`);
       const l = house()
         .scenario(scenarioId())
-        .items.filter(r => !opts.type || r.type === opts.type)
+        .items.filter(r => r && typeof r === 'object') // an entry that is no item: validate reports it
+        .filter(r => !opts.type || r.type === opts.type)
         .filter(r => !opts.layer || (r.type === 'object' && layerOf(r) === opts.layer))
         .filter(r => !opts.group || r.group === opts.group);
       out(l.map(itemLine).join('\n') || 'none', l);
@@ -232,7 +251,8 @@ export default [
         p.push({ level: 'warning', id: null, code: 'base-image', msg: `baseImage ${img} is not in the house folder` });
       const models = readModels(ctx.house().folder).models;
       for (const it of c.items)
-        if (it.model && !models[it.model])
+        // (an entry that is no item at all is already in the list, as an error)
+        if (it && it.model && !Object.hasOwn(models, it.model))
           p.push({
             level: 'warning',
             id: it.id,
@@ -264,6 +284,8 @@ export default [
       const fields = pairs(args.slice(1));
       let moved = [],
         ls = '';
+      if ('id' in fields)
+        throw fail(`an id does not change: add the item again under the new id and remove ${args[0]}`);
       const r = change(c => {
         const before = { ...need(c, args[0]) },
           all = c.items.map(x => ({ ...x }));
@@ -297,6 +319,8 @@ export default [
         // the id of one piece and the name of its group can be the same word: say so, the group stayed put
         if (me && me.group && !opts.group)
           alsoGroup = `; only it: ${me.group === args[0] ? `${args[0]} is also the name of its group` : `it is in group ${me.group}`} (--group moves all of it)`;
+        else if (me && !opts.group && groupsOf(c.items)[args[0]])
+          alsoGroup = `; only it: there is also a group ${args[0]}, which it is not in (--group moves that group)`;
         const t = byId(c, args[0]) && !opts.group ? null : targets(c, args[0], !!opts.group);
         if (t) {
           for (const it of t.items) {
@@ -379,12 +403,13 @@ export default [
           return m[axis];
         };
         // a tape measure on a side shared with another room: that wall moves, and the room beyond it with it,
-        // so the side stays shared and the measure stays what the tape said
+        // so the side stays shared and the measure stays what the tape said (the same where the wall between them
+        // was opened: the two rooms keep touching)
         const mine = box(item),
           opp = { 0: 2, 2: 0, 1: 3, 3: 1 }[i],
           span = i % 2 ? [0, 2] : [1, 3];
         const others =
-          opts.inside && build(h, c.items, lvl).sides[id][side] === 'shared'
+          opts.inside && ['shared', 'open'].includes(build(h, c.items, lvl).sides[id][side])
             ? c.items.filter(o => {
                 if (o.id === id || !isRoom(o) || ![0, 90].includes(rot180(o)) || levelOf(o, idx) !== lvl) return false;
                 const q = box(o);
@@ -418,13 +443,14 @@ export default [
         at = r3(box(item)[i]);
         if (opts.inside) inner = insideNow();
         moved = carry(c, before, house().house);
-        others.forEach((o, k) => moved.push(...carry(c, othersBefore[k], house().house)));
+        // a door on the wall the two rooms share went with the first one
+        others.forEach((o, k) => moved.push(...carry(c, othersBefore[k], house().house, moved)));
         along = others.map(o => o.id);
         ls = lShapes(all, c.items);
       });
       done(
         `edge ${side} of ${id} at ${at}${inner != null ? ` (inside ${fmt(inner)} m along ${'xy'[i % 2]})` : ''}` +
-          (along.length ? `; ${along.join(', ')} moved along (the wall between them moved)` : '') +
+          (along.length ? `; ${along.join(', ')} moved along (the side between them moved)` : '') +
           `${carried(moved)}${ls}`,
         r,
         { carried: moved, at, ...(inner != null ? { inside: inner } : {}), movedAlong: along },
@@ -445,8 +471,12 @@ export default [
     run: ({ args, change, done, house }) => {
       const [type, id, ...rest] = args;
       if (!TYPES[type]) throw fail(`unknown type: ${type}; types: ${Object.keys(TYPES).join(', ')}`);
-      const fields = fromEdges(pairs(rest));
+      const fields = fromEdges(pairs(rest), null, type);
       if ('id' in fields) throw fail(`the id is the second word (add ${type} ${id} ...), not id=`);
+      if ('type' in fields && fields.type !== type)
+        throw fail(
+          `the type is the first word (add ${fields.type} ${id} ...): type=${fields.type} here would make ${id} another thing`,
+        );
       if (!ITEM_ID.test(id))
         throw fail(`id "${id}": ASCII letters, digits, "-" and "_", starting with a letter or digit (e.g. suite-2)`);
       let rot = null,

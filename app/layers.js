@@ -2,14 +2,13 @@
 // hide. This is the "Layers" menu both pages share; what is hidden is kept per house in the browser, and the address
 // can set it: ?hide=furniture,garden or ?only=cameras, ?night=1 for the lights on (3D), ?labels=0 without the names.
 import { LAYERS, layerOf } from './furniture.js';
-import { esc } from './core.js';
+import { esc, LAYER_KEY } from './core.js';
 
 const param = k => new URLSearchParams(location.search).get(k);
-const list = v =>
-  String(v || '')
-    .split(',')
-    .map(s => s.trim())
-    .filter(Boolean);
+// layer keys as the house writes them (lowercase letters, digits, hyphens): ?hide=Furniture means furniture, and what
+// is no key at all is left out, so it never reaches a take, which the server would refuse whole
+const keys = l => [...new Set(l.map(s => String(s).trim().toLowerCase()).filter(s => LAYER_KEY.test(s)))];
+const list = v => keys(String(v || '').split(','));
 
 /** Name and colour of a layer: house.json `layers` first, then the page's words, then the key. */
 export function layerInfo(key, house, T) {
@@ -125,7 +124,7 @@ export function layersMenu(box, { inline = false, onChange }) {
         saved = null;
       }
       if (saved) {
-        st.hide = new Set(saved.hide || []);
+        st.hide = new Set(keys(Array.isArray(saved.hide) ? saved.hide : []));
         st.night = !!saved.night;
         st.labels = saved.labels !== false;
       } else
@@ -156,7 +155,7 @@ export function layersMenu(box, { inline = false, onChange }) {
     state: () => ({ hide: [...st.hide], night: st.night, labels: st.labels }),
     /** What shows, as `state()` gave it; not kept in the browser. */
     set(s) {
-      st.hide = new Set(s.hide || []);
+      st.hide = new Set(keys(Array.isArray(s.hide) ? s.hide : []));
       st.night = !!s.night;
       st.labels = s.labels !== false;
       labels();

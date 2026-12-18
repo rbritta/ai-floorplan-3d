@@ -4,7 +4,7 @@
 // object's `facing`. Node only (disk and network); the pages read the .glb files.
 import fs from 'node:fs';
 import path from 'node:path';
-import { fail, writeJson, withLock } from './house.js';
+import { fail, writeJson, withLock, insideFolder } from './house.js';
 import { r3, LAYER_KEY } from './core.js';
 
 export const MODEL_KEY = LAYER_KEY;
@@ -238,18 +238,24 @@ export function normalise(json, { front = '+z', up = '+y', scale = null, length 
   return { json, size: [r3(ex * s), r3(ez * s), r3(ey * s)], scale: s };
 }
 
-/** The bytes of a file or an http(s) address, at most MAX_BYTES. */
-async function fetchBytes(src) {
-  if (/^https?:\/\//i.test(src)) {
-    // a plain name for the tool and nothing about who runs it (Poly Haven asks for a User-Agent)
-    const r = await fetch(src, { redirect: 'follow', headers: { 'user-agent': 'ai-floorplan-3d' } });
-    if (!r.ok) throw fail(`${src}: HTTP ${r.status}`);
-    const n = Number(r.headers.get('content-length') || 0);
-    if (n > MAX_BYTES) throw fail(`${src}: ${Math.round(n / 1048576)} MB, more than ${MAX_BYTES / 1048576} MB`);
-    const b = Buffer.from(await r.arrayBuffer());
-    if (b.length > MAX_BYTES) throw fail(`${src}: more than ${MAX_BYTES / 1048576} MB`);
-    return b;
-  }
+/**
+ * The bytes of an http(s) address, at most MAX_BYTES, and the address they came from in the end (`url`: after the
+ * redirects). `redirect: 'manual'` refuses an answer that sends elsewhere.
+ */
+async function fetchRemote(src, redirect = 'follow') {
+  // a plain name for the tool and nothing about who runs it (Poly Haven asks for a User-Agent)
+  const r = await fetch(src, { redirect, headers: { 'user-agent': 'ai-floorplan-3d' } });
+  if (redirect === 'manual' && r.status >= 300 && r.status < 400)
+    throw fail(`${src}: it sends to another address, which a file of a .gltf may not do`);
+  if (!r.ok) throw fail(`${src}: HTTP ${r.status}`);
+  const n = Number(r.headers.get('content-length') || 0);
+  if (n > MAX_BYTES) throw fail(`${src}: ${Math.round(n / 1048576)} MB, more than ${MAX_BYTES / 1048576} MB`);
+  const bytes = Buffer.from(await r.arrayBuffer());
+  if (bytes.length > MAX_BYTES) throw fail(`${src}: more than ${MAX_BYTES / 1048576} MB`);
+  return { bytes, url: r.url || src };
+}
+/** The bytes of a file of this machine, at most MAX_BYTES. */
+function readBytes(src) {
   const st = fs.statSync(src, { throwIfNoEntry: false });
   if (!st || !st.isFile()) throw fail(`${src}: no such file`, 404);
   if (st.size > MAX_BYTES) throw fail(`${src}: more than ${MAX_BYTES / 1048576} MB`);
@@ -258,7 +264,9 @@ async function fetchBytes(src) {
 
 /** A model from a .glb or .gltf (file or address): { json, bin } with everything inside. */
 export async function loadModel(src) {
-  const buf = await fetchBytes(src);
+  const remote = /^https?:\/\//i.test(src),
+    got = remote ? await fetchRemote(src) : null,
+    buf = got ? got.bytes : readBytes(src);
   if (buf.length >= 4 && buf.readUInt32LE(0) === MAGIC) return readGlb(buf);
   let json;
   try {
@@ -267,21 +275,24 @@ export async function loadModel(src) {
     throw fail(`${src}: neither a .glb nor a .gltf`);
   }
   if (!json.asset || String(json.asset.version).split('.')[0] !== '2') throw fail(`${src}: only glTF 2.0`);
-  const remote = /^https?:\/\//i.test(src),
-    home = path.resolve(path.dirname(src));
-  // the files a .gltf points to stay where it is: next to it (or below) on disk, http(s) beside an address.
-  // A model brought from elsewhere cannot pull in another file of this machine.
+  const home = path.resolve(path.dirname(src)),
+    site = got ? new URL(got.url) : null;
+  // the files a .gltf points to stay where it is: next to it (or below) on disk, and on its own site for an
+  // address. A model brought from elsewhere cannot pull in another file of this machine, nor make this machine
+  // fetch an address only it can reach (a service on localhost, a router) and pack the answer into the model.
   const load = async uri => {
     const d = dataUri(uri);
     if (d) return d;
-    if (remote) {
-      const u = new URL(uri, src);
+    if (site) {
+      const u = new URL(uri, site);
       if (!/^https?:$/.test(u.protocol)) throw fail(`${src}: "${uri}" is not an http(s) address`);
-      return fetchBytes(u.href);
+      if (u.origin !== site.origin)
+        throw fail(`${src}: "${uri}" is on another site (${u.host}): a .gltf brings only files of its own site`);
+      return (await fetchRemote(u.href, 'manual')).bytes;
     }
     const f = path.resolve(home, decodeURIComponent(uri));
     if (!f.startsWith(home + path.sep)) throw fail(`${src}: "${uri}" is not in the folder of the .gltf`);
-    return fetchBytes(f);
+    return readBytes(f);
   };
   return packGltf(json, load);
 }
@@ -327,7 +338,9 @@ export function removeModel(folder, key) {
     delete cat.models[key];
     return x;
   });
-  const f = path.join(folder, e.file || `models/${key}.glb`);
-  if (fs.existsSync(f)) fs.rmSync(f);
+  // the catalog is a file anyone can edit: only a model inside models/ of this house is deleted
+  const rel = String(e.file || `models/${key}.glb`).replace(/\\/g, '/'),
+    f = /^models\/[^/]+\.glb$/i.test(rel) ? insideFolder(folder, rel) : null;
+  if (f && fs.existsSync(f)) fs.rmSync(f);
   return e;
 }

@@ -79,11 +79,16 @@ export const photoFile = (folder, cat, id) => {
   if (!isInnerPath(name)) throw fail(`photo ${id}: its file "${name}" is not inside photos/`);
   return path.join(photoDir(folder), name);
 };
-export const thumbnail = (folder, id) => path.join(photoDir(folder), 'thumbs', id + '.jpg');
+/** The thumbnail of a photo. An id with a path in it (a catalog edited by hand: "../x") names no file. */
+export const thumbnail = (folder, id) => {
+  if (typeof id !== 'string' || /[\\/]/.test(id)) throw fail(`photo id "${id}" is not a name inside photos/`);
+  return path.join(photoDir(folder), 'thumbs', id + '.jpg');
+};
 
 /** { photoId: [item ids] } from the items of a scenario. */
 export function whereShown(items) {
-  const m = {};
+  // no inherited names: an item that lists a photo called "constructor" does not break the list
+  const m = Object.create(null);
   for (const r of items) for (const f of r.photos || []) (m[f] = m[f] || []).push(r.id);
   return m;
 }
@@ -133,16 +138,27 @@ export function ffmpeg(args, { stderr = false } = {}) {
     });
   });
 }
+// ffmpeg reads "%d" or "%03d" in the path of a still image as a numbered sequence ("my%20dog.jpg" is then a file it
+// cannot find, and "photo%d.jpg" is photo1.jpg). With a "%" in the path its image reader is asked for by name and
+// told the path is one file; only that reader knows the option, so paths without "%" go as they always did.
+// -update 1 says the same of the picture written, which sits in the house folder and takes any "%" of its name.
+const STILL = /\.(jpe?g|png|webp|bmp|tiff?)$/i;
 const toJpeg = (from, to, side) =>
   ffmpeg([
+    ...(from.includes('%') && STILL.test(from) ? ['-f', 'image2', '-pattern_type', 'none'] : []),
     '-i',
     from,
     '-frames:v',
     '1',
     '-q:v',
     '3',
+    // only the picture: where and when it was taken and with what (EXIF) stay with the original
+    '-map_metadata',
+    '-1',
     '-vf',
     `scale='if(gt(iw,ih),min(${side},iw),-2)':'if(gt(iw,ih),-2,min(${side},ih))'`,
+    '-update',
+    '1',
     to,
   ]);
 
@@ -178,6 +194,8 @@ export async function importPhotos(folder, sources, { prefix = 'f', source = '',
         else if (fs.statSync(full).isFile())
           skipped.push({ from: full, why: VIDEO.test(g) ? 'a video: frames pulls photos from it' : 'not an image' });
       }
+    // a video named by itself is not a photo either (its first frame would come in as one)
+    else if (VIDEO.test(f)) skipped.push({ from: f, why: 'a video: frames pulls photos from it' });
     else files.push(f);
   }
   if (!files.length) {
@@ -189,7 +207,8 @@ export async function importPhotos(folder, sources, { prefix = 'f', source = '',
   const work = fs.mkdtempSync(path.join(folder, 'photos-import-')),
     ready = [];
   try {
-    const known = new Map(Object.entries(readCatalog(folder).photos).map(([id, p]) => [p.sha1, id]));
+    const known = new Map(Object.entries(readCatalog(folder).photos).map(([id, p]) => [p.sha1, id])),
+      given = new Map(); // the pictures of this call: content -> the first file with it
     for (const [i, f] of files.entries()) {
       let hash;
       try {
@@ -202,11 +221,21 @@ export async function importPhotos(folder, sources, { prefix = 'f', source = '',
         skipped.push({ from: f, why: `already ${known.get(hash)}`, id: known.get(hash) });
         continue;
       }
-      known.set(hash, `(${path.basename(f)})`);
+      if (given.has(hash)) {
+        skipped.push({ from: f, why: `the same picture as ${path.basename(given.get(hash))}, given with it` });
+        continue;
+      }
+      given.set(hash, f);
       const big = path.join(work, `${i}.jpg`),
         small = path.join(work, `${i}-thumb.jpg`);
       try {
-        await toJpeg(f, big, 1920);
+        // an image of another kind (HEIC, AVIF) with "%" in its name goes in from a copy under a plain name
+        let from = f;
+        if (f.includes('%') && !STILL.test(f)) {
+          from = path.join(work, `in-${i}${path.extname(f).toLowerCase()}`);
+          fs.copyFileSync(f, from);
+        }
+        await toJpeg(from, big, 1920);
         await toJpeg(big, small, 240);
       } catch (e) {
         if (e.status !== 500 || /did not run/.test(e.message)) throw e; // no ffmpeg at all: nothing would go in
@@ -217,22 +246,34 @@ export async function importPhotos(folder, sources, { prefix = 'f', source = '',
       ready.push({ from: f, big, small, note, hash });
     }
     if (!ready.length) return { imported: [], skipped };
-    const { r, version } = changeCatalog(
-      folder,
-      cat => {
-        const next = nextId(cat, prefix);
-        return ready.map(x => {
-          let id = next();
-          while (cat.photos[id] || fs.existsSync(path.join(dir, id + '.jpg'))) id = next();
-          fs.renameSync(x.big, path.join(dir, id + '.jpg'));
-          fs.renameSync(x.small, thumbnail(folder, id));
-          cat.photos[id] = { file: id + '.jpg', source: x.note, description: '', tags: [], sha1: x.hash };
-          return { id, from: x.from };
-        });
-      },
-      guard,
-    );
-    return { imported: r, skipped, version };
+    // the pictures go into photos/ and the catalog is written after: if either fails (a file held by another
+    // program, a catalog that changed meanwhile), the ones already moved in go away again, so no picture is left
+    // there that the catalog does not know
+    const moved = [];
+    try {
+      const { r, version } = changeCatalog(
+        folder,
+        cat => {
+          const next = nextId(cat, prefix);
+          return ready.map(x => {
+            let id = next();
+            while (cat.photos[id] || fs.existsSync(path.join(dir, id + '.jpg'))) id = next();
+            const to = [path.join(dir, id + '.jpg'), thumbnail(folder, id)];
+            fs.renameSync(x.big, to[0]);
+            moved.push(to[0]);
+            fs.renameSync(x.small, to[1]);
+            moved.push(to[1]);
+            cat.photos[id] = { file: id + '.jpg', source: x.note, description: '', tags: [], sha1: x.hash };
+            return { id, from: x.from };
+          });
+        },
+        guard,
+      );
+      return { imported: r, skipped, version };
+    } catch (e) {
+      for (const f of moved) fs.rmSync(f, { force: true });
+      throw e;
+    }
   } finally {
     fs.rmSync(work, { recursive: true, force: true });
   }

@@ -639,14 +639,26 @@ export function checkItem(item) {
     else if (typeof v === 'number' && ITEM_RANGES[k]) {
       const r = ITEM_RANGES[k][group] || ITEM_RANGES[k][item.type] || ITEM_RANGES[k]['*'];
       if (r && !(v >= r[0] && v <= r[1])) {
-        const cmHint = Math.abs(v) > r[1] && Math.abs(v / 100) >= r[0] && Math.abs(v / 100) <= r[1];
+        // an angle is not centimetres typed as metres: only a length gets that guess
+        const angle = k === 'fov',
+          cmHint = !angle && Math.abs(v) > r[1] && Math.abs(v / 100) >= r[0] && Math.abs(v / 100) <= r[1];
         out.push({
           field: k,
-          msg: `${k} is in metres, from ${r[0]} to ${r[1]} (got ${v})${cmHint ? `: ${r3(v / 100)}?` : ''}`,
+          msg: `${k} is in ${angle ? 'degrees' : 'metres'}, from ${r[0]} to ${r[1]} (got ${v})${cmHint ? `: ${r3(v / 100)}?` : ''}`,
         });
       }
     }
   }
+  // a count is a whole number: 2.5 doors would be drawn past the piece
+  for (const k of ['leaves', 'basins'])
+    if (typeof item[k] === 'number' && item[k] > 0 && !Number.isInteger(item[k]))
+      out.push({ field: k, msg: `${k} is a whole number (got ${item[k]})` });
+  // a door stands on a wall, and walls run along x or along y: at any other angle its opening and its leaf disagree
+  if (group === 'door' && typeof item.rot === 'number' && Number.isFinite(item.rot) && item.rot % 90 !== 0)
+    out.push({
+      field: 'rot',
+      msg: `a door's rot is 0 (on a wall along x) or 90 (on a wall along y), got ${item.rot}: a door on a slanted wall is not drawn`,
+    });
   for (const k of REQUIRED[group]) if (item[k] === undefined) out.push({ field: k, msg: `a ${item.type} needs ${k}` });
   if (item.name === undefined || item.name === '')
     out.push({ field: 'name', msg: `a ${item.type} needs a name (what the plan and the 3D view show)` });
@@ -1802,10 +1814,10 @@ export function validate(house, items) {
   };
   const doors = placed.filter(r => isDoor(r) && onPlan(r));
   const buildOf = item => builds.find(b => b.level === levelOf(item, byId));
-  const kindNear = (b, x, y) => {
+  const wallAt = (b, x, y) => {
     const i = Math.floor((x - b.g.X0) / b.g.S),
       j = Math.floor((y - b.g.Y0) / b.g.S);
-    return i >= 0 && j >= 0 && i < b.g.NX && j < b.g.NY ? b.kind[j * b.g.NX + i] : EMPTY;
+    return i >= 0 && j >= 0 && i < b.g.NX && j < b.g.NY && b.kind[j * b.g.NX + i] === WALL;
   };
   const floorLevel = Math.min(0, ...placed.filter(isRoom).map(r => levelOf(r, byId)));
   const outdoors = placed.filter(r => isOutdoor(r) && straight(r));
@@ -1884,15 +1896,21 @@ export function validate(house, items) {
       );
     }
     // a wall that runs into the opening from either side: the door would cut a piece out of it
+    // (the wall the door stands in may be two walls thick on one side of the line, where two rooms a little apart
+    // have the gap between them filled: a wall that runs into the door goes on past that)
     const b = buildOf(d);
     if (b) {
       const reach = T + 2 * b.g.S,
+        far = 2 * T + 4 * b.g.S,
         v = l.o === 'v',
         hits = [];
-      for (let t = l.a + T / 2 + 0.05; t <= l.b - T / 2 - 0.05; t += b.g.S) {
-        const at = side => (v ? kindNear(b, l.c + side, t) : kindNear(b, t, l.c + side));
-        if (at(reach) === WALL || at(-reach) === WALL) hits.push(r3(t));
-      }
+      const runs = (t, side) => {
+        for (let s = reach; s <= far + 1e-9; s += b.g.S)
+          if (!(v ? wallAt(b, l.c + side * s, t) : wallAt(b, t, l.c + side * s))) return false;
+        return true;
+      };
+      for (let t = l.a + T / 2 + 0.05; t <= l.b - T / 2 - 0.05; t += b.g.S)
+        if (runs(t, 1) || runs(t, -1)) hits.push(r3(t));
       if (hits.length)
         add(
           'warning',
@@ -1926,7 +1944,7 @@ export function validate(house, items) {
         'window-not-on-wall',
       );
     } else if (!j.full && (j.w || 1.2) > side.b - side.a + 0.001)
-      add('warning', j.id, `${j.w} m wide on a wall of ${fmt(side.b - side.a)} m`, 'window-wider');
+      add('warning', j.id, `${j.w || 1.2} m wide on a wall of ${fmt(side.b - side.a)} m`, 'window-wider');
     else if (!j.full && j.center != null) {
       const half = (j.w || 1.2) / 2,
         past = Math.max(side.a - (j.center - half), j.center + half - side.b);
@@ -2181,7 +2199,9 @@ const TURN = ['y+', 'x-', 'y-', 'x+']; // a quarter turn clockwise on the plan (
  * Objects turned by quarter turns clockwise on the plan (y grows down the screen), together, about the centre of
  * the box around them all: a group keeps its shape. Each one's centre turns about that point, its front (`facing`)
  * and its `target` turn with it, and an object at 0°/90°/180°/270° stays at 0° with w and h as its new box (so a
- * piece drawn by kind keeps its front). Returns new copies; `items` is not changed.
+ * piece drawn by kind keeps its front). The end an L sofa turns at (`corner`) turns too. An object off the grid
+ * (rot 30) turns by its rot alone: its front and corner are told in its own box, before the turn.
+ * Returns new copies; `items` is not changed.
  */
 export function turnObjects(items, quarters = 1) {
   const q = ((Math.round(quarters) % 4) + 4) % 4;
@@ -2198,8 +2218,9 @@ export function turnObjects(items, quarters = 1) {
   return items.map((r, i) => {
     const o = { ...r };
     [o.x, o.y] = turn(r.x, r.y);
-    const rot = (((r.rot || 0) % 360) + 360) % 360;
-    if (rot % 90 === 0) {
+    const rot = (((r.rot || 0) % 360) + 360) % 360,
+      grid = rot % 90 === 0;
+    if (grid) {
       const [a, b, c, e] = bs[i],
         w = c - a,
         h = e - b;
@@ -2207,10 +2228,17 @@ export function turnObjects(items, quarters = 1) {
       delete o.rot;
       if (r.rot !== undefined) o.rot = 0;
     } else o.rot = (rot + 90 * q) % 360;
-    if (r.facing || r.kind) {
-      const f = TURN.indexOf(r.facing || 'y+');
-      o.facing = TURN[(f + q) % 4];
+    if (grid && (r.facing || r.kind)) {
+      const front = TURN.includes(r.facing) ? r.facing : 'y+';
+      o.facing = TURN[(TURN.indexOf(front) + q) % 4];
       if (o.facing === 'y+' && !r.facing) delete o.facing;
+      // the end an L sofa turns at is a side of the plan: said or not (then the x+ or y+ end), it turns with it
+      if (r.corner || r.kind === 'corner-sofa') {
+        const end = TURN.includes(r.corner) && r.corner[0] !== front[0] ? r.corner : front[0] === 'y' ? 'x+' : 'y+';
+        o.corner = TURN[(TURN.indexOf(end) + q) % 4];
+        // not said before and still the end it would be drawn at anyway: left unsaid
+        if (!r.corner && o.corner === ((o.facing || 'y+')[0] === 'y' ? 'x+' : 'y+')) delete o.corner;
+      }
     }
     if (Array.isArray(r.target)) o.target = turn(r.target[0], r.target[1]);
     return o;

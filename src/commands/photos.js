@@ -1,6 +1,7 @@
 // Photos: catalog, linking to rooms, descriptions, importing images and pulling frames from video.
 import path from 'node:path';
 import { need, fail } from '../house.js';
+import { suggest } from '../core.js';
 import { readCatalog, changeCatalog, importPhotos, frames, whereShown } from '../photos.js';
 
 const ordered = (cat, list) => {
@@ -22,7 +23,8 @@ function onOutside(ctx, id, fn) {
   return house().changeHouse(h => void fn(outside(h, id)), ctx.guard());
 }
 const known = (cat, ids) => {
-  const missing = ids.filter(f => !cat.photos[f]);
+  // own names only: "constructor" is no photo
+  const missing = ids.filter(f => !Object.hasOwn(cat.photos, f));
   if (missing.length) throw fail(`no photo ${missing.join(', ')} in the catalog (see photos)`, 404);
 };
 /** "a.jpg → f-01" lines, then the files left out and why. */
@@ -47,10 +49,16 @@ export default [
     options: { unassigned: 'bool', room: 'text', undescribed: 'bool' },
     run: ({ house, scenarioId, opts, out }) => {
       const cat = readCatalog(house().folder),
-        where = whereShown([
-          ...house().scenario(scenarioId()).items,
-          ...(house().house.surroundings || []).filter(s => s.id),
-        ]);
+        shown = [...house().scenario(scenarioId()).items, ...(house().house.surroundings || []).filter(s => s.id)],
+        where = whereShown(shown);
+      // a room that is not there is a typo, not a room without photos
+      if (opts.room && !shown.some(r => r.id === opts.room)) {
+        const near = suggest(
+          String(opts.room),
+          shown.map(r => r.id),
+        );
+        throw fail(`--room ${opts.room}: no such item${near ? ` (did you mean ${near}?)` : ''}; items lists them`, 404);
+      }
       const l = Object.entries(cat.photos)
         .map(([id, f]) => ({ id, ...f, items: where[id] || [] }))
         .filter(
@@ -129,22 +137,55 @@ export default [
     group: 'Photos',
     writes: true,
     usage: 'move-photo <photo> <from> <to>',
-    help: 'the photo was on one item and belongs to another',
+    help: 'the photo was on one item and belongs to another (an item, or a street or sidewalk of house.json by its id)',
     args: [3, 3],
-    run: ({ args, change, done, house }) => {
-      const [photo, fromId, toId] = args,
+    run: ctx => {
+      const { args, change, done, house, scenarioId } = ctx,
+        [photo, fromId, toId] = args,
         cat = readCatalog(house().folder);
       known(cat, [photo]);
-      done(
-        `${photo}: ${fromId} → ${toId}`,
-        change(c => {
-          const from = need(c, fromId),
-            to = need(c, toId);
-          if (!(from.photos || []).includes(photo)) throw fail(`${fromId} does not have ${photo}`, 404);
-          from.photos = from.photos.filter(f => f !== photo);
-          to.photos = ordered(cat, [...(to.photos || []), photo]);
-        }),
-      );
+      const items = house().scenario(scenarioId()).items,
+        // a street or a sidewalk keeps its photos in house.json, an item in the scenario
+        out = id => !items.some(r => r.id === id) && !!outside(house().house, id),
+        take = (o, id) => {
+          if (!(o.photos || []).includes(photo)) throw fail(`${id} does not have ${photo}`, 404);
+          o.photos = o.photos.filter(f => f !== photo);
+          if (!o.photos.length && out(id)) delete o.photos;
+        },
+        put = o => void (o.photos = ordered(cat, [...(o.photos || []), photo])),
+        say = `${photo}: ${fromId} → ${toId}`;
+      if (!out(fromId) && !out(toId))
+        return done(
+          say,
+          change(c => {
+            const from = need(c, fromId),
+              to = need(c, toId);
+            take(from, fromId);
+            put(to);
+          }),
+        );
+      if (out(fromId) && out(toId))
+        return done(
+          say,
+          house().changeHouse(h => {
+            take(outside(h, fromId), fromId);
+            put(outside(h, toId));
+          }, ctx.guard()),
+        );
+      // one in the scenario, the other in house.json: two files. It goes onto the new one first, so a failure in
+      // between leaves the photo on both, never on neither.
+      const from = out(fromId) ? outside(house().house, fromId) : need({ items }, fromId);
+      if (!(from.photos || []).includes(photo)) throw fail(`${fromId} does not have ${photo}`, 404);
+      if (out(toId)) {
+        house().changeHouse(h => put(outside(h, toId)), { ...ctx.guard(), ifVersion: null });
+        return done(
+          say,
+          change(c => take(need(c, fromId), fromId)),
+        );
+      }
+      const r = change(c => put(need(c, toId)));
+      house().changeHouse(h => take(outside(h, fromId), fromId), { ...ctx.guard(), ifVersion: null });
+      done(say, r);
     },
   },
   {
@@ -163,7 +204,7 @@ export default [
       const r = changeCatalog(
         house().folder,
         cat => {
-          const f = cat.photos[args[0]];
+          const f = Object.hasOwn(cat.photos, args[0]) ? cat.photos[args[0]] : null;
           if (!f) throw fail(`no photo ${args[0]} in the catalog (see photos)`, 404);
           if (text || opts.clear) f.description = text;
           if (opts.tags != null)

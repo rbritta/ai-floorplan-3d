@@ -25,6 +25,7 @@ import {
 import { ROOT, fail, insideFolder } from './house.js';
 import { readCatalog } from './photos.js';
 import { readModels } from './models.js';
+import { withoutMetadata } from './image.js';
 
 /** The level asked for (the lowest when none), or an error listing the levels there are. */
 export const pickLevel = (items, level) => {
@@ -351,7 +352,12 @@ export function staticCopy(H, dir, { photos = true, allPhotos = false, notes = f
   if (img) {
     const f = fromHouse(img);
     if (!f) skipped.push(`baseImage (${img})`);
-    else if (fs.existsSync(f)) copy(f, img);
+    else if (fs.existsSync(f)) {
+      // an aerial photo says where it was taken (EXIF GPS): only the picture goes out, with or without the notes
+      const bytes = withoutMetadata(fs.readFileSync(f));
+      if (bytes) write(img, bytes);
+      else skipped.push(`baseImage (${img}): not a JPEG, PNG or WebP whose metadata can be taken off`);
+    }
   }
   write(
     'index.html',

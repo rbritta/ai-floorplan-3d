@@ -6,7 +6,8 @@ import { box, r3, fmt, turnObjects, LAYER_KEY, suggest } from '../core.js';
 const isObj = r => r && r.type === 'object';
 /** The groups of a scenario: { name: [objects] }. */
 export const groupsOf = items => {
-  const out = {};
+  // no inherited names: a group may be called "constructor" or "tostring" like any other
+  const out = Object.create(null);
   for (const r of items) if (isObj(r) && r.group) (out[r.group] ||= []).push(r);
   return out;
 };
@@ -18,7 +19,8 @@ export function targets(c, name, whole = false) {
   const item = byId(c, name),
     groups = groupsOf(c.items);
   if (item && !whole) return { items: [item], group: null };
-  const g = item ? item.group : name;
+  // an item that is in no group, with a group of that very name: --group means that group
+  const g = item ? item.group || (groups[name] ? name : null) : name;
   if (item && !g) throw fail(`${name} is in no group (group <name> ${name} ... puts it in one)`);
   if (g && groups[g]) return { items: groups[g], group: g };
   const near = suggest(String(name), [...c.items.map(x => x.id), ...Object.keys(groups)]);
@@ -50,9 +52,11 @@ export default [
       'one group at most: naming it here takes it out of the one it was in. move <group> dx dy and turn <group> act on\n' +
       'all of it; on the plan, dragging one drags the group (Alt drags only that one). ungroup takes them out.',
     args: [0, Infinity],
-    run: ({ args, house, scenarioId, change, done, out }) => {
+    run: ({ args, house, scenarioId, change, done, out, opts }) => {
       const [name, ...ids] = args;
       if (!ids.length) {
+        if (opts.note != null || opts['if-version'] != null)
+          throw fail('group without ids only lists: --note and --if-version go with group <name> <id> ...');
         const c = house().scenario(scenarioId()),
           groups = groupsOf(c.items);
         if (name) {

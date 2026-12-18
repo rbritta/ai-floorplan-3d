@@ -16,6 +16,17 @@ The server only serves the app's own files and, from each house folder, images a
 
 A page changes or removes an item only by saying which version of it it saw (`base`): a `PUT`, a `DELETE` or a change in a `POST` of several without that is refused, so a stale page cannot overwrite or remove what someone else just added or changed.
 
+## Videos
+
+*Record* on the 3D page sends a take (the camera path and the actions, JSON of at most 8 MB) with `POST api/videos`, and the server then makes the video itself: it runs a headless Chrome on its own 3D page and pipes the frames into ffmpeg, one video at a time, for at most 15 minutes of take. Whoever may write to a house may therefore make the machine work; a read-only user cannot (`POST` and `DELETE` are refused, like every other write, and a `DELETE` also checks its `Origin`). A take is checked field by field before it is kept, and the replay page only moves the camera and switches what the take names: it runs nothing from it. The videos are served from `videos/` in the house folder by their id only, and the list a page gets holds no path of the machine, not even inside the error of a video that failed.
+
+## What files carry besides their content
+
+- **The aerial photo.** A photo from a drone or a phone says where it was taken (EXIF GPS), when and with what. `base` keeps the image without its metadata, and `export --static` takes it off again on the way out (also from an image put in `base/` by hand); an image whose metadata cannot be taken off is left out of the static copy.
+- **Photos.** `import` and `frames` make new JPEGs with ffmpeg, which carry no metadata of the original.
+- **The place on the Earth.** `geo` and the notes stay out of the static copy unless `--with-notes` asks for them.
+- **3D models.** `model-add` reads the file or fetches the address you give it, from this machine. The other files of a `.gltf` are read only from its own folder (or below), or from its own site without redirects: a model brought from elsewhere cannot pull another file of the machine into the house, nor make the machine fetch an address only it can reach (a service on localhost, a router) and pack the answer into the model. `model-remove` deletes only a `.glb` inside `models/`.
+
 ## Reporting a problem
 
 Please use GitHub's private vulnerability reporting (the **Security** tab, then **Report a vulnerability**) rather than a public issue. Expect an answer within a week.

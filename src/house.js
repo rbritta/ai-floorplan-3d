@@ -379,7 +379,8 @@ export function historyOf(dir) {
 /**
  * The items of an overlay scenario on top of its base's: { id, removed: true } takes an item away, { id, change }
  * changes some fields of one (null removes a field), and a whole item is added (or replaces the base's item).
- * A change to an item the base no longer has is left out.
+ * A change to an item the base no longer has is left out of what shows; the file keeps it (see changeNow), so it
+ * applies again if the item comes back to the base.
  */
 export function applyOverlay(baseItems, overlay) {
   const out = baseItems.map(i => ({ ...i })),
@@ -498,6 +499,9 @@ export function open(folder) {
         const now = new Set(c.items.map(i => i.id));
         c.removedItems = b.items.filter(i => !now.has(i.id));
         c.baseVersion = b.version;
+        // the base as it was read for these items (not listed, so it stays out of what is sent and written): a write
+        // works out what the overlay keeps against this very base, not against one read a moment later
+        Object.defineProperty(c, 'baseJson', { value: JSON.stringify(b.items), enumerable: false });
       }
       return c;
     },
@@ -536,6 +540,12 @@ export function open(folder) {
       if (!fs.existsSync(fileS(id)))
         return withLock(fileS(id), () => {
           if (fs.existsSync(fileS(id))) throw fail(`scenario ${id} came back meanwhile: try again`, 409);
+          // an overlay is only the changes on top of its base: without the base it would be a scenario nobody can open
+          if (old.overlay && !(isId(old.base) && fs.existsSync(fileS(old.base))))
+            throw fail(
+              `scenario ${id} is an overlay on ${old.base || 'a base it does not name'}, which is not there: bring ${old.base || 'it'} back first (restore --scenario ${old.base || '<base>'} v<n>)`,
+              409,
+            );
           const last = H.maxVersion();
           if (ifVersion != null && ifVersion !== last)
             throw fail(`scenario ${id} was removed at version ${last}, not ${ifVersion}`, 409);
@@ -577,6 +587,8 @@ export function open(folder) {
           });
           if (old.house) c.house = old.house;
           else delete c.house;
+          // what that version kept about items its base does not have now comes back with it
+          if (c.overlay && old.overlay) c.overlayItems = old.items || [];
         },
         { origin, always: true, note: why, ifVersion, check: false },
       );
@@ -683,7 +695,8 @@ export function open(folder) {
     },
   };
   function changeNow(id, change, { ifVersion = null, origin = 'cli', always = false, note = null, check = true } = {}) {
-    const c = api.scenario(id);
+    const c = api.scenario(id),
+      baseItems = c.overlay ? JSON.parse(c.baseJson) : null;
     if (ifVersion != null && c.version !== ifVersion)
       throw fail(`the scenario changed (version ${c.version}, you had ${ifVersion})`, 409);
     const before = JSON.stringify(c);
@@ -699,7 +712,23 @@ export function open(folder) {
     c.origin = origin;
     if (note) c.note = String(note).slice(0, 200);
     else delete c.note;
-    if (c.overlay) c.overlayItems = diffOverlay(api.scenario(c.base).items, c.items);
+    if (c.overlay) {
+      // what the overlay says about an item its base does not have right now (removed there, perhaps to come back
+      // with a restore) and that this change did not make anew stays as it was written: it is not this change's to
+      // throw away
+      const has = new Set(baseItems.map(i => i.id)),
+        mine = new Set(c.items.map(i => i.id)),
+        waiting = (c.overlayItems || []).filter(
+          o =>
+            o &&
+            typeof o.id === 'string' &&
+            !o.type &&
+            (o.removed === true || (o.change && typeof o.change === 'object')) &&
+            !has.has(o.id) &&
+            !mine.has(o.id),
+        );
+      c.overlayItems = [...diffOverlay(baseItems, c.items), ...waiting];
+    }
     const { id: _id2, ...data } = rawOf(c);
     writeJson(fileS(id), data);
     return { version: c.version, changed: true, r, problems: g.problems, insideChanged: g.insideChanged };
@@ -935,7 +964,9 @@ const TEXT_KEY =
 export function looseValue(text, dotted = '') {
   if (text === '') return undefined;
   const t = String(text).trim();
-  if (TEXT_KEY.test(dotted)) return String(text);
+  // a material or a layer may be called wall, ceiling, name or color: what sits right under materials or layers is
+  // always the entry itself ({ name, color, ... }), never text
+  if (TEXT_KEY.test(dotted) && !/^(materials|layers)\.[^.]+$/.test(dotted)) return String(text);
   if (Number.isFinite(toNumber(t))) return toNumber(t);
   if (t === 'true' || t === 'false') return t === 'true';
   if (/^[[{]/.test(t))

@@ -347,3 +347,91 @@ test('a room off the plan takes its windows; a base with its keys in another ord
     fs.rmSync(lock);
   }
 });
+
+test('videos: the list keeps the machine to itself, the file streams by ranges, a delete says where it comes from', async () => {
+  const vd = path.join(dir, 'videos'),
+    now = new Date().toISOString(),
+    done = 'v20260102-030405-abcd',
+    bad = 'v20260102-030406-wxyz';
+  fs.mkdirSync(vd, { recursive: true });
+  const meta = { created: now, duration: 1, size: [640, 400], scenario: null, progress: 1 };
+  fs.writeFileSync(path.join(vd, done + '.json'), JSON.stringify({ ...meta, id: done, state: 'done', pid: 4242 }));
+  fs.writeFileSync(path.join(vd, done + '.mp4'), '0123456789');
+  fs.writeFileSync(
+    path.join(vd, bad + '.json'),
+    JSON.stringify({
+      ...meta,
+      id: bad,
+      state: 'failed',
+      pid: 4243,
+      error: `ffmpeg failed: ${path.join(vd, bad + '.mp4.part.mp4')}: Permission denied`,
+    }),
+  );
+  const list = (await (await fetch(base + 'api/videos')).json()).videos;
+  assert.deepEqual(list.map(v => v.id).sort(), [done, bad]);
+  for (const v of list) assert.deepEqual([v.file, v.pid, v.take], [undefined, undefined, undefined], v.id);
+  const error = list.find(v => v.id === bad).error;
+  assert.ok(!error.includes(tmp) && /Permission denied/.test(error), error);
+  // the whole file, a piece of it, its end, and a piece that is not there
+  const get = async range => {
+    const r = await fetch(base + `api/videos/${done}.mp4`, range ? { headers: { range } } : {});
+    return [r.status, await r.text(), r.headers.get('content-range')];
+  };
+  assert.deepEqual(await get(), [200, '0123456789', null]);
+  assert.deepEqual(await get('bytes=2-5'), [206, '2345', 'bytes 2-5/10']);
+  assert.deepEqual(await get('bytes=7-'), [206, '789', 'bytes 7-9/10']);
+  assert.deepEqual(await get('bytes=-3'), [206, '789', 'bytes 7-9/10']);
+  assert.equal((await get('bytes=20-30'))[0], 416);
+  assert.equal((await fetch(base + 'api/videos/v20260102-030405-none.mp4')).status, 404);
+  assert.equal((await fetch(base + 'api/videos/..%2Fhouse.mp4')).status, 404);
+  // a page that went away in the middle of a file lets go of it: the video can be deleted right after
+  const big = 'v20260102-030407-bigg';
+  fs.writeFileSync(path.join(vd, big + '.json'), JSON.stringify({ ...meta, id: big, state: 'done' }));
+  fs.writeFileSync(path.join(vd, big + '.mp4'), Buffer.alloc(8 * 1024 * 1024));
+  await new Promise((ok, ko) => {
+    const r = http.get({ host: '127.0.0.1', port, path: `/h/example/api/videos/${big}.mp4` }, res => {
+      res.once('data', () => {
+        res.destroy();
+        ok();
+      });
+    });
+    r.on('error', ko);
+  });
+  // only the page itself deletes: another site, or a page told to read only, does not
+  const del = (id, headers = {}) => fetch(base + `api/videos/${id}`, { method: 'DELETE', headers });
+  assert.equal((await del(done, { origin: 'https://other.site' })).status, 403);
+  assert.equal((await del(done, { 'x-floorplan-readonly': '1' })).status, 403);
+  assert.ok(fs.existsSync(path.join(vd, done + '.mp4')));
+  assert.equal((await del(done, { origin: `http://127.0.0.1:${port}` })).status, 200);
+  assert.deepEqual(
+    [fs.existsSync(path.join(vd, done + '.json')), fs.existsSync(path.join(vd, done + '.mp4'))],
+    [false, false],
+  );
+  assert.equal((await del(done)).status, 404);
+  for (let i = 0; i < 50 && fs.existsSync(path.join(vd, big + '.mp4')); i++) {
+    await del(big).catch(() => {});
+    await new Promise(r => setTimeout(r, 100));
+  }
+  assert.equal(fs.existsSync(path.join(vd, big + '.mp4')), false, 'the file was let go');
+  // a take is checked before it is kept; a page told to read only keeps none
+  const take = {
+    w: 640,
+    h: 400,
+    duration: 1,
+    start: { cam: { p: [1, 2, 3], q: [0, 0, 0], f: 50 } },
+    events: [],
+  };
+  assert.equal((await send('POST', 'api/videos', { take }, { 'x-floorplan-readonly': '1' })).status, 403);
+  assert.equal((await send('POST', 'api/videos', { take: { ...take, w: 1 } })).status, 400);
+  const kept = await send('POST', 'api/videos', { take });
+  assert.equal(kept.status, 201);
+  const { id } = await kept.json();
+  assert.equal(JSON.parse(fs.readFileSync(path.join(vd, id + '.json'), 'utf8')).state, 'queued');
+  // more than a take can weigh
+  const heavy = await fetch(base + 'api/videos', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ take: { ...take, pad: 'x'.repeat(9 * 1024 * 1024) } }),
+  }).catch(e => ({ status: e.cause && e.cause.code }));
+  assert.ok([413, 'ECONNRESET', 'EPIPE', 'UND_ERR_SOCKET'].includes(heavy.status), String(heavy.status));
+});

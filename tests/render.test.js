@@ -130,3 +130,24 @@ test('the glTF export is a binary glTF', { timeout: 120000 }, async t => {
   assert.ok(json.nodes.some(n => n.name === 'living floor'));
   assert.ok(json.nodes.every(n => !n.extras || Object.keys(n.extras).every(k => k === 'id')));
 });
+
+test('a layer nobody knows is refused, instead of a picture with everything hidden', { timeout: 120000 }, async t => {
+  if (noBrowser || noWebgl) return t.skip(noBrowser || noWebgl);
+  const out = path.join(tmp, 'layers.jpg');
+  await assert.rejects(render({ house: 'example', config, only: 'furnitur', out }), e => {
+    assert.match(e.message, /--only furnitur: no such layer; the layers of current: furniture/);
+    assert.equal(e.status, 404);
+    return true;
+  });
+  await assert.rejects(render({ house: 'example', config, hide: 'furniture,nope', out }), /--hide nope: no such layer/);
+  assert.equal(fs.existsSync(out), false);
+  // the layers there are, in any case
+  jpeg(await render({ house: 'example', config, hide: 'Furniture, lights', out }));
+  // only a room or an outdoor area is walked into, and only on the 3D page
+  await assert.rejects(render({ house: 'example', config, inside: 'd-entry', out }), /it is a door; walk into a room/);
+  await assert.rejects(render({ house: 'example', config, inside: 'table', out }), /it is an object/);
+  await assert.rejects(
+    render({ house: 'example', config, page: 'plan', inside: 'living', out }),
+    /--inside goes with the 3D page/,
+  );
+});

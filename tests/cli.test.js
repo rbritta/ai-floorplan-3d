@@ -178,8 +178,19 @@ test('house settings, materials and fences, with their own history', async () =>
   await run('material', 'oak', '--color', '#a0703c', '--name', 'Oak');
   await run('set', 'bedroom', 'floor=oak');
   await assert.rejects(run('material-remove', 'oak'), /in use|uses/);
-  await run('fence-add', 'side', '--from', '0,0', '--to', '0,20', '--type', 'wall');
+  await run('fence-add', 'side', '--from', '4,14', '--to', '4,20', '--type', 'wall');
   assert.ok((await json('house')).house.fences.some(f => f.name === 'side'));
+  // the same command again (a retry) adds nothing; another fence on a line that has one is refused
+  const fences = (await json('house')).house.fences.length;
+  assert.match(await run('fence-add', 'side', '--from', '4,14', '--to', '4,20', '--type', 'wall'), /is already there/);
+  await assert.rejects(run('fence-add', 'twice', '--from', '4,20', '--to', '4,14', '--height', '2'), e => {
+    assert.match(e.message, /already a fence from 4,14 to 4,20 \(side\)/);
+    assert.equal(e.status, 409);
+    return true;
+  });
+  await assert.rejects(run('fence-add', 'left', '--from', '0,0', '--to', '0,20'), /already a fence .*Left wall/);
+  assert.equal((await json('house')).house.fences.length, fences);
+  await assert.rejects(run('material-remove', 'toString'), /no material toString/);
   await run('fence-remove', 'side');
   const h = (await json('history', 'house')).versions;
   assert.ok(h.length >= 3);
@@ -277,15 +288,26 @@ test('export --static reads only inside the house folder and writes only inside 
 test('base: the image goes into base/ and keeps its proportions', async () => {
   const d = copyOf('aerial'),
     png = path.join(tmp, 'Aerial \u00e9 1.png'); // an accent and a space in the name
-  // a PNG header is enough for the size: 400 × 200 pixels
-  const b = Buffer.alloc(33);
-  b.writeUInt32BE(0x89504e47, 0);
-  b.writeUInt32BE(0x0d0a1a0a, 4);
-  b.writeUInt32BE(13, 8);
-  b.write('IHDR', 12);
-  b.writeUInt32BE(400, 16);
-  b.writeUInt32BE(200, 20);
-  fs.writeFileSync(png, b);
+  // a PNG of 400 × 200 pixels: its header, a text block that says where it was taken, and its end
+  const chunk = (type, data = Buffer.alloc(0)) => {
+    const c = Buffer.alloc(12 + data.length);
+    c.writeUInt32BE(data.length, 0);
+    c.write(type, 4, 'latin1');
+    data.copy(c, 8);
+    return c;
+  };
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(400, 0);
+  ihdr.writeUInt32BE(200, 4);
+  fs.writeFileSync(
+    png,
+    Buffer.concat([
+      Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+      chunk('IHDR', ihdr),
+      chunk('tEXt', Buffer.from('Comment\0taken at 1.5 S 2.5 W')),
+      chunk('IEND'),
+    ]),
+  );
   assert.deepEqual(imageSize(png), { width: 400, height: 200 });
   const jpg = path.join(tmp, 'x.jpg');
   fs.writeFileSync(jpg, Buffer.from([0xff, 0xd8, 0xff, 0xc0, 0, 17, 8, 0, 150, 1, 44, 3, 0, 0, 0, 0, 0, 0, 0]));
@@ -323,7 +345,19 @@ test('base: the image goes into base/ and keeps its proportions', async () => {
   // named by its content, so a new image never overwrites the one an earlier version points to
   assert.match(r.baseImage.file, /^base\/aerial-e-1-[0-9a-f]{8}\.png$/);
   assert.deepEqual({ ...r.baseImage, file: 0 }, { file: 0, x: -4, y: -4, width: 20, height: 10 });
-  assert.ok(fs.existsSync(path.join(d, r.baseImage.file)));
+  // only the picture is kept: what the file says about where it was taken stays out of the house folder
+  const kept = fs.readFileSync(path.join(d, r.baseImage.file));
+  assert.deepEqual([kept.includes('IHDR'), kept.includes('tEXt'), kept.includes('taken at')], [true, false, false]);
+  assert.deepEqual(imageSize(path.join(d, r.baseImage.file)), { width: 400, height: 200 });
+  fs.writeFileSync(path.join(tmp, 'torn.png'), fs.readFileSync(png).subarray(0, 33));
+  await assert.rejects(runIn(d, 'base', path.join(tmp, 'torn.png')), /could not be read as a JPEG, PNG or WebP/);
+  // one side alone keeps the proportions the photo is drawn with; both stretch it
+  const wide = (await jsonIn(d, 'base', '--width', '30')).baseImage;
+  assert.deepEqual([wide.width, wide.height], [30, 15]);
+  const tall = (await jsonIn(d, 'base', '--height', '10')).baseImage;
+  assert.deepEqual([tall.width, tall.height], [20, 10]);
+  const both = (await jsonIn(d, 'base', '--width', '20', '--height', '12')).baseImage;
+  assert.deepEqual([both.width, both.height], [20, 12]);
   // --points with a new image: the scale comes from the points
   const at = JSON.parse((await runIn(d, 'base', png, '--points', '0,0=0,0;400,0=10,0', '--json')).out).baseImage;
   assert.deepEqual([at.width, at.height, at.x, at.y], [10, 5, 0, 0]);
@@ -331,10 +365,19 @@ test('base: the image goes into base/ and keeps its proportions', async () => {
   const before = fs.readdirSync(path.join(d, 'base')).sort();
   fs.writeFileSync(
     path.join(tmp, 'other.jpg'),
-    Buffer.from([0xff, 0xd8, 0xff, 0xc0, 0, 17, 8, 0, 10, 0, 20, 3, 0, 0, 0, 0, 0, 0, 0]),
+    // a whole JPEG, however small: its size, a scan and its end
+    Buffer.from([
+      ...[0xff, 0xd8, 0xff, 0xc0, 0, 17, 8, 0, 10, 0, 20, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+      ...[0xff, 0xda, 0, 2, 7, 0xff, 0xd9],
+    ]),
   );
   await assert.rejects(runIn(d, 'base', path.join(tmp, 'other.jpg'), '--if-version', '0'), /house.json changed/);
   assert.deepEqual(fs.readdirSync(path.join(d, 'base')).sort(), before);
+  // another image starts over: where the old one was and its turn were measured on the old one
+  await runIn(d, 'base', '--x', '1', '--y', '2', '--angle', '30', '--opacity', '0.5');
+  const other = (await jsonIn(d, 'base', path.join(tmp, 'other.jpg'))).baseImage;
+  assert.deepEqual([other.x, other.y, other.angle, other.opacity], [-4, -4, undefined, 0.5]);
+  assert.equal(r3(other.width / other.height), 2, 'the proportions of the new image (20 × 10 pixels)');
   await assert.rejects(
     main(['base', '--opacity', '2', '--folder', d], () => {}),
     /opacity/,
@@ -463,7 +506,7 @@ test('edge --inside takes a tape measure; add, open and validate --strict say wh
 
 test('--if-version and --note on every kind of change; names like constructor find nothing', async () => {
   const d = copyOf('guards');
-  await assert.rejects(runIn(d, 'summary', '--note', 'x'), /changes nothing/);
+  await assert.rejects(runIn(d, 'summary', '--note', 'x'), /summary takes no --if-version or --note/);
   await assert.rejects(
     runIn(d, 'house-set', 'name=X', '--if-version', '5'),
     /house.json changed \(version 0, you had 5\)/,
@@ -802,7 +845,9 @@ test('a shared wall measured from inside moves the rooms beyond it; the config a
   assert.equal((await jsonIn(d, 'photos'))[0].description, 'first');
   // why a scenario was removed shows in its history; a copy has its date
   await runIn(d, 'copy', 'reno', 'Reno');
-  assert.notEqual((await jsonIn(d, 'history', '--scenario', 'reno')).now.at, null);
+  const copied = (await jsonIn(d, 'history', '--scenario', 'reno')).now;
+  assert.match(copied.updated, /^\d{4}-\d\d-\d\dT/);
+  assert.equal(copied.origin, 'copy');
   await runIn(d, 'scenario-remove', 'reno', '--note', 'not now');
   assert.match(JSON.stringify((await jsonIn(d, 'history', '--scenario', 'reno')).versions), /not now/);
   // an option for another kind of export is refused, not left out
@@ -908,4 +953,233 @@ test('a group moves and turns as one; an id in it moves alone unless --group', a
   await assert.rejects(runIn(d, 'group', 'g', 'kitchen'), /only objects/);
   await runIn(d, 'ungroup', 'bar-set');
   assert.deepEqual(await jsonIn(d, 'group'), {});
+});
+
+test('set and add refuse a field that would make another item; set turns a room given by its edges', async () => {
+  const d = copyOf('fields');
+  await assert.rejects(runIn(d, 'set', 'living', 'id=salon'), /an id does not change/);
+  await assert.rejects(
+    runIn(d, 'add', 'living', 'r3', 'x0=1', 'x1=2', 'y0=14', 'y1=15', 'type=door'),
+    /the type is the first word/,
+  );
+  await assert.rejects(runIn(d, 'show', 'r3'), /does not exist/);
+  // the same type said twice is no harm
+  await runIn(d, 'add', 'living', 'r3', 'x0=1', 'x1=2', 'y0=14', 'y1=15', 'type=living');
+  // turned and given by its edges in one go: the edges are the ones asked for
+  await runIn(d, 'set', 'living', 'rot=90', 'x0=0.2', 'x1=5', 'y0=3', 'y1=8');
+  const s = (await jsonIn(d, 'summary')).rooms.find(r => r.id === 'living');
+  assert.deepEqual(
+    [s.x, s.y],
+    [
+      [0.2, 5],
+      [3, 8],
+    ],
+  );
+  assert.equal((await show2(d, 'living')).rot, 90);
+  // what is off the plan says so in the list
+  await runIn(d, 'set', 'table', 'onPlan=false');
+  assert.match((await runIn(d, 'items', '--type', 'object')).out, /^table .*\[off the plan\]$/m);
+  // a default material is set whole, like any other
+  await runIn(d, 'house-set', 'materials.wall={"name":"Wall","color":"#eeeeee"}');
+  assert.deepEqual((await jsonIn(d, 'house')).house.materials.wall, { name: 'Wall', color: '#eeeeee' });
+});
+const show2 = async (d, id) => JSON.parse((await runIn(d, 'show', id)).out);
+
+test('edge --inside carries the door on the wall once, and a room open to it comes along', async () => {
+  const d = copyOf('tape-door');
+  // the wall between living and bedroom (y=8) has d-bedroom on it: a tape correction of a few centimetres
+  const r = await runIn(d, 'edge', 'living', 'y+', '5.03', '--inside');
+  assert.match(r.out, /bedroom moved along/);
+  assert.equal(r.out.match(/d-bedroom/g).length, 1, 'carried once');
+  const wall = (await jsonIn(d, 'summary')).rooms.find(x => x.id === 'living').y[1];
+  assert.equal((await show2(d, 'd-bedroom')).y, wall, 'the door is on the wall');
+  assert.ok(!(await runIn(d, 'validate').catch(e => ({ out: e.message }))).out.includes('d-bedroom'));
+  // living is open to the kitchen: no wall between them, and still one line
+  assert.match((await runIn(d, 'edge', 'living', 'x+', '4.5', '--inside')).out, /kitchen moved along/);
+  const rooms = (await jsonIn(d, 'summary')).rooms;
+  assert.equal(rooms.find(x => x.id === 'kitchen').x[0], rooms.find(x => x.id === 'living').x[1]);
+});
+
+test('place in an L-shaped room, placed again, turned, and what it refuses', async () => {
+  const d = copyOf('place-l');
+  // a closet takes the x+ y+ corner of the bedroom (x 0.2–5, y 8–12)
+  await runIn(d, 'add', 'private', 'closet', 'x0=3.5', 'x1=5', 'y0=10.5', 'y1=12');
+  const bed = await jsonIn(d, 'place', 'bed', 'bed-queen', 'room=bedroom', 'wall=y+');
+  assert.ok(bed.x[1] <= 3.5, 'on the part of the wall the bedroom still has');
+  assert.match(bed.msg, /closet takes the rest/);
+  assert.deepEqual(bed.overlaps, []);
+  const rug = await jsonIn(d, 'place', 'rug', 'rug', 'room=bedroom');
+  assert.ok(rug.x[1] <= 3.5 || rug.y[1] <= 10.5, 'the middle is the middle of its own floor');
+  // placed again: the size it was given stays, with the name of the kind or of another preset of it
+  await jsonIn(d, 'place', 'bed', 'bed-queen', 'room=bedroom', 'wall=x-', 'across=1.4');
+  const again = await jsonIn(d, 'place', 'bed', 'bed', 'room=bedroom', 'wall=x-');
+  assert.deepEqual([again.changed, again.x, again.y], [false, [0.2, 2.3], [9.338, 10.738]]);
+  // a lamp keeps hanging from the ceiling of the room it goes to; a piece keeps the height it was hung at
+  await jsonIn(d, 'place', 'lamp', 'pendant', 'room=bedroom');
+  assert.equal((await jsonIn(d, 'place', 'lamp', 'pendant', 'room=living')).z, 1.9);
+  await jsonIn(d, 'place', 'tv', 'tv', 'room=living', 'wall=y-', 'z=1.1');
+  assert.equal((await jsonIn(d, 'place', 'tv', 'tv', 'room=living', 'wall=x-')).z, 1.1);
+  // another kind under the same id starts over: no height left from the piece it was
+  const sofa = await jsonIn(d, 'place', 'tv', 'sofa', 'room=living', 'wall=x-');
+  assert.deepEqual([sofa.z, sofa.height], [0, 0.9]);
+  assert.equal((await show2(d, 'tv')).z, undefined);
+  // its side against the wall: facing= turns the front, and the box turns with it
+  const side = await jsonIn(d, 'place', 'sf', 'sofa', 'room=living', 'wall=x-', 'facing=y+');
+  assert.deepEqual([side.x, r3(side.y[1] - side.y[0])], [[0.2, 2.3], 0.95]);
+  // off the grid, without a wall
+  await jsonIn(d, 'place', 'ch', 'armchair', 'room=living', 'x=2', 'y=5', 'rot=45');
+  assert.equal((await show2(d, 'ch')).rot, 45);
+  for (const [args, why] of [
+    [['room=living', 'at=start'], /at= goes with wall=/],
+    [['room=living', 'wall=x-', 'at=middle'], /at= is start, center, end, or metres/],
+    [['room=living', 'wall=x-', 'rot=45'], /rot= does not go with wall=/],
+    [['room=living', 'wall=x-', 'x=3'], /wall=x- already says x/],
+    [['room=living', 'wall=x-', 'at=1', 'y=4'], /at= or y=, not both/],
+    [['room=table'], /table is an object: room= is a room or an outdoor area/],
+  ])
+    await assert.rejects(runIn(d, 'place', 'a', 'sofa', ...args), why);
+  await assert.rejects(
+    runIn(d, 'place', 'a', 'corner-sofa', 'room=living', 'wall=x-', 'corner=x+'),
+    /the end an L sofa turns at is beside its front/,
+  );
+  // a kind says the states it can be in
+  assert.deepEqual((await jsonIn(d, 'furniture', 'dishwasher')).states, ['open']);
+  assert.match((await runIn(d, 'furniture', 'dishwasher')).out, /states: open \(set <id> open=true\)/);
+});
+
+test('--help alone, an empty option, and names like constructor', async () => {
+  const d = copyOf('names');
+  assert.match((await runIn(d, '--help')).out, /^ai-floorplan-3d <command>/);
+  assert.equal((await jsonIn(d, 'validate', '--help')).ok, true);
+  for (const k of ['scenario', 'house', 'folder'])
+    await assert.rejects(
+      main(['summary', `--${k}=`, ...(k === 'folder' ? [] : ['--folder', d])], () => {}),
+      new RegExp(`--${k} is empty`),
+    );
+  assert.equal((await show2(d, 'table')).notes, '', 'nothing was written');
+  await assert.rejects(
+    runIn(d, 'model-add', 'x.glb', 'k', '--note', 'hi'),
+    /model-add takes no --if-version or --note/,
+  );
+  await assert.rejects(runIn(d, 'models', 'constructor'), /no model "constructor"/);
+  await assert.rejects(runIn(d, 'describe', '__proto__', 'x'), /no photo __proto__/);
+  await assert.rejects(runIn(d, 'photos', '--room', 'livng'), /did you mean living/);
+  await assert.rejects(runIn(d, 'move', 'tostring', '1', '0'), /no item or group "tostring"/);
+  // a group may be called anything, and the commands that read the groups go on working
+  await runIn(d, 'group', 'constructor', 'table');
+  assert.match((await runIn(d, 'group')).out, /^constructor +1 objects/);
+  await runIn(d, 'turn', 'constructor');
+  await runIn(d, 'ungroup', 'constructor');
+  assert.equal((await show2(d, 'table')).group, undefined);
+});
+
+test('adding a house keeps the one in use; new-house never writes over a plan', async () => {
+  const cfg = path.join(tmp, 'config.keep.json'),
+    was = process.env.FLOORPLAN3D_CONFIG;
+  process.env.FLOORPLAN3D_CONFIG = cfg;
+  try {
+    const say = async (...a) => {
+      const l = [];
+      await main(a, t => l.push(t));
+      return l.join('\n');
+    };
+    const used = () => JSON.parse(fs.readFileSync(cfg, 'utf8')).default;
+    // one house and no "default": it is the one every command uses, without being named
+    const a = copyOf('keep-a'),
+      b = copyOf('keep-b'),
+      alone = () => fs.writeFileSync(cfg, JSON.stringify({ houses: [{ id: 'a', folder: a }] }));
+    alone();
+    await say('houses', '--add', 'b', b);
+    assert.equal(used(), 'a');
+    alone();
+    await say('new-house', 'c', path.join(tmp, 'keep-c'), '--keep-default');
+    assert.equal(used(), 'a');
+    await say('new-house', 'e', path.join(tmp, 'keep-e'));
+    assert.equal(used(), 'e', 'without --keep-default the new house is the one in use');
+    // a house that lost its house.json still has its plan and its history
+    const lost = copyOf('keep-lost'),
+      plan = path.join(lost, 'scenarios', 'current.json'),
+      before = fs.readFileSync(plan, 'utf8');
+    fs.rmSync(path.join(lost, 'house.json'));
+    await assert.rejects(say('new-house', 'lost', lost), /already holds the scenarios of a house/);
+    await assert.rejects(say('new-house', 'lost', lost, '--example'), /already holds the scenarios of a house/);
+    assert.equal(fs.readFileSync(plan, 'utf8'), before);
+    // the example goes into an empty folder only; a plain new house may share a folder with other files
+    const busy = path.join(tmp, 'keep-busy');
+    fs.mkdirSync(busy);
+    fs.writeFileSync(path.join(busy, 'notes.txt'), 'measurements');
+    await assert.rejects(say('new-house', 'busy', busy, '--example'), /is not empty/);
+    await say('new-house', 'busy', busy);
+    assert.equal(fs.readFileSync(path.join(busy, 'notes.txt'), 'utf8'), 'measurements');
+  } finally {
+    if (was === undefined) delete process.env.FLOORPLAN3D_CONFIG;
+    else process.env.FLOORPLAN3D_CONFIG = was;
+  }
+});
+
+test('a photo moves between a room and a street; a video named to import is left out', async () => {
+  const d = copyOf('street-photos');
+  fs.writeFileSync(
+    path.join(d, 'photos', 'photos.json'),
+    JSON.stringify({ format: 1, photos: { 'f-01': { file: 'f-01.jpg' } } }),
+  );
+  await runIn(d, 'house-set', 'surroundings.3.id=sidewalk');
+  await runIn(d, 'link', 'sidewalk', 'f-01');
+  const street = async () => (await jsonIn(d, 'house')).house.surroundings[3].photos;
+  assert.match((await runIn(d, 'move-photo', 'f-01', 'sidewalk', 'living')).out, /f-01: sidewalk → living/);
+  assert.deepEqual([await street(), (await show2(d, 'living')).photos], [undefined, ['f-01']]);
+  await runIn(d, 'move-photo', 'f-01', 'living', 'sidewalk');
+  assert.deepEqual([await street(), (await show2(d, 'living')).photos], [['f-01'], []]);
+  await assert.rejects(runIn(d, 'move-photo', 'f-01', 'kitchen', 'sidewalk'), /kitchen does not have f-01/);
+  await assert.rejects(runIn(d, 'move-photo', 'f-01', 'sidewalk', 'nowhere'), /nowhere does not exist/);
+  assert.deepEqual(await street(), ['f-01'], 'a move that fails takes nothing away');
+  // a video is not a photo: frames pulls photos from it
+  const clip = path.join(tmp, 'clip.mp4');
+  fs.writeFileSync(clip, 'not really a video');
+  const r = await jsonIn(d, 'import', clip);
+  assert.deepEqual([r.imported, r.skipped.map(s => s.why)], [[], ['a video: frames pulls photos from it']]);
+});
+
+test('the small print of add, set, place and import: what is refused says what to give instead', async () => {
+  const d = copyOf('small-print');
+  // a door and a window are not boxes
+  await assert.rejects(runIn(d, 'set', 'd-bedroom', 'x0=1.5'), /a door is its centre on the wall and its width/);
+  await assert.rejects(
+    runIn(d, 'add', 'door', 'dx', 'x0=1', 'x1=2', 'y0=11.95', 'y1=12.05'),
+    /a door is its centre on the wall and its width/,
+  );
+  await assert.rejects(
+    runIn(d, 'add', 'window', 'wx', 'room=living', 'wall=x-', 'x0=1', 'x1=2', 'y0=3', 'y1=4'),
+    /a window is told along its wall/,
+  );
+  // a door stands on a wall along x or along y; a count is a whole number; an angle is not centimetres
+  await assert.rejects(runIn(d, 'set', 'd-bedroom', 'rot=45'), /a door's rot is 0 .* or 90/);
+  await runIn(d, 'set', 'd-bedroom', 'rot=180');
+  await runIn(d, 'place', 'wr', 'wardrobe', 'room=bedroom', 'wall=x+');
+  await assert.rejects(runIn(d, 'set', 'wr', 'opens=slide', 'leaves=2.5'), /leaves is a whole number/);
+  await runIn(d, 'set', 'wr', 'opens=slide', 'leaves=3');
+  await assert.rejects(
+    runIn(d, 'add', 'object', 'cam', 'kind=camera', 'x=1', 'y=13', 'w=0.1', 'h=0.1', 'fov=400'),
+    /fov is in degrees, from 1 to 360 \(got 400\)$/,
+  );
+  await assert.rejects(runIn(d, 'set', 'bedroom', 'ceilingHeight=280'), /ceilingHeight is in metres.*: 2\.8\?/);
+  // the word after history and restore
+  await assert.rejects(runIn(d, 'restore', 'scenario', 'v1'), /"scenario" is not something with versions here/);
+  await assert.rejects(runIn(d, 'group', '--note', 'x'), /group without ids only lists/);
+  // a piece against the wall where a door is: place says so (a rug is walked over)
+  const wr = await jsonIn(d, 'place', 'sf', 'wardrobe', 'room=living', 'wall=y+', 'at=1.0');
+  assert.deepEqual(wr.blocks, ['d-bedroom']);
+  assert.match(wr.msg, /in the way of door d-bedroom/);
+  assert.deepEqual((await jsonIn(d, 'place', 'sf', 'wardrobe', 'room=living', 'wall=y+', 'at=end')).blocks, []);
+  assert.deepEqual((await jsonIn(d, 'place', 'mat', 'rug', 'room=living', 'wall=y+', 'at=1.2')).blocks, []);
+  // a file edited by hand: the commands that say what is wrong with it still run
+  const f = path.join(d, 'scenarios', 'current.json'),
+    raw = JSON.parse(fs.readFileSync(f, 'utf8'));
+  raw.items.push(null, { name: 'No id', type: 'object', x: 1, y: 1, w: 1, h: 1 });
+  fs.writeFileSync(f, JSON.stringify(raw));
+  const v = await runIn(d, 'validate');
+  assert.equal(v.code, 2);
+  assert.match(v.out, /an item is not an object/);
+  assert.match(v.out, /item without id/);
+  assert.match((await runIn(d, 'items')).out, /^\(no id\) +object/m);
 });

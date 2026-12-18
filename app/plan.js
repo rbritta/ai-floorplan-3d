@@ -32,6 +32,7 @@ import {
   ceilingOf,
   esc,
   turnObjects,
+  fieldsOf,
 } from './core.js';
 import { furnitureParts, heightOf, KINDS, layerOf, partsBox, turnOf, variantsOf } from './furniture.js';
 import { layersMenu, layerInfo, overlaySwitch } from './layers.js';
@@ -71,11 +72,15 @@ let R = {},
   hist = [],
   vb = null,
   step = 0.1,
+  // the item the editor shows: its fields write to it, even when `sel` is already another one (a click on the plan
+  // selects first, and only then does the field being typed in lose its focus)
+  edId = null,
   editSnap = null,
+  editCarry = null, // the doors and windows around the room being edited, as they were
   pkSnap = null,
   lbL = [],
   lbI = 0,
-  delArm = 0,
+  delArm = { id: null, at: 0 }, // the item whose Delete was clicked once, and when
   readOnly = false;
 // each item as the server last sent it: a save says which fields the page changed (see data.js)
 const BASE = {};
@@ -393,7 +398,7 @@ function list() {
       .sort((p, q) => (p.order || 0) - (q.order || 0)),
     pl = plan();
   const row = r => {
-    const nf = (r.photos || []).length,
+    const nf = Array.isArray(r.photos) ? r.photos.length : 0,
       hs = onP(r) ? holes(r, pl) : [],
       l = onP(r) ? netArea(r, pl) : 0;
     return `<div class="row${r.id === sel ? ' on' : ''}" data-id="${esc(r.id)}"><i class="dot" style="background:${color(r)}"></i><span class="t">${esc(r.name)}<small>${onP(r) ? `${f2(r.w)} × ${f2(r.h)}${hs.length ? ' ' + esc(T.lShaped) : ''} · ${f2(l)} m²${USABLE[r.id] != null ? ` (${f2(USABLE[r.id])} ${esc(T.usableArea)})` : ''}` : esc(T.types[r.type] || r.type)}${nf ? ` · ${nf} ${esc(nf > 1 ? T.photosN : T.photo)}` : ''}</small></span>${onP(r) || readOnly ? '' : `<button class="put" data-put="${esc(r.id)}">${esc(T.putOnPlan)}</button>`}</div>`;
@@ -431,8 +436,13 @@ const photoSrc = f => 'photos/' + encodeURIComponent(((house && house._photos) |
 function editor() {
   const r = sel && R[sel],
     el = $('#ed');
+  // a field still being typed in is written to its own item before the editor shows anything else: some browsers
+  // tell a field taken off the page that it changed, others do not
+  const a = document.activeElement;
+  if (a && a.dataset && a.dataset.k && el.contains(a)) applyField(a);
   if (!r) {
     el.innerHTML = `<p class="vz">${esc(T.nothingSelected)}</p>`;
+    edId = editSnap = editCarry = null;
     return;
   }
   const bts = (extra = '') =>
@@ -505,6 +515,11 @@ function editor() {
   <div class="ths">${(r.photos || []).map(th).join('') || `<span class="vz">${esc(T.none)}</span>`}</div>
   <label class="notes">${esc(T.notes)}<textarea id="f-notes" data-k="notes" rows="2">${esc(r.notes || '')}</textarea></label>`;
   if (readOnly) for (const i of el.querySelectorAll('input,select,textarea,.bts button')) i.disabled = true;
+  // the item as the editor shows it: what a field changes is told apart from this (a browser that does not focus a
+  // checkbox or a list on a click never says the field was entered)
+  edId = r.id;
+  editSnap = cp(r);
+  editCarry = isRoom(r) ? openingsHere() : null;
 }
 function edSync() {
   const r = sel && R[sel];
@@ -523,7 +538,10 @@ function renderAll() {
 
 // ---------- saving ----------
 let groupSeq = 0;
-/** Keeps the version before a change for undo; changes with the same group undo together. */
+/**
+ * Keeps the version before a change for undo; changes with the same group undo together. The save that follows
+ * adds what the change made of the item (`next`), so undo knows which fields it touched.
+ */
 function push(id, prev, group = ++groupSeq) {
   hist.push({ id, prev: prev ? cp(prev) : null, group });
   if (hist.length > 300) hist.shift();
@@ -533,9 +551,18 @@ function undo() {
   const last = hist[hist.length - 1];
   if (!last) return;
   while (hist.length && hist[hist.length - 1].group === last.group) {
-    const u = hist.pop();
-    if (u.prev) R[u.id] = cp(u.prev);
-    else delete R[u.id];
+    const u = hist.pop(),
+      now = R[u.id];
+    if (!u.prev) delete R[u.id];
+    else if (!now || !u.next) R[u.id] = cp(u.prev);
+    // only the fields that change touched go back: what someone else wrote to the others meanwhile (the notes an
+    // agent added, a photo) stays
+    else
+      for (const k of new Set([...Object.keys(u.prev), ...Object.keys(u.next)])) {
+        if (k === 'id' || JSON.stringify(u.prev[k]) === JSON.stringify(u.next[k])) continue;
+        if (u.prev[k] === undefined) delete now[k];
+        else now[k] = cp(u.prev[k]);
+      }
     if (sel === u.id && !R[u.id]) sel = null;
     save(u.id);
   }
@@ -572,6 +599,12 @@ let waitT = 0,
 const pending = id => waiting.has(id) || inFlight.has(id) || unsent.has(id);
 function save(id) {
   if (readOnly) return;
+  // the change just pushed for undo: what it made of the item
+  for (let i = hist.length - 1; i >= 0; i--)
+    if (hist[i].id === id) {
+      if (hist[i].next === undefined) hist[i].next = R[id] ? cp(R[id]) : null;
+      break;
+    }
   waiting.add(id);
   conflictShown = false;
   clearTimeout(waitT);
@@ -726,10 +759,16 @@ function maxOrder() {
 }
 // a readable id (room-3, door-2), as a person or an agent would write it: the first number free here
 const kindOf = t => (t === 'door' || t === 'window' || t === 'object' ? t : 'room');
+// ids deleted on this page: not given to a new item (undo may bring the old one back, and in an overlay the base
+// still has it)
+const dropped = new Set();
 function newId(type) {
   const p = kindOf(type);
   let n = 1;
-  while (R[`${p}-${n}`] || BASE[`${p}-${n}`] !== undefined) n++;
+  // an id the overlay took away from its base is taken too: a new item under it would be that item, changed
+  const gone = new Set(((OV && OV.removed) || []).map(o => o.id));
+  const taken = id => R[id] || BASE[id] !== undefined || gone.has(id) || dropped.has(id);
+  while (taken(`${p}-${n}`)) n++;
   return `${p}-${n}`;
 }
 function create(o) {
@@ -858,9 +897,20 @@ function putOnOff(id) {
 function remove() {
   const r = R[sel];
   if (!r) return;
-  push(sel, r);
   const id = sel;
+  // a room takes its windows with it, as the server does: they go first, in the room's undo step, so undo brings
+  // them back with it
+  let group;
+  if (isRoom(r))
+    for (const w of Object.values(R).filter(w => isWindow(w) && w.room === id)) {
+      group = push(w.id, w, group);
+      delete R[w.id];
+      dropped.add(w.id);
+      save(w.id);
+    }
+  push(id, r, group);
   delete R[id];
+  dropped.add(id);
   sel = null;
   save(id);
   renderAll();
@@ -1167,15 +1217,14 @@ const choose = e => {
 for (const l of ['#l1', '#l2', '#l3', '#l4']) $(l).addEventListener('click', choose);
 
 const ed = $('#ed');
-let editCarry = null;
 ed.addEventListener('focusin', e => {
-  if (!e.target.dataset.k || !R[sel]) return;
-  editSnap = cp(R[sel]);
-  editCarry = isRoom(R[sel]) ? openingsHere() : null;
+  if (!e.target.dataset.k || !R[edId]) return;
+  editSnap = cp(R[edId]);
+  editCarry = isRoom(R[edId]) ? openingsHere() : null;
 });
 ed.addEventListener('input', e => {
   const k = e.target.dataset.k,
-    r = R[sel];
+    r = R[edId];
   if (!k || !r || e.target.tagName === 'SELECT' || e.target.type === 'checkbox') return;
   if (k === 'name' || k === 'notes') r[k] = e.target.value;
   else if (k === 'group') return;
@@ -1193,12 +1242,23 @@ ed.addEventListener('input', e => {
   drawSoon();
   list();
 });
-ed.addEventListener('change', e => {
-  const k = e.target.dataset.k,
-    r = R[sel];
-  if (!k || !r) return;
-  if (e.target.tagName === 'SELECT' || k === 'name' || k === 'notes') r[k] = e.target.value;
-  if (e.target.tagName === 'SELECT' && e.target.value === '') delete r[k];
+/**
+ * Writes what a field of the editor holds to the item the editor shows, as one undo step, and saves it. Returns the
+ * item, or null when there is none (it was removed meanwhile).
+ */
+function applyField(t) {
+  const k = t.dataset.k,
+    id = edId,
+    r = R[id];
+  if (!k || !r) return null;
+  if (t.tagName === 'SELECT' || k === 'name' || k === 'notes') r[k] = t.value;
+  if (t.tagName === 'SELECT' && t.value === '') delete r[k];
+  // another type keeps only the fields it has: a piece made a room leaves its kind, height and model behind, or
+  // the save would be refused whole
+  if (k === 'type') {
+    const has = new Set(fieldsOf(r.type));
+    if (has.size) for (const f of Object.keys(r)) if (!has.has(f)) delete r[f];
+  }
   // a model chosen here brings its real size (across × deep × height), turned to the piece's front
   if (k === 'model' && r.model && house._models && house._models[r.model]) {
     const [a, d, hh] = house._models[r.model].size,
@@ -1209,22 +1269,29 @@ ed.addEventListener('change', e => {
     r.rot = 0;
   }
   if (k === 'group') {
-    const g = groupKey(e.target.value);
+    const g = groupKey(t.value);
     if (g) r.group = g;
     else delete r.group;
   }
-  if (e.target.type === 'checkbox') {
-    if (e.target.checked) r[k] = true;
+  if (t.type === 'checkbox') {
+    if (t.checked) r[k] = true;
     else delete r[k];
   }
   if (k === 'level' && !r.level) delete r.level;
-  if (editSnap && JSON.stringify(editSnap) !== JSON.stringify(r)) {
-    const group = push(sel, editSnap);
-    save(sel);
+  if (editSnap && editSnap.id === id && JSON.stringify(editSnap) !== JSON.stringify(r)) {
+    const group = push(id, editSnap);
+    save(id);
     if (editCarry) keepCarried(editCarry, group);
   }
   editSnap = cp(r);
   editCarry = isRoom(r) ? openingsHere() : null;
+  return r;
+}
+ed.addEventListener('change', e => {
+  const k = e.target.dataset.k,
+    r = applyField(e.target);
+  // the editor is already on its way to another item: that one is drawn, this one is saved
+  if (!r || sel !== r.id) return;
   if (k === 'level' && levelOf(r, R) !== LEVEL) {
     // the item went to another level: follow it there
     LEVEL = levelOf(r, R);
@@ -1242,9 +1309,12 @@ ed.addEventListener('click', e => {
   else if (b.id === 'b-side') toggle('side');
   else if (b.id === 'b-flip') toggle('flip');
   else if (b.id === 'b-del') {
-    if (Date.now() - delArm < 3000) remove();
-    else {
-      delArm = Date.now();
+    // the second click deletes only the item the first one was about
+    if (delArm.id === sel && Date.now() - delArm.at < 3000) {
+      delArm = { id: null, at: 0 };
+      remove();
+    } else {
+      delArm = { id: sel, at: Date.now() };
       b.textContent = T.confirmDelete;
       setTimeout(() => {
         if (b.isConnected) b.textContent = T.delete;
@@ -1399,7 +1469,7 @@ async function boot() {
       text: k => T[k],
       onChange: (items, meta) => {
         const seen = new Set(),
-          editing = document.activeElement && ed.contains(document.activeElement) ? sel : null;
+          editing = document.activeElement && ed.contains(document.activeElement) ? edId : null;
         for (const d of items) {
           seen.add(d.id);
           // what the page is still changing stays as it is: saving it later finds out whether it clashes

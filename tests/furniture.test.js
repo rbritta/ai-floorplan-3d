@@ -15,7 +15,7 @@ import {
   turnOf,
   variantsOf,
 } from '../src/furniture.js';
-import { checkItem } from '../src/core.js';
+import { checkItem, turnObjects, box, r3 } from '../src/core.js';
 
 const E = 1e-6;
 
@@ -164,4 +164,62 @@ test('every kind and every state has a name on the pages, in each language', asy
     for (const k of new Set(KINDS.flatMap(kind => variantsOf({ kind }))))
       assert.ok(T['variant_' + k] && T['variant_' + k + '_off'], `${l}: state ${k}`);
   }
+});
+
+test('a quarter turn draws the same piece turned: an L sofa keeps its end, a piece off the grid turns once', () => {
+  // the parts as the pages draw them (a piece off the grid is turned around its centre), as sets of corners
+  const drawn = it => {
+    const a = (turnOf(it) * Math.PI) / 180,
+      c = Math.cos(a),
+      s = Math.sin(a);
+    return furnitureParts(it, partsBox(it, box(it))).map(p =>
+      [
+        [p.x0, p.y0],
+        [p.x1, p.y0],
+        [p.x1, p.y1],
+        [p.x0, p.y1],
+      ].map(([x, y]) => [r3(it.x + (x - it.x) * c - (y - it.y) * s), r3(it.y + (x - it.x) * s + (y - it.y) * c)]),
+    );
+  };
+  const key = parts =>
+    parts
+      .map(p =>
+        p
+          .map(q => q.join(','))
+          .sort()
+          .join(' '),
+      )
+      .sort()
+      .join(' | ');
+  // what a quarter turn around the piece's centre gives: every corner turned
+  const quarter = (parts, it) => parts.map(p => p.map(([x, y]) => [r3(it.x - (y - it.y)), r3(it.y + (x - it.x))]));
+  const sofa = { id: 's', type: 'object', name: 's', x: 5, y: 5, w: 2.9, h: 2.1, kind: 'corner-sofa' };
+  const cases = {
+    'L sofa, corner x-': { ...sofa, facing: 'y+', corner: 'x-' },
+    'L sofa, corner x+': { ...sofa, facing: 'y+', corner: 'x+' },
+    'L sofa, nothing said': sofa,
+    'L sofa facing y-': { ...sofa, facing: 'y-' },
+    'L sofa facing x-': { ...sofa, w: 2.1, h: 2.9, facing: 'x-' },
+    'L sofa facing x+': { ...sofa, w: 2.1, h: 2.9, facing: 'x+' },
+    'L sofa facing x+, corner y-': { ...sofa, w: 2.1, h: 2.9, facing: 'x+', corner: 'y-' },
+    'plain sofa': { ...sofa, kind: 'sofa', h: 0.9 },
+    'sofa at 45 degrees': { ...sofa, kind: 'sofa', w: 2.4, h: 0.9, rot: 45 },
+    'armchair at 45 degrees facing x+': { ...sofa, kind: 'armchair', w: 0.9, h: 0.8, rot: 45, facing: 'x+' },
+    'sofa with rot 90': { ...sofa, kind: 'sofa', w: 2.4, h: 0.9, rot: 90, facing: 'x+' },
+  };
+  for (const [name, it] of Object.entries(cases)) {
+    let now = it,
+      want = drawn(it);
+    for (let q = 1; q <= 4; q++) {
+      [now] = turnObjects([now], 1);
+      want = quarter(want, it);
+      assert.equal(key(drawn(now)), key(want), `${name}, ${q} quarter turn(s)`);
+      assert.deepEqual(checkItem(now), [], `${name}: still a valid item`);
+    }
+  }
+  // off the grid only the angle changes: its front and its size are told in its own box
+  const [chair] = turnObjects([cases['armchair at 45 degrees facing x+']], 1);
+  assert.deepEqual([chair.rot, chair.facing, chair.w, chair.h], [135, 'x+', 0.9, 0.8]);
+  // an end that was never said and is still the one drawn by default stays unsaid
+  assert.equal(turnObjects([sofa], 4)[0].corner, undefined);
 });

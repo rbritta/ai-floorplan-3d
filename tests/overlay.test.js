@@ -107,3 +107,73 @@ test('copy --overlay keeps only the changes and follows the base', async () => {
   await run('house-set', 'defaultScenario=spare');
   await assert.rejects(run('scenario-remove', 'current'), /reno is an overlay on current/);
 });
+
+test('what an overlay says about an item its base lost waits for the item to come back', async () => {
+  const d = path.join(tmp, 'waiting');
+  fs.cpSync(FIXTURE, d, { recursive: true });
+  const run = async (...a) => {
+    const lines = [];
+    await main([...a, '--folder', d], t => lines.push(t));
+    return lines.join('\n');
+  };
+  const entries = () =>
+    JSON.parse(fs.readFileSync(path.join(d, 'scenarios', 'reno.json'), 'utf8')).items.map(i =>
+      i.change ? `${i.id} changed` : i.removed ? `${i.id} removed` : `${i.id} added`,
+    );
+  await run('copy', 'reno', 'Renovation', '--overlay');
+  await run('set', 'table', 'name=Island', '--scenario', 'reno');
+  await run('remove', 'd-bedroom', '--scenario', 'reno');
+  // the base loses both (by mistake, or on the way to a restore), and the overlay is written meanwhile
+  await run('remove', 'table');
+  await run('remove', 'd-bedroom');
+  assert.ok(
+    !open(d)
+      .scenario('reno')
+      .items.some(i => i.id === 'table'),
+    'not in the overlay while the base lacks it',
+  );
+  await run('set', 'living', 'ceilingHeight=3', '--scenario', 'reno');
+  assert.deepEqual(entries().sort(), ['d-bedroom removed', 'living changed', 'table changed']);
+  // the base gets them back: the renovation still renames one and takes the other away
+  await run('restore', 'v1');
+  const reno = open(d).scenario('reno');
+  assert.equal(reno.items.find(i => i.id === 'table').name, 'Island');
+  assert.ok(!reno.items.some(i => i.id === 'd-bedroom'));
+  assert.equal(reno.items.find(i => i.id === 'living').ceilingHeight, 3);
+  // an item the overlay makes anew under that id settles it: nothing is left waiting
+  await run('remove', 'table');
+  await run('add', 'object', 'table', 'kind=table', 'x=7', 'y=7', 'w=1', 'h=1', '--scenario', 'reno');
+  assert.deepEqual(entries().sort(), ['d-bedroom removed', 'living changed', 'table added']);
+  // an earlier version of the overlay comes back whole, with what it changed
+  await run('restore', 'v2', '--scenario', 'reno');
+  assert.deepEqual(entries(), ['table changed']);
+});
+
+test('an overlay that was removed comes back only onto its base', async () => {
+  const d = path.join(tmp, 'orphan');
+  fs.cpSync(FIXTURE, d, { recursive: true });
+  const run = async (...a) => {
+    const lines = [];
+    await main([...a, '--folder', d], t => lines.push(t));
+    return lines.join('\n');
+  };
+  await run('copy', 'alt', 'Alt');
+  await run('copy', 'sub', 'Sub', '--overlay', '--scenario', 'alt');
+  await run('set', 'table', 'name=Island', '--scenario', 'sub');
+  await run('scenario-remove', 'sub');
+  await run('scenario-remove', 'alt');
+  await assert.rejects(run('restore', 'v2', '--scenario', 'sub'), e => {
+    assert.match(e.message, /sub is an overlay on alt, which is not there: bring alt back first/);
+    assert.equal(e.status, 409);
+    return true;
+  });
+  assert.equal(fs.existsSync(path.join(d, 'scenarios', 'sub.json')), false, 'no overlay left standing on nothing');
+  await run('restore', 'v1', '--scenario', 'alt');
+  await run('restore', 'v2', '--scenario', 'sub');
+  assert.equal(
+    open(d)
+      .scenario('sub')
+      .items.find(i => i.id === 'table').name,
+    'Island',
+  );
+});

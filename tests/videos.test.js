@@ -5,10 +5,11 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import {
   takeProblem,
   addTake,
+  beingMade,
   listVideos,
   sweep,
   frameSize,
@@ -61,7 +62,19 @@ test('a take says where the camera was and what was switched; anything else is r
     /time order/,
   );
   assert.match(takeProblem(take({ events: [{ t: 0.1, act: 'script', cap: 'x' }] })), /camera or an act/);
-  assert.match(takeProblem(take({ events: [{ t: 0.1, act: 'view', cap: 'x'.repeat(200) }] })), /wrong field/);
+  assert.match(takeProblem(take({ events: [{ t: 0.1, act: 'view', cap: 'x'.repeat(200) }] })), /caption/);
+  assert.match(takeProblem(take({ events: [{ t: 0.1, act: 'view', v: 'x'.repeat(40) }] })), /wrong field/);
+  // a camera with a caption, and a take written by hand that moves the camera and switches something at once
+  assert.equal(takeProblem(take({ events: [{ t: 0.1, cam: cam(1), cap: 'Front' }] })), null);
+  assert.match(takeProblem(take({ events: [{ t: 0.1, cam: cam(1), cap: { text: 'x' } }] })), /caption/);
+  assert.equal(takeProblem(take({ events: [{ t: 0.1, cam: cam(1), act: 'scenario', id: 'reno' }] })), null);
+  assert.match(takeProblem(take({ events: [{ t: 0.1, cam: cam(1), act: 'script' }] })), /camera or an act/);
+  assert.match(
+    takeProblem(take({ events: [{ t: 0.1, cam: cam(1), act: 'variant', id: 'dw', k: '__proto__', v: true }] })),
+    /variant/,
+  );
+  assert.match(takeProblem(take({ start: { cam: cam(4), narrow: 'yes' } })), /narrow/);
+  assert.equal(takeProblem(take({ start: { cam: cam(4), narrow: true } })), null);
 });
 
 test('takes wait in videos/ in the house folder, and go away after 7 days', () => {
@@ -167,8 +180,14 @@ test(
     if (spawnSync(ff, ['-version'], { windowsHide: true }).status !== 0) return t.skip('ffmpeg is missing');
     const config = { ...readConfig(), houses: [{ id: 'example', folder: dir }] };
     for (const v of listVideos(dir)) removeVideo(dir, v.id);
+    // a take left "rendering" by a server that is gone (its process number runs nothing): the queue takes it again
     const id = addTake(dir, take({ duration: 30, events: [{ t: 30, cam: cam(6) }] })),
+      file = path.join(dir, 'videos', id + '.json'),
       q = videoQueue({ config: () => config });
+    fs.writeFileSync(
+      file,
+      JSON.stringify({ ...JSON.parse(fs.readFileSync(file, 'utf8')), state: 'rendering', pid: 0x7ffffff0 }),
+    );
     q.add('example');
     const until = async ok => {
       for (let i = 0; i < 600 && !ok(); i++) await new Promise(r => setTimeout(r, 100));
@@ -190,3 +209,108 @@ test('a take may switch a piece between its states (variant), and is as long as 
   const { MAX_SECONDS: page } = await import('../app/record.js');
   assert.equal(page, MAX_SECONDS, 'the page stops where the server stops taking');
 });
+
+test('a take another process is making is left to it, until that process is gone', async () => {
+  for (const v of listVideos(dir)) removeVideo(dir, v.id);
+  const config = { ...readConfig(), houses: [{ id: 'example', folder: dir }] };
+  // the video command keeps its take as its own: no queue takes it for a take that waits
+  const id = addTake(dir, take(), new Date(), { mine: true }),
+    file = path.join(dir, 'videos', id + '.json'),
+    meta = () => JSON.parse(fs.readFileSync(file, 'utf8')),
+    mine = () => listVideos(dir).find(v => v.id === id);
+  assert.deepEqual([meta().state, meta().pid], ['rendering', process.pid]);
+  // another process, alive
+  const other = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], { stdio: 'ignore' });
+  try {
+    await new Promise(ok => other.once('spawn', ok));
+    fs.writeFileSync(file, JSON.stringify({ ...meta(), pid: other.pid }));
+    assert.equal(beingMade(dir, mine()), true);
+    const q = videoQueue({ config: () => config });
+    q.add('example');
+    await new Promise(r => setTimeout(r, 400));
+    q.stop();
+    assert.deepEqual([meta().state, meta().pid, meta().progress], ['rendering', other.pid, 0], 'the queue left it');
+    // it said nothing for more than ten minutes: whatever runs under that number is not making it
+    const old = new Date(Date.now() - 11 * 60000);
+    fs.utimesSync(file, old, old);
+    assert.equal(beingMade(dir, mine()), false);
+    fs.utimesSync(file, new Date(), new Date());
+    assert.equal(beingMade(dir, mine()), true);
+  } finally {
+    other.kill();
+    await new Promise(ok => other.once('exit', ok));
+  }
+  assert.equal(beingMade(dir, mine()), false, 'its process is gone');
+  assert.equal(beingMade(dir, { ...mine(), state: 'queued' }), false);
+  removeVideo(dir, id);
+});
+
+test(
+  'without ffmpeg the video ends as failed and says why; a take deleted meanwhile stops',
+  { timeout: 180000 },
+  async t => {
+    let b;
+    try {
+      b = await browser();
+    } catch (e) {
+      return t.skip(e.message.split('\n')[0]);
+    }
+    await b.close();
+    const was = process.env.FLOORPLAN3D_FFMPEG;
+    delete process.env.FLOORPLAN3D_FFMPEG;
+    try {
+      const config = { ...readConfig(), houses: [{ id: 'example', folder: dir }], ffmpeg: path.join(tmp, 'no-ffmpeg') };
+      const id = addTake(dir, take());
+      // the failure comes while frames are drawn, long before anyone waits for ffmpeg: it must not go unheard
+      const unheard = [],
+        hear = e => unheard.push(e);
+      process.on('unhandledRejection', hear);
+      try {
+        await assert.rejects(renderVideo({ house: 'example', id, config }), /ffmpeg did not run/);
+        await new Promise(r => setTimeout(r, 200));
+      } finally {
+        process.off('unhandledRejection', hear);
+      }
+      assert.deepEqual(unheard, []);
+      const v = listVideos(dir).find(x => x.id === id);
+      assert.equal(v.state, 'failed');
+      assert.match(v.error, /ffmpeg did not run/);
+      assert.deepEqual(
+        fs.readdirSync(path.join(dir, 'videos')).filter(f => f.startsWith(id)),
+        [id + '.json'],
+        'no half made file',
+      );
+      removeVideo(dir, id);
+    } finally {
+      if (was !== undefined) process.env.FLOORPLAN3D_FFMPEG = was;
+    }
+    const ff = process.env.FLOORPLAN3D_FFMPEG || readConfig().ffmpeg || 'ffmpeg';
+    if (spawnSync(ff, ['-version'], { windowsHide: true }).status !== 0) return;
+    // deleted while it is made (video-remove from another terminal): it stops, and nothing is left of it
+    const config = { ...readConfig(), houses: [{ id: 'example', folder: dir }] };
+    const id = addTake(dir, take({ duration: 30, events: [{ t: 30, cam: cam(6) }] }));
+    let asked = false;
+    await assert.rejects(
+      renderVideo({
+        house: 'example',
+        id,
+        config,
+        onProgress: () => {
+          if (!asked) removeVideo(dir, id);
+          asked = true;
+        },
+      }),
+      /was removed/,
+    );
+    assert.deepEqual(
+      fs.readdirSync(path.join(dir, 'videos')).filter(f => f.startsWith(id)),
+      [],
+    );
+    // two at once for the same take: the second is refused, the first goes on
+    const twice = addTake(dir, take());
+    const first = renderVideo({ house: 'example', id: twice, config });
+    await assert.rejects(renderVideo({ house: 'example', id: twice, config }), /is being made already/);
+    await first;
+    assert.equal(listVideos(dir).find(x => x.id === twice).state, 'done');
+  },
+);

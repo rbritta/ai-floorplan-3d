@@ -112,7 +112,8 @@ function layerCaption(w) {
 const REPLAY = param('replay') === '1';
 let REC = null,
   VL = null,
-  replayT = 0;
+  replayT = 0,
+  replayNarrow = false; // a take recorded on a narrow view, where only the picked room has its label
 const FLASH = threeFlash(THREE, scene, () => (REPLAY ? replayT * 1000 : performance.now()));
 
 const matCache = {};
@@ -760,7 +761,8 @@ function placeLabels() {
   const W = stage.clientWidth,
     H = stage.clientHeight,
     on = view !== 'inside' && view !== 'front',
-    narrow = W < 600;
+    // a replay is as wide as the format of the video, whatever the view was when it was recorded
+    narrow = REPLAY ? replayNarrow : W < 600;
   for (const q of lab) {
     const p = q.v.clone().project(cam),
       vis =
@@ -804,8 +806,8 @@ function setView(v, keep = false) {
   const W = house.lot.width,
     Dp = house.lot.depth;
   viewPicker();
+  lamp.intensity = 0; // the lamp of the room walked into goes out with the room
   if (!keep) {
-    lamp.intensity = 0;
     if (v === 'front') pos([W + 10, 13, -11], [W / 2 - 0.5, 1, Dp * 0.4]);
     else if (v === 'top') pos([W / 2, Dp * 1.44, Dp / 2 + 0.01], [W / 2, 0, Dp / 2]);
     else pos([W + 7, 20, -9], [W / 2, 0, Dp * 0.48]);
@@ -898,7 +900,7 @@ function outsidePanel(s, pn) {
   <div class="bts"><button id="b-out">${esc(T.outside)}</button>${streetViewButton()}</div>
   ${ps.length ? `<div class="ths">${ps.map((f, i) => `<button class="th" data-i="${i}"><img src="photos/thumbs/${esc(f)}.jpg" alt="${esc(f)}" loading="lazy"><span>${esc(f)}</span></button>`).join('')}</div>` : `<p class="mu">${esc(T.noPhoto)}</p>`}
   ${s.notes ? `<div class="note">${esc(s.notes)}</div>` : ''}`;
-  $('#b-out').addEventListener('click', () => userView('open'));
+  $('#b-out').addEventListener('click', outside);
   wireStreetView();
   for (const t of pn.querySelectorAll('.th'))
     t.addEventListener('click', () => {
@@ -958,7 +960,7 @@ function panel() {
   for (const x of pn.querySelectorAll('[data-var]'))
     x.addEventListener('change', () => switchVariant(r, x.dataset.var, x.checked));
   wireStreetView();
-  $('#b-out').addEventListener('click', () => userView('open'));
+  $('#b-out').addEventListener('click', outside);
   for (const t of pn.querySelectorAll('.th'))
     t.addEventListener('click', () => {
       lbL = ps;
@@ -1015,6 +1017,11 @@ function userView(v) {
   if (REC) REC.act({ act: 'view', v });
   setView(v, true);
 }
+/** "See from outside": out of the room, back to the whole house seen from where the page opens. */
+function outside() {
+  if (REC) REC.act({ act: 'view', v: 'open' });
+  setView('open');
+}
 /** The View selector shows the view, or the room walked into (an extra line, gone on the next view). */
 function viewPicker() {
   const el = $('#view');
@@ -1065,7 +1072,8 @@ const rebuild = () => {
       cam.position.copy(p);
       ctl.target.copy(t);
     } else build();
-    if (sel && !R[sel]) sel = null;
+    // a street or sidewalk picked is not an item of the scenario: it stays picked
+    if (sel && !R[sel] && !(H.surroundings || []).some(s => s.id === sel)) sel = null;
     panel();
     ready++;
   }, 150);
@@ -1143,7 +1151,15 @@ async function boot() {
       box: $('#rec'),
       frame: stage,
       text: () => T,
-      snapshot: () => ({ scenario: D.scenario, view, inside, level: SHOW, sel, layers: LY.state() }),
+      snapshot: () => ({
+        scenario: D.scenario,
+        view,
+        inside,
+        level: SHOW,
+        sel,
+        layers: LY.state(),
+        ...(stage.clientWidth < 600 ? { narrow: true } : {}),
+      }),
       camera: () => ({ p: cam.position.toArray(), q: ctl.target.toArray(), f: cam.fov }),
       size: () => [stage.clientWidth, stage.clientHeight],
       onSent: () => {
@@ -1235,7 +1251,23 @@ function setCamera(c) {
 }
 let take = null,
   next = 0,
-  captions = null;
+  captions = null,
+  replayScenario = null;
+// A piece switched during the take (a door opened) is on disk as the take left it. The replay keeps what each one was
+// at each moment, per scenario: before its first switch the opposite of that switch, afterwards what the last one set.
+const switched = new Map();
+const stateKey = (scenario, e) => JSON.stringify([scenario || '', e.id, e.k]);
+/** Puts the pieces of the scenario on screen in the state the take has them at this moment. */
+function applySwitched() {
+  let n = 0;
+  for (const [key, v] of switched) {
+    const [scenario, id, k] = JSON.parse(key);
+    if (scenario !== (replayScenario || '') || !R[id] || !!R[id][k] === v) continue;
+    R[id] = { ...R[id], [k]: v || undefined };
+    n++;
+  }
+  return n;
+}
 async function replayAct(e) {
   if (e.act === 'scenario') {
     // what the switch adds, changes and takes away flashes: green, amber, red
@@ -1244,6 +1276,8 @@ async function replayAct(e) {
       n = ready;
     await D.switchTo(e.id);
     await until(() => ready > n);
+    replayScenario = e.id;
+    if (applySwitched()) rebuild();
     await built();
     const ch = changes(before, Object.values(R)),
       now = meshBoxes(THREE, G);
@@ -1273,6 +1307,7 @@ async function replayAct(e) {
     sel = e.id || null;
     paint();
   } else if (e.act === 'variant') {
+    switched.set(stateKey(replayScenario, e), !!e.v);
     if (R[e.id]) R[e.id] = { ...R[e.id], [e.k]: e.v || undefined };
     rebuild();
     await built();
@@ -1295,10 +1330,16 @@ const replay = {
     captions = captionBox(stage);
     resize();
     const s = t.start;
-    // a piece switched during the take starts as it was before the first switch
-    const firsts = new Map();
-    for (const e of t.events) if (e.act === 'variant' && !firsts.has(e.id + ' ' + e.k)) firsts.set(e.id + ' ' + e.k, e);
-    for (const e of firsts.values()) if (R[e.id]) R[e.id] = { ...R[e.id], [e.k]: !e.v || undefined };
+    // a piece switched during the take starts as it was before the first switch, in the scenario it was switched in
+    replayScenario = s.scenario || D.scenario || null;
+    replayNarrow = !!s.narrow;
+    switched.clear();
+    let scenario = replayScenario;
+    for (const e of t.events) {
+      if (e.act === 'scenario') scenario = e.id;
+      else if (e.act === 'variant' && !switched.has(stateKey(scenario, e))) switched.set(stateKey(scenario, e), !e.v);
+    }
+    applySwitched();
     if (s.layers) LY.set(s.layers);
     SHOW = s.level == null ? null : s.level;
     if (s.inside && R[s.inside]) enter(s.inside);
@@ -1315,7 +1356,7 @@ const replay = {
     replayT = t;
     while (next < take.events.length && take.events[next].t <= t) {
       const e = take.events[next++];
-      if (!e.cam) await replayAct(e);
+      if (e.act) await replayAct(e); // a take written by hand may move the camera and switch something at once
     }
     setCamera(cameraAt(take, t));
     captions(captionsAt(take, t));
