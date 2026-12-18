@@ -11,6 +11,7 @@ import { readConfig, openFromConfig } from '../src/house.js';
 import { configFor } from '../src/commands/render.js';
 import { imageSize, fromPoints } from '../src/commands/settings.js';
 import { insideFolder, withLock, open as openFolder } from '../src/house.js';
+import { r3 } from '../src/core.js';
 
 const CLI = fileURLToPath(new URL('../bin/cli.js', import.meta.url));
 // the tests work on the small house in tests/fixtures; the example in examples/ is the one the README and the demo show
@@ -840,4 +841,29 @@ test('furniture lists kinds and presets; place puts a piece against a wall, faci
   await assert.rejects(runIn(d, 'place', 'x', 'wardrobe', 'room=bedroom', 'w=2'), /across= deep=/);
   await assert.rejects(runIn(d, 'place', 'living', 'sofa', 'room=bedroom'), /is a living, not an object/);
   assert.match((await runIn(d, 'items', '--layer', 'lights')).out, /^lamp .*\[pendant z 1\.9 lights\]/);
+});
+
+test('a group moves and turns as one; an id in it moves alone unless --group', async () => {
+  const d = copyOf('groups');
+  await runIn(d, 'place', 'bar', 'bar', 'room=kitchen', 'wall=y+');
+  await runIn(d, 'place', 'stool', 'stool', 'room=kitchen', 'x=7.4', 'y=6.9');
+  assert.match((await runIn(d, 'group', 'bar-set', 'bar', 'stool')).out, /in group bar-set/);
+  assert.deepEqual(await jsonIn(d, 'group'), { 'bar-set': ['bar', 'stool'] });
+  const at = async id => JSON.parse((await runIn(d, 'show', id)).out);
+  const [b0, s0] = [await at('bar'), await at('stool')];
+  await runIn(d, 'move', 'bar-set', '0.5', '0');
+  assert.deepEqual([(await at('bar')).x, (await at('stool')).x], [b0.x + 0.5, s0.x + 0.5]);
+  await runIn(d, 'move', 'stool', '0', '-0.2');
+  assert.equal((await at('bar')).y, b0.y, 'an id moves alone');
+  await runIn(d, 'move', 'stool', '0', '0.2', '--group');
+  assert.equal((await at('bar')).y, r3(b0.y + 0.2), '--group moves its group');
+  await runIn(d, 'turn', 'bar-set', '180');
+  const b2 = await at('bar');
+  assert.equal(b2.facing, 'y+', 'a bar on the y+ wall faced y-; half a turn faces it y+');
+  assert.ok((await at('stool')).y > b2.y, 'the stool, in front of the bar (lower y), went to the other side');
+  await assert.rejects(runIn(d, 'move', 'nothing', '1', '1'), /no item or group/);
+  await assert.rejects(runIn(d, 'group', 'Bar Set', 'bar'), /lowercase/);
+  await assert.rejects(runIn(d, 'group', 'g', 'kitchen'), /only objects/);
+  await runIn(d, 'ungroup', 'bar-set');
+  assert.deepEqual(await jsonIn(d, 'group'), {});
 });

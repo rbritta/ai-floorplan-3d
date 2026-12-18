@@ -6,6 +6,7 @@
 - `furniture` lists the kinds and the presets; `place` puts a piece against a wall of a room at its usual size and says what it overlaps.
 - Layers (`layer`, house `layers`), shown or hidden on both pages and in `render --hide/--only`; `items --layer`.
 - Cameras and floodlights turn to a `target` and show what they cover; a night mode turns the lights on (`render --night`).
+- Groups of objects (`group`): they move and turn as one, on the plan and with `move` and `turn`.
 - Open pages reload themselves when the server serves newer page code.
 
 ## [0.1.0] - 2026-12-15

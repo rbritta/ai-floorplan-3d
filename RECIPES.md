@@ -24,6 +24,10 @@ Ready-made flows for the tasks that come up again and again. Every command is `n
 6. A piece on the wall (TV, cabinet, mirror) takes `z=`, its bottom above the floor. Lights hang under the ceiling by themselves; switches, sockets and cameras go to their usual height.
 7. Check with `compare <room>` against the photos, then `describe` the photos you used (`--tags furniture`).
 
+## Move a set of furniture as one
+
+`group <name> <id> ...` puts pieces that go together in one group (a bar and its stools, a bed with its nightstands and lamps). Then `move <name> dx dy` and `turn <name> 90` act on all of them, and on the plan dragging one drags the group (Alt drags only that one). `group` lists the groups with the box around each; `ungroup <name>` undoes it.
+
 ## Cameras, lights and other layers
 
 Every object is in a layer: `camera` in `cameras`, `floodlight`, `pendant` and `sconce` in `lights`, `sensor` and `fence` in `security`, `outlet` and `switch` in `electrical`, `hub` in `automation`, trees in `garden`. `layer=` moves one to another or to a layer of your own.

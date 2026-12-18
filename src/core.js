@@ -377,6 +377,7 @@ const KIND = table({
   z: 'number',
   accent: 'color',
   layer: 'key',
+  group: 'key',
   target: 'point',
   fov: 'positive',
   range: 'positive',
@@ -397,7 +398,21 @@ const PLACED = ['level', 'x', 'y', 'w', 'h', 'rot', 'floor', 'label'];
 export const FIELDS = table({
   room: [...COMMON, ...PLACED, 'ceilingHeight', 'ceilingFinish', 'openTo'],
   outdoor: [...COMMON, ...PLACED],
-  object: [...COMMON, ...PLACED, 'height', 'color', 'kind', 'facing', 'z', 'accent', 'layer', 'target', 'fov', 'range'],
+  object: [
+    ...COMMON,
+    ...PLACED,
+    'height',
+    'color',
+    'kind',
+    'facing',
+    'z',
+    'accent',
+    'layer',
+    'target',
+    'fov',
+    'range',
+    'group',
+  ],
   door: [...COMMON, 'level', 'x', 'y', 'w', 'rot', 'opens', 'side', 'flip', 'height', 'color'],
   window: [...COMMON, 'room', 'wall', 'w', 'center', 'sill', 'top', 'full', 'open'],
 });
@@ -558,7 +573,7 @@ export function checkValue(field, value) {
     case 'key':
       return typeof value === 'string' && LAYER_KEY.test(value)
         ? null
-        : `${field}: lowercase letters, digits and hyphens, like cameras or lights (got ${JSON.stringify(value)})`;
+        : `${field}: lowercase letters, digits and hyphens, like ${field === 'group' ? 'gourmet-bar' : 'cameras or lights'} (got ${JSON.stringify(value)})`;
     case 'point':
       return Array.isArray(value) && value.length === 2 && value.every(v => typeof v === 'number' && Number.isFinite(v))
         ? null
@@ -2139,6 +2154,47 @@ function swing(d, rooms) {
   return { opensInto: into ? into.id : 'outside', hinge: r3(hinge) };
 }
 
+const TURN = ['y+', 'x-', 'y-', 'x+']; // a quarter turn clockwise on the plan (y down) takes each to the next
+/**
+ * Objects turned by quarter turns clockwise on the plan (y grows down the screen), together, about the centre of
+ * the box around them all: a group keeps its shape. Each one's centre turns about that point, its front (`facing`)
+ * and its `target` turn with it, and an object at 0°/90°/180°/270° stays at 0° with w and h as its new box (so a
+ * piece drawn by kind keeps its front). Returns new copies; `items` is not changed.
+ */
+export function turnObjects(items, quarters = 1) {
+  const q = ((Math.round(quarters) % 4) + 4) % 4;
+  if (!q || !items.length) return items.map(r => ({ ...r }));
+  const bs = items.map(box),
+    cx = (Math.min(...bs.map(b => b[0])) + Math.max(...bs.map(b => b[2]))) / 2,
+    cy = (Math.min(...bs.map(b => b[1])) + Math.max(...bs.map(b => b[3]))) / 2;
+  const turn = (x, y) => {
+    let dx = x - cx,
+      dy = y - cy;
+    for (let i = 0; i < q; i++) [dx, dy] = [-dy, dx];
+    return [r3(cx + dx), r3(cy + dy)];
+  };
+  return items.map((r, i) => {
+    const o = { ...r };
+    [o.x, o.y] = turn(r.x, r.y);
+    const rot = (((r.rot || 0) % 360) + 360) % 360;
+    if (rot % 90 === 0) {
+      const [a, b, c, e] = bs[i],
+        w = c - a,
+        h = e - b;
+      [o.w, o.h] = q % 2 ? [r3(h), r3(w)] : [r3(w), r3(h)];
+      delete o.rot;
+      if (r.rot !== undefined) o.rot = 0;
+    } else o.rot = (rot + 90 * q) % 360;
+    if (r.facing || r.kind) {
+      const f = TURN.indexOf(r.facing || 'y+');
+      o.facing = TURN[(f + q) % 4];
+      if (o.facing === 'y+' && !r.facing) delete o.facing;
+    }
+    if (Array.isArray(r.target)) o.target = turn(r.target[0], r.target[1]);
+    return o;
+  });
+}
+
 export function summaryData(house, items, scenario = null) {
   const lot = (house && house.lot) || {},
     builds = buildLevels(house, items),
@@ -2199,6 +2255,7 @@ export function summaryData(house, items, scenario = null) {
         ...(r.z ? { z: r.z } : {}),
         ...(r.layer || r.kind ? { layer: layerOf(r) } : {}),
         ...(r.target ? { target: r.target } : {}),
+        ...(r.group ? { group: r.group } : {}),
       })),
     doors: items
       .filter(r => isDoor(r) && onPlan(r))
@@ -2288,7 +2345,8 @@ export function summary(house, items, scenario) {
       (r.kind ? ` ${r.kind} facing ${r.facing}` : '') +
       (r.z ? ` z ${r.z}` : '') +
       (r.layer && r.layer !== 'furniture' ? ` layer ${r.layer}` : '') +
-      (r.target ? ` looks at ${r.target.join(',')}` : ''),
+      (r.target ? ` looks at ${r.target.join(',')}` : '') +
+      (r.group ? ` group ${r.group}` : ''),
   );
   sec(
     'doors',

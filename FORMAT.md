@@ -74,6 +74,7 @@ A history file is `<date>-<time>[-v<version>][-<origin>].json`: the version and 
 | `accent` | the second colour: frame, legs, top, headboard, pot |
 | `layer` | the layer it belongs to, when not its kind's: `furniture`, `garden`, `cameras`, `security`, `lights`, `electrical`, `automation`, `network`, `plumbing`, `climate`, or a key of your own (lowercase letters, digits and hyphens) |
 | `target` | `[x, y]`: where a camera looks or a floodlight points. The piece turns to it, and a fan shows what it covers |
+| `group` | a name (lowercase letters, digits and hyphens) shared by objects that move and turn as one: `group`, `move <group>`, `turn <group>`, and dragging one on the plan (Alt drags only that one) |
 | `fov`, `range` | the fan of a camera or floodlight: its angle in degrees (1 to 360) and its reach in metres. Without them, 90° and 12 m for a camera, 60° and 10 m for a floodlight |
 
 **Layers.** Every object is in one layer: its `layer`, else its kind's (`camera` is in `cameras`, `pendant` in `lights`, `tree` in `garden`), else `furniture`. Both pages have a *Layers* menu that shows or hides each one, and the 3D page a *Night* switch that dims the sun and turns the lights on. The address can set them: `?hide=furniture,garden`, `?only=cameras`, `?night=1` (`render --hide`, `--only`, `--night`).

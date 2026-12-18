@@ -102,6 +102,10 @@ const en = {
   kind: 'Drawn as',
   layersTitle: 'Layers',
   night: 'Night: lights on',
+  group: 'Group',
+  noGroup: 'none',
+  groupHint: 'Dragging moves the {0} pieces of the group; Alt+drag moves only this one.',
+  turnGroup: 'Turn group 90°',
   layers: {
     furniture: 'Furniture',
     garden: 'Garden',
@@ -330,6 +334,10 @@ const ptBR = {
   kind: 'Desenho',
   layersTitle: 'Camadas',
   night: 'Noite: luzes acesas',
+  group: 'Grupo',
+  noGroup: 'nenhum',
+  groupHint: 'Arrastar move as {0} peças do grupo; Alt+arrastar move só esta.',
+  turnGroup: 'Girar grupo 90°',
   layers: {
     furniture: 'Móveis',
     garden: 'Jardim',

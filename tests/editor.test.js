@@ -109,3 +109,70 @@ test('a room and the door it carries are saved together, or not at all', { timeo
   assert.ok(await until(() => item('d-bedroom').y !== 8), 'the door went with its side');
   await p.close();
 });
+
+test(
+  'dragging an object drags its group, Alt drags only it, and the group turns as one',
+  { timeout: 60000 },
+  async t => {
+    if (skip) return t.skip(skip);
+    open(dir).change('current', c => {
+      c.items.push(
+        {
+          id: 'bar',
+          name: 'Bar',
+          type: 'object',
+          onPlan: true,
+          photos: [],
+          notes: '',
+          order: 90,
+          kind: 'bar',
+          x: 2,
+          y: 14,
+          w: 2,
+          h: 0.6,
+          rot: 0,
+          group: 'bar-set',
+        },
+        {
+          id: 'stool',
+          name: 'Stool',
+          type: 'object',
+          onPlan: true,
+          photos: [],
+          notes: '',
+          order: 91,
+          kind: 'stool',
+          x: 2,
+          y: 14.6,
+          w: 0.4,
+          h: 0.4,
+          rot: 0,
+          group: 'bar-set',
+        },
+      );
+    });
+    const p = await b.newPage({ viewport: { width: 1400, height: 900 } });
+    const errors = [];
+    p.on('pageerror', e => errors.push(e.message));
+    await p.goto(base + 'plan.html');
+    await p.waitForFunction(() => window.floorplan3d && window.floorplan3d.ready > 0);
+    const [b0, s0] = [item('bar'), item('stool')];
+    await drag(p, 'bar', 100);
+    assert.ok(await until(() => item('bar').x !== b0.x && item('stool').x !== s0.x), 'both saved');
+    const [b1, s1] = [item('bar'), item('stool')];
+    assert.ok(Math.abs(b1.x - b0.x - (s1.x - s0.x)) < 0.002, 'by the same distance');
+    assert.equal(s1.y, s0.y);
+    await p.keyboard.down('Alt');
+    await drag(p, 'stool', 80);
+    await p.keyboard.up('Alt');
+    assert.ok(await until(() => item('stool').x !== s1.x), 'Alt: the stool moved');
+    assert.equal(item('bar').x, b1.x, 'and the bar stayed');
+    // the group turns about its centre: the stool goes from in front of the bar to its left
+    await p.locator('g.room[data-id="bar"] .rb').click();
+    await p.click('#b-g90');
+    assert.ok(await until(() => item('bar').facing === 'x-' && item('stool').facing === 'x-'), 'both turned');
+    assert.deepEqual([item('bar').w, item('bar').h], [0.6, 2]);
+    assert.deepEqual(errors, []);
+    await p.close();
+  },
+);

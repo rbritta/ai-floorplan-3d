@@ -26,6 +26,8 @@ Each feature has a fixed number. A new feature goes at the end of its group with
 | F1.16 | Straight walls: a side shared with another room keeps its wall on the line for its whole length; the inside measure of each room | `core.build`, `summary`, `edge --inside` | ✅ |
 | F1.17 | A room from its edges, as `summary` gives them: `x0`, `x1`, `y0`, `y1` instead of centre and size | `add`, `set` | ✅ |
 | F1.18 | Which room a door opens into, and where its hinge is; a door added where two storeys meet asks for its level | `summary`, `add door` | ✅ |
+| F1.19 | Groups of objects that move and turn as one (a bar and its stools, a bed and its nightstands): dragging one drags the group, Alt drags only it | `group`, `ungroup`, `move <group>`, `turn`, editor | ✅ |
+| F1.20 | Turn an object or a group a quarter turn: places, fronts and targets turn about the group's centre | `turn`, editor (R, *Turn group 90°*) | ✅ |
 
 ## F2 Measuring and checking
 

@@ -31,6 +31,7 @@ import {
   floorOf,
   ceilingOf,
   esc,
+  turnObjects,
 } from './core.js';
 import { furnitureParts, heightOf, KINDS, layerOf } from './furniture.js';
 import { layersMenu, layerInfo } from './layers.js';
@@ -203,7 +204,7 @@ function roomSvg(r, s, k, hs) {
       hd += `<rect data-h="${sx},${sy}" x="${sx * hw - q / 2}" y="${sy * hh - q / 2}" width="${q}" height="${q}" class="hd"/>`;
     hd += `<line x1="0" y1="${-hh}" x2="0" y2="${ry}" class="hl"/><circle data-h="rot" cx="0" cy="${ry}" r="${q * 0.65}" class="hd hr"/>`;
   }
-  return `<g class="room${isObject(r) ? ' obj' : ''}${s ? ' sel' : ''}" data-id="${esc(r.id)}" transform="translate(${r.x * U} ${r.y * U}) rotate(${rot})">${mk}<rect x="${(-r.w / 2) * U}" y="${(-r.h / 2) * U}" width="${r.w * U}" height="${r.h * U}" style="fill:${c};stroke:${c}" class="rb"${ma}/>${isObject(r) && r.kind && r.kind !== 'box' ? pieces(r, rot) : ''}<g transform="rotate(${-rot})" class="rt"><text y="${-fs * 0.15}" style="font-size:${fs}px">${esc(r.name)}</text><text y="${fs * 0.95}" style="font-size:${fs * 0.78}px" class="dm">${f2(r.w)} × ${f2(r.h)}</text></g>${hd}</g>`;
+  return `<g class="room${isObject(r) ? ' obj' : ''}${s ? ' sel' : ''}${!s && mateOfSel(r) ? ' mate' : ''}" data-id="${esc(r.id)}" transform="translate(${r.x * U} ${r.y * U}) rotate(${rot})">${mk}<rect x="${(-r.w / 2) * U}" y="${(-r.h / 2) * U}" width="${r.w * U}" height="${r.h * U}" style="fill:${c};stroke:${c}" class="rb"${ma}/>${isObject(r) && r.kind && r.kind !== 'box' ? pieces(r, rot) : ''}<g transform="rotate(${-rot})" class="rt"><text y="${-fs * 0.15}" style="font-size:${fs}px">${esc(r.name)}</text><text y="${fs * 0.95}" style="font-size:${fs * 0.78}px" class="dm">${f2(r.w)} × ${f2(r.h)}</text></g>${hd}</g>`;
 }
 function doorSvg(r, s, k) {
   const w = r.w * U,
@@ -443,9 +444,15 @@ function editor() {
             T.facing,
             WALLS.map(w => [w, T.walls[w]]),
             r.facing || 'y+',
-          )}${num('z', T.above, r.z || 0, 0.05)}</div>`
+          )}${num('z', T.above, r.z || 0, 0.05)}<label>${esc(T.group)}<input id="f-group" data-k="group" list="f-groups" value="${esc(r.group || '')}" placeholder="${esc(T.noGroup)}"></label><datalist id="f-groups">${groupNames()
+            .map(g => `<option value="${esc(g)}">`)
+            .join(
+              '',
+            )}</datalist></div>${r.group ? `<p class="gh">${esc(fill(T.groupHint, matesOf(r).length + 1))}</p>` : ''}`
         : '') +
-      bts(`<button id="b-90">${esc(T.rotate90)}</button>`);
+      bts(
+        `<button id="b-90">${esc(T.rotate90)}</button>${isObject(r) && r.group ? `<button id="b-g90">${esc(T.turnGroup)}</button>` : ''}`,
+      );
   }
   el.innerHTML = `<div class="edh"><i class="dot" style="background:${color(r)}"></i><input id="f-name" data-k="name" value="${esc(r.name)}" aria-label="${esc(T.name)}"></div>${fields}
   <div class="lbl" style="margin:14px 0 6px">${esc(T.photos)}${readOnly ? '' : `<button id="b-ph" class="lk">${esc(T.editPhotos)}</button>`}</div>
@@ -723,12 +730,53 @@ function toggle(k) {
   save(sel);
   renderAll();
 }
+/** The objects in the same group as the selected one (not itself). */
+const matesOf = r =>
+  r && isObject(r) && r.group ? plan().filter(o => isObject(o) && o.group === r.group && o.id !== r.id) : [];
+const mateOfSel = r => {
+  const s = sel && R[sel];
+  return !!(s && isObject(r) && isObject(s) && s.group && r.group === s.group);
+};
+/** Existing group names, for the editor's list. */
+const groupNames = () =>
+  [
+    ...new Set(
+      Object.values(R)
+        .filter(o => isObject(o) && o.group)
+        .map(o => o.group),
+    ),
+  ].sort();
+/** A group name as the file keeps it: lowercase letters, digits and hyphens. */
+const groupKey = v =>
+  String(v || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 32);
 function rotate90() {
   const r = R[sel];
   if (!r || isWindow(r)) return;
   push(sel, r);
-  r.rot = ((r.rot || 0) + 90) % 360;
+  // a piece drawn by kind turns its front with it, so it does not stand sideways in its box
+  if (isObject(r) && r.kind && r.kind !== 'box') R[sel] = turnObjects([r], 1)[0];
+  else r.rot = ((r.rot || 0) + 90) % 360;
   save(sel);
+  renderAll();
+}
+/** The selected object's whole group, a quarter turn clockwise about its centre, as one undo step and one save. */
+function turnGroup() {
+  const r = R[sel];
+  if (!r || !r.group) return;
+  const list = [r, ...matesOf(r)],
+    turned = turnObjects(list, 1);
+  let g;
+  list.forEach((o, i) => {
+    g = push(o.id, o, g);
+    R[o.id] = turned[i];
+    save(o.id);
+  });
   renderAll();
 }
 function duplicate() {
@@ -871,7 +919,11 @@ svg.addEventListener('pointerdown', e => {
       const lx = (p.x - r.x) * cs + (p.y - r.y) * sn,
         ly = -(p.x - r.x) * sn + (p.y - r.y) * cs;
       drag = { t: 'rs', id, sx, sy, ox: sx ? lx - (sx * r.w) / 2 : 0, oy: sy ? ly - (sy * r.h) / 2 : 0 };
-    } else drag = { t: 'mv', id, dx: p.x - r.x, dy: p.y - r.y };
+    } else {
+      drag = { t: 'mv', id, dx: p.x - r.x, dy: p.y - r.y };
+      // an object in a group drags its group along; Alt drags only this one
+      if (!e.altKey && matesOf(r).length) drag.mates = matesOf(r).map(cp);
+    }
     drag.o = cp(r);
     if (isRoom(r) && drag.t !== 'none') drag.carry = openingsHere();
   } else drag = { t: 'pan', cx: e.clientX, cy: e.clientY, v: { ...vb } };
@@ -895,8 +947,14 @@ svg.addEventListener('pointermove', e => {
   if (!r) return;
   const p = P(e);
   drag.moved = true;
-  if (drag.t === 'mv') [r.x, r.y] = snapPos(r, p.x - drag.dx, p.y - drag.dy);
-  else if (drag.t === 'rot') {
+  if (drag.t === 'mv') {
+    [r.x, r.y] = snapPos(r, p.x - drag.dx, p.y - drag.dy);
+    for (const m of drag.mates || [])
+      if (R[m.id]) {
+        R[m.id].x = r3(m.x + r.x - drag.o.x);
+        R[m.id].y = r3(m.y + r.y - drag.o.y);
+      }
+  } else if (drag.t === 'rot') {
     let a = (Math.atan2(p.y - r.y, p.x - r.x) * 180) / Math.PI + 90;
     a = e.shiftKey ? Math.round(a) : Math.round(a / 5) * 5;
     r.rot = ((a % 360) + 360) % 360;
@@ -920,6 +978,7 @@ const up = () => {
     const group = push(d.id, d.o);
     save(d.id);
     if (d.carry) keepCarried(d.carry, group);
+    if (d.mates) keepCarried(d.mates, group);
   }
   renderAll();
 };
@@ -1070,6 +1129,7 @@ ed.addEventListener('input', e => {
     r = R[sel];
   if (!k || !r || e.target.tagName === 'SELECT' || e.target.type === 'checkbox') return;
   if (k === 'name' || k === 'notes') r[k] = e.target.value;
+  else if (k === 'group') return;
   else {
     const t = String(e.target.value).replace(',', '.');
     if (t === '' && !['x', 'y', 'w', 'h'].includes(k)) {
@@ -1090,6 +1150,11 @@ ed.addEventListener('change', e => {
   if (!k || !r) return;
   if (e.target.tagName === 'SELECT' || k === 'name' || k === 'notes') r[k] = e.target.value;
   if (e.target.tagName === 'SELECT' && e.target.value === '') delete r[k];
+  if (k === 'group') {
+    const g = groupKey(e.target.value);
+    if (g) r.group = g;
+    else delete r.group;
+  }
   if (e.target.type === 'checkbox') {
     if (e.target.checked) r[k] = true;
     else delete r[k];
@@ -1107,12 +1172,13 @@ ed.addEventListener('change', e => {
     LEVEL = levelOf(r, R);
     levelPicker();
     renderAll();
-  } else if (e.target.tagName === 'SELECT' || e.target.type === 'checkbox') renderAll();
+  } else if (e.target.tagName === 'SELECT' || e.target.type === 'checkbox' || k === 'group') renderAll();
 });
 ed.addEventListener('click', e => {
   const b = e.target.closest('button');
   if (!b) return;
   if (b.id === 'b-90') rotate90();
+  else if (b.id === 'b-g90') turnGroup();
   else if (b.id === 'b-dup') duplicate();
   else if (b.id === 'b-pl') putOnOff(sel);
   else if (b.id === 'b-side') toggle('side');

@@ -34,6 +34,7 @@ import {
   ITEM_ID,
 } from '../core.js';
 import { layerOf } from '../furniture.js';
+import { targets } from './groups.js';
 
 const EDGE_KEYS = ['x0', 'y0', 'x1', 'y1'];
 /** A floor= must be one of the materials the scenario sees (the house's and its own). */
@@ -84,12 +85,13 @@ const itemLine = r => {
   const [a, b, c, e] = box(r);
   // an object: what it is drawn as, where its front looks, how high it starts and its layer, when not the defaults
   const what =
-    r.type === 'object' && (r.kind || r.z || r.layer)
+    r.type === 'object' && (r.kind || r.z || r.layer || r.group)
       ? `  [${[
           r.kind,
           r.facing && r.facing !== 'y+' ? `facing ${r.facing}` : '',
           r.z ? `z ${r.z}` : '',
           layerOf(r) !== 'furniture' ? layerOf(r) : '',
+          r.group ? `group ${r.group}` : '',
         ]
           .filter(Boolean)
           .join(' ')}]`
@@ -161,16 +163,17 @@ export default [
   {
     name: 'items',
     group: 'Read',
-    usage: 'items [--type T] [--layer L]',
+    usage: 'items [--type T] [--layer L] [--group G]',
     help: 'lists the items (--layer: the objects of one layer, such as cameras or lights)',
-    options: { type: 'text', layer: 'text' },
+    options: { type: 'text', layer: 'text', group: 'text' },
     run: ({ house, scenarioId, opts, out }) => {
       if (opts.type && !TYPES[opts.type])
         throw fail(`unknown type: ${opts.type}; types: ${Object.keys(TYPES).join(', ')}`);
       const l = house()
         .scenario(scenarioId())
         .items.filter(r => !opts.type || r.type === opts.type)
-        .filter(r => !opts.layer || (r.type === 'object' && layerOf(r) === opts.layer));
+        .filter(r => !opts.layer || (r.type === 'object' && layerOf(r) === opts.layer))
+        .filter(r => !opts.group || r.group === opts.group);
       out(l.map(itemLine).join('\n') || 'none', l);
     },
   },
@@ -266,16 +269,28 @@ export default [
     name: 'move',
     group: 'Change',
     writes: true,
-    usage: 'move <id> <dx> <dy>',
-    help: 'shifts by metres (a window slides along its wall)',
+    usage: 'move <id or group> <dx> <dy> [--group]',
+    help: 'shifts by metres (a window slides along its wall; a group moves as one)',
+    more: 'An id that is also in a group moves alone; --group moves its whole group. group lists the groups.',
     args: [3, 3],
-    run: ({ args, change, done, house }) => {
+    options: { group: 'bool' },
+    run: ({ args, opts, change, done, house }) => {
       const dx = toNumber(args[1]),
         dy = toNumber(args[2]);
       if (!Number.isFinite(dx) || !Number.isFinite(dy)) throw fail('move <id> <dx> <dy>: two numbers in metres');
       let moved = [],
         ls = '';
+      let many = null;
       const r = change(c => {
+        const t = byId(c, args[0]) && !opts.group ? null : targets(c, args[0], !!opts.group);
+        if (t) {
+          for (const it of t.items) {
+            it.x = r3(it.x + dx);
+            it.y = r3(it.y + dy);
+          }
+          many = t;
+          return;
+        }
         const item = need(c, args[0]),
           all = c.items.map(x => ({ ...x }));
         if (isWindow(item)) {
@@ -293,6 +308,10 @@ export default [
         moved = carry(c, before, house().house);
         ls = lShapes(all, c.items);
       });
+      if (many)
+        return done(`group ${many.group} moved (${many.items.map(i => i.id).join(', ')})`, r, {
+          moved: many.items.map(i => i.id),
+        });
       done(`${args[0]} moved${carried(moved)}${ls}`, r, { carried: moved });
     },
   },
