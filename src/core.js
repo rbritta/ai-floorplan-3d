@@ -378,6 +378,7 @@ const KIND = table({
   accent: 'color',
   layer: 'key',
   group: 'key',
+  model: 'key',
   target: 'point',
   fov: 'positive',
   range: 'positive',
@@ -412,6 +413,7 @@ export const FIELDS = table({
     'fov',
     'range',
     'group',
+    'model',
   ],
   door: [...COMMON, 'level', 'x', 'y', 'w', 'rot', 'opens', 'side', 'flip', 'height', 'color'],
   window: [...COMMON, 'room', 'wall', 'w', 'center', 'sill', 'top', 'full', 'open'],
@@ -573,7 +575,7 @@ export function checkValue(field, value) {
     case 'key':
       return typeof value === 'string' && LAYER_KEY.test(value)
         ? null
-        : `${field}: lowercase letters, digits and hyphens, like ${field === 'group' ? 'gourmet-bar' : 'cameras or lights'} (got ${JSON.stringify(value)})`;
+        : `${field}: lowercase letters, digits and hyphens, like ${field === 'group' ? 'gourmet-bar' : field === 'model' ? 'car-sedan' : 'cameras or lights'} (got ${JSON.stringify(value)})`;
     case 'point':
       return Array.isArray(value) && value.length === 2 && value.every(v => typeof v === 'number' && Number.isFinite(v))
         ? null
@@ -2256,6 +2258,7 @@ export function summaryData(house, items, scenario = null) {
         ...(r.layer || r.kind ? { layer: layerOf(r) } : {}),
         ...(r.target ? { target: r.target } : {}),
         ...(r.group ? { group: r.group } : {}),
+        ...(r.model ? { model: r.model } : {}),
       })),
     doors: items
       .filter(r => isDoor(r) && onPlan(r))
@@ -2346,7 +2349,8 @@ export function summary(house, items, scenario) {
       (r.z ? ` z ${r.z}` : '') +
       (r.layer && r.layer !== 'furniture' ? ` layer ${r.layer}` : '') +
       (r.target ? ` looks at ${r.target.join(',')}` : '') +
-      (r.group ? ` group ${r.group}` : ''),
+      (r.group ? ` group ${r.group}` : '') +
+      (r.model ? ` model ${r.model}` : ''),
   );
   sec(
     'doors',

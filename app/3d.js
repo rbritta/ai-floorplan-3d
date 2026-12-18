@@ -215,6 +215,76 @@ function solid(p, z, m) {
   G.add(b);
   return b;
 }
+// ---------- models: glTF from models/<key>.glb (src/models.js puts them in metres, y up, front to +z) ----------
+const MODELS = new Map();
+let loadingModels = 0,
+  loaderP = null;
+/** The glTF loader, a plain script loaded the first time a model is needed. */
+const gltfLoader = () =>
+  loaderP ||
+  (loaderP = new Promise((ok, ko) => {
+    if (THREE.GLTFLoader) return ok(new THREE.GLTFLoader());
+    const s = document.createElement('script');
+    s.src = 'vendor/GLTFLoader.js';
+    s.onload = () => ok(new THREE.GLTFLoader());
+    s.onerror = () => ko(new Error('vendor/GLTFLoader.js did not load'));
+    document.head.appendChild(s);
+  }));
+/** { scene } once loaded; until then (or when it fails) the object is drawn by its kind or as a block. */
+function wantModel(key) {
+  if (MODELS.has(key)) return MODELS.get(key);
+  const e = { scene: null, failed: false };
+  MODELS.set(key, e);
+  loadingModels++;
+  gltfLoader()
+    .then(l => new Promise((ok, ko) => l.load('models/' + encodeURIComponent(key) + '.glb', ok, undefined, ko)))
+    .then(g => {
+      e.scene = g.scene;
+      e.scene.traverse(o => {
+        if (o.isMesh) {
+          o.castShadow = true;
+          o.receiveShadow = true;
+        }
+      });
+    })
+    .catch(err => {
+      e.failed = true;
+      console.warn(`model ${key}:`, (err && err.message) || err);
+    })
+    .finally(() => {
+      loadingModels--;
+      rebuild();
+    });
+  return e;
+}
+const FACE_Y = { 'y+': 0, 'x+': Math.PI / 2, 'y-': Math.PI, 'x-': -Math.PI / 2 };
+/** A model in the object's box: as big as fits (its proportions kept), on its floor plus z, its front to facing. */
+function placeModel(r, src, z) {
+  const [x0, y0, x1, y1] = box(r),
+    f = r.facing || 'y+',
+    side = f[0] === 'x',
+    across = side ? y1 - y0 : x1 - x0,
+    deep = side ? x1 - x0 : y1 - y0;
+  const inner = src.clone(true),
+    bb = new THREE.Box3().setFromObject(inner),
+    sz = bb.getSize(new THREE.Vector3());
+  if (!(sz.x > 0 && sz.y > 0 && sz.z > 0)) return false;
+  inner.position.set(-(bb.min.x + bb.max.x) / 2, -bb.min.y, -(bb.min.z + bb.max.z) / 2);
+  const o = new THREE.Group();
+  o.add(inner);
+  o.scale.setScalar(Math.min(across / sz.x, deep / sz.z, heightOf(r) / sz.y));
+  o.rotation.y = FACE_Y[f] || 0;
+  o.position.set((x0 + x1) / 2, z + (Number(r.z) || 0), (y0 + y1) / 2);
+  o.name = `${r.id} model ${r.model}`;
+  o.traverse(m => {
+    if (m.isMesh) {
+      m.userData.id = r.id;
+      m.userData.shared = true; // its geometry belongs to the loaded model: not disposed on a rebuild
+    }
+  });
+  G.add(o);
+  return true;
+}
 const tag = (m, id) => {
   if (!m) return;
   m.userData.id = id;
@@ -227,7 +297,7 @@ const area = r => r.w * r.h;
 function build() {
   scene.remove(G);
   G.traverse(o => {
-    if (o.geometry) o.geometry.dispose();
+    if (o.geometry && !o.userData.shared) o.geometry.dispose();
   });
   G = new THREE.Group();
   G.name = 'house';
@@ -294,6 +364,10 @@ function build() {
     // objects: a plain block, or the parts of a piece of furniture (src/furniture.js)
     for (const r of all.filter(r => isObject(r) && here(r) && !LY.hidden(r))) {
       part = 'object';
+      if (r.model) {
+        const e = wantModel(r.model);
+        if (e.scene && placeModel(r, e.scene, z)) continue;
+      }
       if (!r.kind || r.kind === 'box') {
         const [a, bb, c, e] = box(r),
           z0 = z + (Number(r.z) || 0);
@@ -606,7 +680,7 @@ renderer.domElement.addEventListener('pointerup', e => {
   const b = renderer.domElement.getBoundingClientRect();
   mp.set(((e.clientX - b.left) / b.width) * 2 - 1, (-(e.clientY - b.top) / b.height) * 2 + 1);
   ray.setFromCamera(mp, cam);
-  const h = ray.intersectObjects(G.children, false).find(x => x.object.userData.id);
+  const h = ray.intersectObjects(G.children, true).find(x => x.object.userData.id);
   sel = h ? h.object.userData.id : null;
   paint();
   panel();
@@ -693,10 +767,13 @@ function loop() {
 }
 
 let tb = 0,
-  ready = 0;
+  ready = 0,
+  pendingBuild = false;
 const rebuild = () => {
   clearTimeout(tb);
+  pendingBuild = true;
   tb = setTimeout(() => {
+    pendingBuild = false;
     if (inside) {
       const p = cam.position.clone(),
         t = ctl.target.clone();
@@ -833,6 +910,10 @@ window.floorplan3d = {
   },
   get ready() {
     return ready;
+  },
+  /** Models still loading: a picture waits for them. */
+  get loading() {
+    return loadingModels + (pendingBuild ? 1 : 0);
   },
   get items() {
     return Object.values(R);

@@ -20,18 +20,20 @@ import {
 } from '../core.js';
 import { FURNITURE, PRESETS, LAYERS, KINDS, FACINGS, layerOf, heightOf } from '../furniture.js';
 import { pairs } from './plan.js';
+import { readModels } from '../models.js';
 
 const size3 = s => s.map(n => fmt(n)).join(' × ');
 const OPPOSITE = { 'x-': 'x+', 'x+': 'x-', 'y-': 'y+', 'y+': 'y-' };
 
-/** What a name stands for: a preset (kind and size) or a kind (its usual size). */
-function piece(name) {
+/** What a name stands for: a model of the house (its real size), a preset (kind and size) or a kind (its usual size). */
+function piece(name, models = {}) {
+  if (models[name]) return { model: name, kind: models[name].kind, size: models[name].size };
   if (PRESETS[name]) return { preset: name, ...PRESETS[name] };
   if (FURNITURE[name]) return { kind: name, size: FURNITURE[name].size };
   const all = [...KINDS, ...Object.keys(PRESETS)],
     near = all.filter(k => k.startsWith(String(name).slice(0, 3)));
   throw fail(
-    `no kind or preset "${name}"${near.length ? ` (did you mean ${near.slice(0, 4).join(', ')}?)` : ''}: furniture lists them`,
+    `no model, kind or preset "${name}"${near.length ? ` (did you mean ${near.slice(0, 4).join(', ')}?)` : ''}: models and furniture list them`,
   );
 }
 
@@ -87,7 +89,7 @@ function sticksOut(faces, me) {
 
 /** Where a piece goes above the floor when z= is not given: the preset's, the kind's, or under the ceiling. */
 function zFor(p, room, h, height) {
-  const k = FURNITURE[p.kind];
+  const k = FURNITURE[p.kind] || {};
   if (p.z != null) return { z: p.z };
   if (k.z != null) return { z: k.z };
   if (k.mount === 'ceiling' && room && isRoom(room))
@@ -166,13 +168,14 @@ export default [
     group: 'Change',
     writes: true,
     usage:
-      'place <id> <kind|preset> room=<id> [wall=x-|x+|y-|y+] [at=start|center|end|<m>] [gap=<m>] [field=value ...]',
+      'place <id> <kind|preset|model> room=<id> [wall=x-|x+|y-|y+] [at=start|center|end|<m>] [gap=<m>] [field=value ...]',
     help: 'puts a piece against a wall of a room (or in its middle), at its usual size, facing into the room',
     more:
       'wall= is the wall its back goes against; it then faces into the room. at= slides it along that wall: start (the\n' +
       'corner at the lower x or y), end, center (the default), or metres from that corner to the piece. gap= leaves\n' +
       'space between the wall and its back. Without wall= it stands in the middle of the room (or at x= y=), facing y+\n' +
       'unless facing= says. across= deep= height= change the size; any object field goes along (name=, color=, z=, layer=).\n' +
+      'A model of the house (models lists them) goes in at its real size and is drawn from its glTF file in 3D.\n' +
       'An id that exists is placed again, keeping its other fields. The answer says what it overlaps and where it sticks\n' +
       'out of the room.',
     args: [2, Infinity],
@@ -180,7 +183,7 @@ export default [
       const [id, what, ...rest] = args;
       if (!ITEM_ID.test(id))
         throw fail(`id "${id}": ASCII letters, digits, "-" and "_", starting with a letter or digit (e.g. bed-2)`);
-      const p = piece(what),
+      const p = piece(what, readModels(house().folder).models),
         raw = Object.fromEntries(
           rest.map(w => {
             const i = w.indexOf('=');
@@ -251,6 +254,8 @@ export default [
         const placed = {
           ...fields,
           kind: p.kind,
+          // a model draws the piece in 3D; a kind or preset placed over it takes it away
+          model: p.model,
           facing,
           x: r3(x),
           y: r3(y),
@@ -259,7 +264,7 @@ export default [
           rot: 0,
           // a preset brings its height; a kind changed on an existing piece drops the old one (its kind's applies)
           ...(fields.height === undefined
-            ? p.preset
+            ? p.preset || p.model
               ? { height: p.size[2] }
               : cur && cur.kind !== p.kind
                 ? { height: undefined }
@@ -280,6 +285,7 @@ export default [
           hit = overlaps(c.items, me),
           past = faces ? sticksOut(faces, me) : {};
         extra = {
+          ...(p.model ? { model: p.model } : {}),
           kind: p.kind,
           facing,
           x: [r3(a), r3(e)],

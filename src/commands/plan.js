@@ -35,6 +35,7 @@ import {
 } from '../core.js';
 import { layerOf } from '../furniture.js';
 import { targets } from './groups.js';
+import { readModels } from '../models.js';
 
 const EDGE_KEYS = ['x0', 'y0', 'x1', 'y1'];
 /** A floor= must be one of the materials the scenario sees (the house's and its own). */
@@ -229,6 +230,15 @@ export default [
       const img = h.baseImage && h.baseImage.file;
       if (img && isInnerPath(img) && !fs.existsSync(path.join(ctx.house().folder, img)))
         p.push({ level: 'warning', id: null, code: 'base-image', msg: `baseImage ${img} is not in the house folder` });
+      const models = readModels(ctx.house().folder).models;
+      for (const it of c.items)
+        if (it.model && !models[it.model])
+          p.push({
+            level: 'warning',
+            id: it.id,
+            code: 'no-model',
+            msg: `model ${it.model} is not in models/ (models lists them; model-add brings one in): drawn as its kind`,
+          });
       if (p.some(x => x.level === 'error' || (ctx.opts.strict && x.level === 'warning'))) ctx.exitCode = 2;
       ctx.out(
         p.length

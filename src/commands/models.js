@@ -1,0 +1,100 @@
+// Models: glTF files from elsewhere (a CC0 library, a model of the owner's own car) that objects use instead of the
+// drawn pieces. model-add brings one in (normalised to metres, y up, front to +z), models lists them, place and
+// set model=<key> use them.
+import { fail } from '../house.js';
+import { fmt } from '../core.js';
+import { readModels, addModel, removeModel } from '../models.js';
+import { KINDS } from '../furniture.js';
+
+const size3 = s => s.map(n => fmt(n)).join(' × ');
+const FRONTS = ['+z', '-z', '+x', '-x'];
+
+export default [
+  {
+    name: 'models',
+    group: 'Read',
+    usage: 'models [key]',
+    help: 'the 3D models of the house (models/), with their size, kind and licence',
+    args: [0, 1],
+    run: ({ args, house, out }) => {
+      const cat = readModels(house().folder).models;
+      if (args[0]) {
+        const e = cat[args[0]];
+        if (!e) throw fail(`no model "${args[0]}"; models: ${Object.keys(cat).join(', ') || 'none'}`, 404);
+        return out(JSON.stringify(e, null, 1), { key: args[0], ...e });
+      }
+      const keys = Object.keys(cat).sort();
+      out(
+        keys
+          .map(k => {
+            const e = cat[k];
+            return `${k.padEnd(20)} ${size3(e.size).padEnd(20)} ${(e.kind || '-').padEnd(9)} ${e.license || 'licence?'}  ${e.name !== k ? e.name : ''}`;
+          })
+          .join('\n') || 'no models (model-add brings one in)',
+        cat,
+      );
+    },
+  },
+  {
+    name: 'model-add',
+    group: 'House',
+    usage:
+      'model-add <file.glb|file.gltf|https://...> <key> [--name "..."] [--kind K] [--front +z|-z|+x|-x] [--up +y|+z] [--length M | --height M | --scale N] [--license "CC0"] [--author "..."] [--source "..."]',
+    help: 'brings a glTF model into the house: models/<key>.glb, in metres with its front to +z',
+    more:
+      "A .gltf comes in with its .bin and images packed into the one .glb. --front is the side the model's front looks\n" +
+      'to in the file (glTF: +z); --up +z for a model made z-up. The size: as the file says (glTF is in metres), or\n' +
+      '--length (its longest side across the floor), --height or --scale. --kind draws it on the plan, and while it\n' +
+      'loads in 3D, as that piece. Record --license and --author: a CC-BY model needs its author credited.\n' +
+      'Then: place <id> <key> room=... wall=..., or set <id> model=<key>. Draco, meshopt and KTX2 files are refused.',
+    args: [2, 2],
+    options: {
+      name: 'text',
+      kind: 'text',
+      front: 'text',
+      up: 'text',
+      length: 'number',
+      height: 'number',
+      scale: 'number',
+      license: 'text',
+      author: 'text',
+      source: 'text',
+    },
+    run: async ({ args, opts, house, out }) => {
+      const [src, key] = args;
+      if (opts.kind && !KINDS.includes(opts.kind))
+        throw fail(`--kind: one of ${KINDS.join(', ')} (furniture lists them)`);
+      if (opts.front && !FRONTS.includes(opts.front)) throw fail(`--front: ${FRONTS.join(', ')}`);
+      if ([opts.length, opts.height, opts.scale].filter(v => v != null).length > 1)
+        throw fail('--length, --height or --scale: one of them');
+      const e = await addModel(house().folder, src, key, opts);
+      const big = Math.max(...e.size),
+        warn =
+          big > 30
+            ? `; ${fmt(big)} m is a lot: centimetres? (--scale 0.01, or --length)`
+            : big < 0.05
+              ? `; ${fmt(big)} m is very small: --length or --height give it its real size`
+              : '';
+      out(
+        `model ${key} saved: ${size3(e.size)} m (across × deep × height), ${Math.round(e.bytes / 1024)} KB${e.license ? '' : '; no --license recorded'}${warn}`,
+        { ok: true, key, ...e },
+      );
+    },
+  },
+  {
+    name: 'model-remove',
+    group: 'House',
+    usage: 'model-remove <key>',
+    help: 'takes a model out of the house (refused while an object of any scenario uses it)',
+    args: [1, 1],
+    run: ({ args, house, out }) => {
+      const H = house(),
+        users = [];
+      for (const s of H.scenarios())
+        for (const it of H.scenario(s.id).items) if (it.model === args[0]) users.push(`${s.id}:${it.id}`);
+      if (users.length) throw fail(`${args[0]} is in use by ${users.join(', ')}: set <id> model= first`, 409);
+      removeModel(H.folder, args[0]);
+      out(`model ${args[0]} removed`, { ok: true, removed: args[0] });
+    },
+  },
+];

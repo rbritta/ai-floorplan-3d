@@ -28,6 +28,19 @@ Ready-made flows for the tasks that come up again and again. Every command is `n
 
 `group <name> <id> ...` puts pieces that go together in one group (a bar and its stools, a bed with its nightstands and lamps). Then `move <name> dx dy` and `turn <name> 90` act on all of them, and on the plan dragging one drags the group (Alt drags only that one). `group` lists the groups with the box around each; `ungroup <name>` undoes it.
 
+## Bring in a 3D model
+
+A drawn kind is a sketch; a glTF model looks like the real thing. Use one for what matters in a picture: the car, the sofa, a tree.
+
+1. Find one under a free licence, as `.glb` (or `.gltf` with its `.bin` and images next to it):
+   - **Poly Pizza** (poly.pizza): CC0 and CC-BY low-poly models; each page has a direct `static.poly.pizza/<id>.glb` link. The Quaternius furniture and cars there are CC0 and close to real size.
+   - **Poly Haven** (polyhaven.com, models): CC0, in metres, realistic; `api.polyhaven.com/files/<id>` gives the `.gltf` and its files.
+   - **Kenney** (kenney.nl, Furniture Kit) and **KayKit**: CC0 packs to download; small, so give them `--length` or `--height`.
+   - **Sketchfab**: many CC-BY models (credit the author), but a download needs an account: let the owner download it and give you the file.
+2. `model-add <file or address> <key> --kind <kind> --license "CC0 1.0" --author "..." --source <page>`. Read the size it answers (across × deep × height): a car is about 1.8 × 4.5 × 1.5. A model made in centimetres comes out 100 times too big (`--scale 0.01`); one with no real size takes `--length` (its longest side across the floor) or `--height`. If its front looks the wrong way in 3D, add it again with `--front -z`, `+x` or `-x`.
+3. `place <id> <key> room=<room> wall=<wall>` puts it at its real size, facing into the room, or `set <id> model=<key>` gives the model to a piece already there (it fits into that piece's box).
+4. `render --inside <room>` to check it. `models` lists the models of the house; `model-remove <key>` takes one away once no object uses it.
+
 ## Cameras, lights and other layers
 
 Every object is in a layer: `camera` in `cameras`, `floodlight`, `pendant` and `sconce` in `lights`, `sensor` and `fence` in `security`, `outlet` and `switch` in `electrical`, `hub` in `automation`, trees in `garden`. `layer=` moves one to another or to a layer of your own.

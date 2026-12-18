@@ -49,7 +49,7 @@ outdoor:
   … 6 more
 objects:
   pool-pump "Pool pump" object: x 13.95–14.65, y 23.95–24.6 (0.7 × 0.65 m), 0.46 m² height 0.8
-  … 16 more
+  … 20 more
 doors:
   d-entry "Front door" pivot 1.0 m on line x=13.4 from 4.2 to 5.2 between office and outside, opens into office (pivot at y=4.45)
   … 15 more

@@ -37,6 +37,7 @@ export async function connect({ onChange, onStatus = () => {}, onBack = () => {}
   const house = await get('house.json');
   if (!house) throw new Error('no house.json');
   house._photos = ((await get('photos/photos.json')) || {}).photos || null;
+  house._models = ((await get('models/models.json')) || {}).models || {};
   // 2. a static copy
   const site = await get('static.json');
   if (site) return staticCopy(house, site, onChange, onStatus, text);
@@ -55,6 +56,7 @@ export async function connect({ onChange, onStatus = () => {}, onBack = () => {}
 function server(info, onChange, onStatus, text, onBack) {
   const { house, readOnly } = info;
   house._photos = info.photos;
+  house._models = info.models || {};
   let scenarios = info.scenarios,
     sid = param('scenario') || info.defaultScenario,
     es = null,
@@ -72,7 +74,7 @@ function server(info, onChange, onStatus, text, onBack) {
     if (!r.ok) throw await failed(r);
     const i = await r.json();
     for (const k of Object.keys(house)) delete house[k];
-    Object.assign(house, i.house, { _photos: i.photos });
+    Object.assign(house, i.house, { _photos: i.photos, _models: i.models || {} });
     houseStale = false;
   };
   let codeSeen = '';

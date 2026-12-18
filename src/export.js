@@ -24,6 +24,7 @@ import {
 } from './core.js';
 import { ROOT, fail, readJson, insideFolder } from './house.js';
 import { readCatalog } from './photos.js';
+import { readModels } from './models.js';
 
 /** The level asked for (the lowest when none), or an error listing the levels there are. */
 export const pickLevel = (items, level) => {
@@ -282,10 +283,14 @@ export function staticCopy(H, dir, { photos = true, allPhotos = false, notes = f
   copy(path.join(ROOT, 'src', 'furniture.js'), 'furniture.js');
   write('house.json', JSON.stringify(clean(H.house), null, 1) + '\n');
   const list = H.scenarios().filter(s => !s.error),
-    shown = new Set();
+    shown = new Set(),
+    models = new Set();
   for (const s of list) {
     const c = readJson(path.join(H.folder, 'scenarios', s.id + '.json'));
-    for (const it of c.items || []) for (const f of it.photos || []) shown.add(f);
+    for (const it of c.items || []) {
+      for (const f of it.photos || []) shown.add(f);
+      if (it.model) models.add(it.model);
+    }
     write(`scenarios/${s.id}.json`, JSON.stringify(clean(c), null, 1) + '\n');
   }
   write(
@@ -320,6 +325,21 @@ export function staticCopy(H, dir, { photos = true, allPhotos = false, notes = f
       if (small && fs.existsSync(small)) copy(small, `photos/thumbs/${id}.jpg`);
     }
   }
+  // the models the scenarios use, with their catalog (where each came from and its licence)
+  const mc = readModels(H.folder).models,
+    mout = {};
+  for (const k of models) {
+    const e = mc[k],
+      f = e && isInnerPath(e.file || '') ? fromHouse(e.file) : null;
+    if (!f || !fs.existsSync(f)) {
+      skipped.push(`model ${k}`);
+      continue;
+    }
+    copy(f, e.file);
+    mout[k] = e;
+  }
+  if (Object.keys(mout).length)
+    write('models/models.json', JSON.stringify({ format: 1, models: mout }, null, 1) + '\n');
   const img = H.house.baseImage && H.house.baseImage.file;
   if (img) {
     const f = fromHouse(img);

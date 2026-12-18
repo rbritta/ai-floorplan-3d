@@ -187,6 +187,13 @@ export function privateWords(
     .filter(s => s && !s.startsWith('#'));
 }
 
+/** The JSON part of a .glb, as text. */
+function glbJson(buf) {
+  return buf.length >= 20 && buf.readUInt32LE(16) === 0x4e4f534a
+    ? buf.subarray(20, 20 + buf.readUInt32LE(12)).toString('utf8')
+    : '';
+}
+
 function publishedFiles(dir) {
   const list = args =>
     execFileSync('git', ['ls-files', '-z', ...args], { cwd: dir })
@@ -204,7 +211,9 @@ export function checkRepository(dir = root, { privates = privateWords() } = {}) 
   for (const f of files) {
     problems.push(...scanText(`path ${f}`, f, { privates }));
     if (BINARY.test(f) || SKIP.test(f)) continue;
-    problems.push(...scanText(f, readFileSync(join(dir, f), 'utf8'), { privates, language: !LOCALE.has(f) }));
+    // a 3D model: only its JSON part is text (names of meshes and materials, the generator, the copyright)
+    const text = f.endsWith('.glb') ? glbJson(readFileSync(join(dir, f))) : readFileSync(join(dir, f), 'utf8');
+    problems.push(...scanText(f, text, { privates, language: !LOCALE.has(f) }));
   }
   let messages = '';
   try {

@@ -62,7 +62,7 @@ A history file is `<date>-<time>[-v<version>][-<origin>].json`: the version and 
 | `ceilingFinish` | material of a lining under the ceiling (e.g. wood) |
 | `openTo` | list of ids: no wall between this room and those (both ways; the CLI writes both sides) |
 | `label` | `false` hides the name in 3D |
-| `height`, `color` | `object` only: its height and colour. Without `kind`, a box; planned: `model` (glTF) |
+| `height`, `color` | `object` only: its height and colour. Without `kind` or `model`, a box |
 
 **Objects drawn as furniture.** An object with `kind` is drawn as that piece, built from simple parts sized to its box, in 3D and from above on the plan. `furniture` lists the kinds with their usual size, and the presets (a kind with a size: `bed-queen`, `tv-65`, `pine-big`, `car-sedan`...); `place` puts one against a wall of a room at that size.
 
@@ -75,6 +75,7 @@ A history file is `<date>-<time>[-v<version>][-<origin>].json`: the version and 
 | `layer` | the layer it belongs to, when not its kind's: `furniture`, `garden`, `cameras`, `security`, `lights`, `electrical`, `automation`, `network`, `plumbing`, `climate`, or a key of your own (lowercase letters, digits and hyphens) |
 | `target` | `[x, y]`: where a camera looks or a floodlight points. The piece turns to it, and a fan shows what it covers |
 | `group` | a name (lowercase letters, digits and hyphens) shared by objects that move and turn as one: `group`, `move <group>`, `turn <group>`, and dragging one on the plan (Alt drags only that one) |
+| `model` | a key of `models/models.json`: in 3D the piece is that glTF model, scaled to fit its box (keeping its proportions), turned to `facing` and raised by `z`. The plan, and the 3D view while the file loads, draw its `kind`. `validate` warns about a key that is not there |
 | `fov`, `range` | the fan of a camera or floodlight: its angle in degrees (1 to 360) and its reach in metres. Without them, 90° and 12 m for a camera, 60° and 10 m for a floodlight |
 
 **Layers.** Every object is in one layer: its `layer`, else its kind's (`camera` is in `cameras`, `pendant` in `lights`, `tree` in `garden`), else `furniture`. Both pages have a *Layers* menu that shows or hides each one, and the 3D page a *Night* switch that dims the sun and turns the lights on. The address can set them: `?hide=furniture,garden`, `?only=cameras`, `?night=1` (`render --hide`, `--only`, `--night`).
@@ -145,6 +146,16 @@ Fence types:
 A fence disappears by itself where the house touches its line, because the house wall does the job.
 
 The CLI changes these with `house-set`, `material`, `fence-add`, `fence-remove` and `base`, and refuses a result with a new error (`validate` lists the ones already there): an unknown key in `lot`, `defaults` or `baseImage`, a value out of its range. In `house-set`, a number in the path is a position in a list (`surroundings.2.color=#777777`), `path+=value` adds to a list and `surroundings.2=` removes that entry.
+
+## 3D models (`models/`)
+
+glTF models the objects of the house use (`model`): one `models/<key>.glb` each, listed in `models/models.json`:
+
+```json
+{ "format": 1, "models": { "car-sedan": { "name": "Sedan (Quaternius)", "kind": "car", "size": [1.807, 4.221, 1.177], "file": "models/car-sedan.glb", "bytes": 164884, "source": "https://poly.pizza/m/Cz6yDaUcM9", "license": "CC0 1.0", "author": "Quaternius", "added": "2026-12-18" } } }
+```
+
+`size` is across × deep × height in metres, front to front. `model-add` writes both: the .glb comes in normalised (metres, y up, its front towards +z, the middle of its base at the origin, through one root node it adds), so a page only has to scale it and turn it. `kind` is the piece the plan draws for it. A model under a licence that asks for credit (CC-BY) keeps its `author` here; `model-remove` refuses a model an object still uses. Draco, meshopt and KTX2 files are refused, because the 3D page has no decoder for them.
 
 ## Photo catalog (`photos/photos.json`)
 

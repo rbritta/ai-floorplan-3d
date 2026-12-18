@@ -11,6 +11,7 @@ import path from 'node:path';
 import { ROOT, open, readConfig, fail, ID, ITEM_ID, mergeItem, removeWithWindows, insideFolder } from './house.js';
 import { esc } from './core.js';
 import { readCatalog } from './photos.js';
+import { readModels } from './models.js';
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -275,6 +276,7 @@ export function createServer({ config = readConfig() } = {}) {
         if (FROM_APP.test(rest)) return file(res, path.join(APP, rest));
         if (rest === 'house.json') return reply(res, 200, H.house);
         if (rest === 'photos/photos.json') return reply(res, 200, readCatalog(H.folder));
+        if (rest === 'models/models.json') return reply(res, 200, readModels(H.folder));
         if (FROM_HOUSE.test(rest) && !rest.split('/').some(s => s === '..' || s === '.')) {
           const f = insideFolder(H.folder, rest);
           if (!f) throw fail('not found', 404);
@@ -285,6 +287,7 @@ export function createServer({ config = readConfig() } = {}) {
           return reply(res, 200, {
             house: H.house,
             photos: readCatalog(H.folder).photos,
+            models: readModels(H.folder).models,
             scenarios: H.scenarios(),
             defaultScenario: H.defaultScenario(),
             readOnly,

@@ -83,7 +83,14 @@ async function withPage({ house, config, phone = false, size = null }, fn) {
 const ready = (p, page) =>
   Promise.race([
     p
-      .waitForFunction(() => window.floorplan3d && window.floorplan3d.ready > 0, null, { timeout: 30000 })
+      // and the models it loads (the 3D page builds again when each arrives)
+      .waitForFunction(
+        () => window.floorplan3d && window.floorplan3d.ready > 0 && !(window.floorplan3d.loading > 0),
+        null,
+        {
+          timeout: 30000,
+        },
+      )
       .catch(async () => {
         const st = await p.$eval('#st', e => e.textContent).catch(() => '');
         throw fail(`the ${page} page did not finish loading${st ? ` (it says: ${st})` : ''}`, 500);

@@ -41,6 +41,7 @@ Step-by-step recipes are in [RECIPES.md](RECIPES.md): checking against photos, s
 
 | File | What it does |
 |---|---|
+| `src/models.js` | 3D models: reads and writes .glb, packs a .gltf into one, normalises a model (metres, y up, front +z) and keeps `models/models.json`. Disk and network, Node only. |
 | `src/furniture.js` | Furniture kinds, presets and layers, and `furnitureParts`: the parts a piece is drawn with, inside its box. No disk and no DOM: the pages and the tests use it. |
 | `src/core.js` | Geometry and rules, no disk and no DOM: item and house fields and their checks (`checkItem`, `checkHouse`), box, levels, walls (`build`), L shapes, areas, `validate`, `proposeAlignment`, `carryOpenings`, `summaryData` and `summary`. Runs in the browser and in Node. |
 | `src/house.js` | Disk: the config and which house a command uses (`pickHouse`), scenarios, `change()` (lock, version, history, note), copy, rename, remove, restore, house settings. Item operations, including the three-way merge of a browser save. |

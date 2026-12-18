@@ -444,7 +444,7 @@ function editor() {
             T.facing,
             WALLS.map(w => [w, T.walls[w]]),
             r.facing || 'y+',
-          )}${num('z', T.above, r.z || 0, 0.05)}<label>${esc(T.group)}<input id="f-group" data-k="group" list="f-groups" value="${esc(r.group || '')}" placeholder="${esc(T.noGroup)}"></label><datalist id="f-groups">${groupNames()
+          )}${num('z', T.above, r.z || 0, 0.05)}${Object.keys((house && house._models) || {}).length ? pick('model', T.model, [['', T.noModel], ...Object.entries(house._models).map(([k, e]) => [k, e.name || k])], r.model || '') : ''}<label>${esc(T.group)}<input id="f-group" data-k="group" list="f-groups" value="${esc(r.group || '')}" placeholder="${esc(T.noGroup)}"></label><datalist id="f-groups">${groupNames()
             .map(g => `<option value="${esc(g)}">`)
             .join(
               '',
@@ -1150,6 +1150,15 @@ ed.addEventListener('change', e => {
   if (!k || !r) return;
   if (e.target.tagName === 'SELECT' || k === 'name' || k === 'notes') r[k] = e.target.value;
   if (e.target.tagName === 'SELECT' && e.target.value === '') delete r[k];
+  // a model chosen here brings its real size (across × deep × height), turned to the piece's front
+  if (k === 'model' && r.model && house._models && house._models[r.model]) {
+    const [a, d, hh] = house._models[r.model].size,
+      side = (r.facing || 'y+')[0] === 'x';
+    r.w = side ? d : a;
+    r.h = side ? a : d;
+    r.height = hh;
+    r.rot = 0;
+  }
   if (k === 'group') {
     const g = groupKey(e.target.value);
     if (g) r.group = g;

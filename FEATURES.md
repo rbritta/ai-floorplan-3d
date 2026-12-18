@@ -62,8 +62,8 @@ Each feature has a fixed number. A new feature goes at the end of its group with
 | F3.5 | Light and shadows sized to the lot (a fixed light, not the sun of the place: `north` does not move it) | automatic | ✅ |
 | F3.6 | Views (no roof, from above, front) and walking into a room | 3d.html, `?view=` | ✅ |
 | F3.7 | Roof | — | 📋 |
-| F3.8 | Furniture as glTF models (sofa, bed, table), with position and rotation | `object.model` | 📋 |
-| F3.9 | Furniture from the photos: the agent identifies the piece, picks a kind or preset and sizes it from the room. Done with drawn kinds (F3.12); glTF models wait for F3.8 | RECIPES.md, `place` | 🔶 |
+| F3.8 | Furniture as glTF models: `model-add` brings a .glb or .gltf (file or address) in, normalised to metres and front +z, with its licence; `place` uses its real size; the 3D view fits it into the object's box | `models`, `model-add`, `model-remove`, `object.model` | ✅ |
+| F3.9 | Furniture from the photos: the agent identifies the piece, picks a kind or preset and sizes it from the room. Drawn kinds (F3.12) or glTF models (F3.8); a model of the very piece from its photos is not done yet | RECIPES.md, `place` | 🔶 |
 | F3.10 | First-person walk | — | 📋 |
 | F3.11 | Sun from the place, the date and `north` | — | 📋 |
 | F3.12 | Objects drawn as furniture from simple parts sized to their box: seating, beds, tables, cabinets, kitchen, bathroom, TV, curtains, plants, trees (round, pine, palm), cars, steps; on the plan from above too | `object.kind`, `facing`, `z`, `accent`; `src/furniture.js` | ✅ |

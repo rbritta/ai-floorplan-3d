@@ -1,0 +1,20 @@
+{
+ "format": 1,
+ "models": {
+  "car-sedan": {
+   "name": "Sedan (Quaternius)",
+   "kind": "car",
+   "size": [
+    1.807,
+    4.221,
+    1.177
+   ],
+   "file": "models/car-sedan.glb",
+   "bytes": 164884,
+   "source": "https://poly.pizza/m/Cz6yDaUcM9",
+   "license": "CC0 1.0",
+   "author": "Quaternius",
+   "added": "2026-12-18"
+  }
+ }
+}

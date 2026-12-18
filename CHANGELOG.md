@@ -7,6 +7,8 @@
 - Layers (`layer`, house `layers`), shown or hidden on both pages and in `render --hide/--only`; `items --layer`.
 - Cameras and floodlights turn to a `target` and show what they cover; a night mode turns the lights on (`render --night`).
 - Groups of objects (`group`): they move and turn as one, on the plan and with `move` and `turn`.
+- glTF models (`model`): `model-add` brings a .glb or .gltf in, normalised and with its licence; `models` and `model-remove`; `place` puts one at its real size; the 3D view, the glTF export and the static site carry them. The example house has a CC0 car.
+- The example house is furnished with drawn kinds.
 - Open pages reload themselves when the server serves newer page code.
 
 ## [0.1.0] - 2026-12-15
