@@ -13,7 +13,7 @@ export const FACINGS = ['x-', 'x+', 'y-', 'y+'];
 /**
  * Every kind: what it draws (for `furniture` and the docs), its usual size as across × deep × height in metres, its
  * colour and its accent (the second colour: frame, legs, top, pot). `color` and `accent` on the object change them.
- * `z` is where `place` puts it above the floor (a switch, a camera); `mount: 'ceiling'` hangs it from the ceiling.
+ * `z` is where `place` puts it above the floor (a switch, a camera); `mount: 'ceiling'` hangs it from the ceiling, `mount: 'full'` takes it up to the ceiling.
  */
 export const FURNITURE = table({
   sofa: {
@@ -72,10 +72,24 @@ export const FURNITURE = table({
     accent: '#151515',
   },
   sink: {
-    about: 'kitchen sink set into a counter: steel basin and tap; z = the counter height',
+    about: 'kitchen sink set into a counter: steel basin (two from 0.8 m wide) and tap; z = the counter height',
     size: [0.6, 0.45, 0.32],
     color: '#c3c8cc',
     accent: '#9ea4a9',
+  },
+  wall: {
+    about:
+      'a piece of wall standing on its own: the stub left where a wall came down, a half wall, a column. accent = the finish on its front and ends (wood slats, stone); height = up to the ceiling unless given',
+    size: [1.0, 0.15, 2.8],
+    color: '#f3efe6',
+    layer: 'structure',
+    mount: 'full',
+  },
+  guitar: {
+    about: 'acoustic guitar standing on its stand (tripod), its top to the front',
+    size: [0.42, 0.4, 1.05],
+    color: '#c58a4b',
+    accent: '#3b2a1e',
   },
   cooktop: {
     about: 'cooktop set into a counter or an island: black glass with burners; z = the counter height',
@@ -113,7 +127,7 @@ export const FURNITURE = table({
     color: '#cfe4ec',
     accent: '#9aa3a8',
   },
-  rug: { about: 'flat rug', size: [2.0, 1.5, 0.015], color: '#9a8a72', accent: '#9a8a72' },
+  rug: { about: 'flat rug, woven; accent = a border', size: [2.0, 1.5, 0.015], color: '#9a8a72' },
   curtain: {
     about: 'pleated curtain from the floor; across = along the wall',
     size: [2.4, 0.12, 2.6],
@@ -336,6 +350,7 @@ export const LAYERS = table({
   network: { color: '#bc8cff' },
   plumbing: { color: '#39c5cf' },
   climate: { color: '#79c0ff' },
+  structure: { color: '#8b8f93' },
 });
 /** The layer an object is in. */
 export const layerOf = item =>
@@ -576,12 +591,66 @@ const SHAPES = {
     ];
   },
   sink(W, D, H, c, a) {
-    const tap = m(0.3, H);
+    const tap = m(0.3, H),
+      k = W >= 0.8 ? 2 : 1,
+      gap = 0.05,
+      bw = (W - gap * (k + 1)) / k,
+      basins = [];
+    for (let i = 0; i < k; i++)
+      basins.push(
+        P(gap + i * (bw + gap), gap + i * (bw + gap) + bw, 0.13, D - 0.05, 0.002, 0.014, shade(a, -0.35), {
+          part: 'basin',
+        }),
+      );
     return [
       P(0, W, 0.08, D, 0, 0.012, c, { gloss: true, part: 'rim' }),
-      P(0.05, W - 0.05, 0.13, D - 0.05, 0.002, 0.014, shade(a, -0.35), { part: 'basin' }),
+      ...basins,
       P(W / 2 - 0.02, W / 2 + 0.02, 0, 0.05, 0, tap, CHROME, { gloss: true, part: 'tap' }),
       P(W / 2 - 0.015, W / 2 + 0.015, 0.03, m(0.24, D * 0.55), tap - 0.03, tap, CHROME, { gloss: true, part: 'spout' }),
+    ];
+  },
+  wall(W, D, H, c, a) {
+    // with an accent, a finish: slats on its front and a strip on each end; without, plain wall
+    if (!a) return [P(0, W, 0, D, 0, H, c, { part: 'wall' })];
+    const t = m(0.02, D / 4),
+      out = [P(t, W - t, 0, D - t, 0, H, c, { part: 'wall' })],
+      slat = 0.04,
+      step = 0.07;
+    for (let u = t; u + slat <= W - t + 1e-9; u += step) out.push(P(u, u + slat, D - t, D, 0, H, a, { part: 'slat' }));
+    out.push(P(0, t, 0, D, 0, H, a, { part: 'end' }), P(W - t, W, 0, D, 0, H, a, { part: 'end' }));
+    return out;
+  },
+  guitar(W, D, H, c, a) {
+    const mid = W / 2,
+      k = H / 1.05,
+      r1 = m(W / 2, 0.19 * k),
+      r2 = r1 * 0.74,
+      v0 = D * 0.4,
+      v1 = m(D, v0 + 0.1 * k),
+      z0 = 0.08 * k,
+      STAND = '#1f1f1f';
+    return [
+      // the stand: a foot across, one to the front, a post behind the guitar and the yoke that holds the neck
+      P(0, W, D * 0.2, D * 0.2 + 0.03, 0, 0.03, STAND, { part: 'stand' }),
+      P(mid - 0.015, mid + 0.015, 0, D, 0, 0.03, STAND, { part: 'stand' }),
+      P(mid - 0.012, mid + 0.012, D * 0.2, D * 0.2 + 0.024, 0, 0.8 * k, STAND, { part: 'stand' }),
+      P(mid - r1 * 0.8, mid + r1 * 0.8, v0, v1, 0, z0 + 0.02, STAND, { part: 'cradle' }),
+      // the body: the lower bout, the upper bout, the sound hole and the bridge
+      P(mid - r1, mid + r1, v0, v1, z0, z0 + 2 * r1, c, { shape: 'cylinder', axis: 'v', part: 'body' }),
+      P(mid - r2, mid + r2, v0, v1, z0 + 1.55 * r1, z0 + 1.55 * r1 + 2 * r2, c, {
+        shape: 'cylinder',
+        axis: 'v',
+        part: 'body',
+      }),
+      P(mid - 0.045 * k, mid + 0.045 * k, v1 - 0.004, v1, z0 + 1.7 * r1, z0 + 1.7 * r1 + 0.09 * k, '#1a1410', {
+        shape: 'cylinder',
+        axis: 'v',
+        part: 'hole',
+      }),
+      P(mid - 0.06 * k, mid + 0.06 * k, v1 - 0.006, v1, z0 + 0.55 * r1, z0 + 0.62 * r1, a, { part: 'bridge' }),
+      // the neck and the head
+      P(mid - 0.025, mid + 0.025, v0 + 0.03, v0 + 0.06, z0 + 1.55 * r1 + 1.8 * r2, H - 0.08 * k, a, { part: 'neck' }),
+      P(mid - 0.04, mid + 0.04, v0 + 0.02, v0 + 0.06, H - 0.08 * k, H, a, { part: 'head' }),
     ];
   },
   cooktop(W, D, H, c, a) {
@@ -643,7 +712,17 @@ const SHAPES = {
       P(0, W, 0, D, H - 0.02, H, a, { part: 'frame' }),
     ];
   },
-  rug: (W, D, H, c) => [P(0, W, 0, D, 0, m(H, 0.02), c, { part: 'rug' })],
+  // a woven texture in 3D (the page draws it); with an accent unlike its colour, a border in that accent
+  rug: (W, D, H, c, a) => {
+    const h = m(H, 0.02),
+      b = m(0.12, W / 8, D / 8);
+    return a && a !== c
+      ? [
+          P(0, W, 0, D, 0, h * 0.9, a, { part: 'border', texture: 'weave' }),
+          P(b, W - b, b, D - b, 0, h, c, { part: 'rug', texture: 'weave' }),
+        ]
+      : [P(0, W, 0, D, 0, h, c, { part: 'rug', texture: 'weave' })];
+  },
   curtain(W, D, H, c, a) {
     // pleats: round folds that overlap, every other one a little further from the wall, and the rail on top
     const n = Math.max(2, Math.round(W / 0.12)),

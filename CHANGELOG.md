@@ -9,7 +9,9 @@
 - Groups of objects (`group`): they move and turn as one, on the plan and with `move` and `turn`.
 - glTF models (`model`): `model-add` brings a .glb or .gltf in, normalised and with its licence; `models` and `model-remove`; `place` puts one at its real size; the 3D view, the glTF export and the static site carry them. The example house has a CC0 car.
 - Overlay scenarios (`copy --overlay`): a renovation kept as changes on top of the house as it is, which follows the fixes to it; a button on both pages turns it on and off, and the plan marks what it adds, changes and takes away.
-- `cooktop`, a kind for islands.
+- Kinds `cooktop` (for islands), `wall` (a stub or half wall, with a slatted finish in its accent; up to the ceiling) and `guitar`; a sink from 0.8 m wide has two basins; a `structure` layer.
+- Folding doors (`opens: fold`), and sliding doors in several panels (`leaves`), with glass panes (`glass`): balcony doors.
+- In 3D, objects stand on the top of the floor, so a rug shows.
 - The example house is furnished with drawn kinds.
 - Open pages reload themselves when the server serves newer page code.
 

@@ -151,7 +151,13 @@ export default [
             .map(
               k =>
                 `  ${k.kind.padEnd(11)} ${size3(k.size).padEnd(18)} ${k.layer.padEnd(10)} ${k.about}` +
-                (k.z != null ? ` (place: z ${k.z})` : k.mount ? ' (place: under the ceiling)' : ''),
+                (k.z != null
+                  ? ` (place: z ${k.z})`
+                  : k.mount === 'full'
+                    ? ' (place: up to the ceiling)'
+                    : k.mount
+                      ? ' (place: under the ceiling)'
+                      : ''),
             )
             .join('\n') +
           (presets.length
@@ -266,9 +272,11 @@ export default [
           ...(fields.height === undefined
             ? p.preset || p.model
               ? { height: p.size[2] }
-              : cur && cur.kind !== p.kind
-                ? { height: undefined }
-                : {}
+              : (FURNITURE[p.kind] || {}).mount === 'full' && room && isRoom(room)
+                ? { height: ceilingOf(room, h) } // a piece of wall goes up to the ceiling of its room
+                : cur && cur.kind !== p.kind
+                  ? { height: undefined }
+                  : {}
             : {}),
           ...(fields.z === undefined ? zFor(p, room, h, fields.height) : {}),
           ...(room && room.level && fields.level === undefined ? { level: room.level } : {}),

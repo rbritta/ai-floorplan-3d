@@ -340,13 +340,19 @@ function build() {
     if (lv === every[0]) ground = b;
     // outdoor areas: the smaller one sits on top
     part = 'area';
+    const grounds = [];
     all
       .filter(r => isOutdoor(r) && here(r))
       .sort((p, q) => area(q) - area(p))
       .forEach((r, k) => {
         const [a, bb, c, e] = box(r);
+        grounds.push({ x0: a, x1: c, y0: bb, y1: e, top: 0.025 + k * 0.004 });
         tag(cube(a, c, z, z + 0.025 + k * 0.004, bb, e, finish(floorOf(r, H))), r.id);
       });
+    // the top of what a piece stands on: a room's floor, else the outdoor area on top, else the ground
+    const inside = (q, x, y) => x >= q.x0 && x <= q.x1 && y >= q.y0 && y <= q.y1;
+    const floorAt = (x, y) =>
+      b.floors.some(q => inside(q, x, y)) ? 0.06 : (grounds.findLast(q => inside(q, x, y)) || { top: 0 }).top;
     // floors and ceilings, already cut for L shapes; door thresholds included
     for (const q of b.floors) {
       part = 'floor';
@@ -364,6 +370,7 @@ function build() {
     // objects: a plain block, or the parts of a piece of furniture (src/furniture.js)
     for (const r of all.filter(r => isObject(r) && here(r) && !LY.hidden(r))) {
       part = 'object';
+      const z = lv + floorAt(r.x, r.y);
       if (r.model) {
         const e = wantModel(r.model);
         if (e.scene && placeModel(r, e.scene, z)) continue;
@@ -377,11 +384,14 @@ function build() {
       const made = [];
       for (const p of furnitureParts(r, box(r))) {
         part = p.part;
-        const m = mat(p.color, {
-          ...(p.gloss ? { roughness: 0.2, metalness: 0.15 } : {}),
-          ...(p.opacity ? { transparent: true, opacity: p.opacity, depthWrite: false } : {}),
-          ...(p.glow ? { emissive: p.color, emissiveIntensity: LY.night ? 1.4 : 0.35 } : {}),
-        });
+        const m =
+          p.texture === 'weave'
+            ? weave(p.color, p.x1 - p.x0, p.y1 - p.y0)
+            : mat(p.color, {
+                ...(p.gloss ? { roughness: 0.2, metalness: 0.15 } : {}),
+                ...(p.opacity ? { transparent: true, opacity: p.opacity, depthWrite: false } : {}),
+                ...(p.glow ? { emissive: p.color, emissiveIntensity: LY.night ? 1.4 : 0.35 } : {}),
+              });
         const mesh = p.shape === 'box' ? cube(p.x0, p.x1, z + p.z0, z + p.z1, p.y0, p.y1, m) : solid(p, z, m);
         tag(mesh, r.id);
         if (mesh) made.push(mesh);
@@ -462,6 +472,43 @@ function build() {
   nightLights();
   paint();
 }
+/** A woven, slightly fuzzy texture in the part's colour (a rug), repeated every 25 cm of the part. */
+const weaveCache = {};
+function weave(color, w, d) {
+  const k = color + ' ' + Math.round(w * 4) + ' ' + Math.round(d * 4);
+  if (weaveCache[k]) return weaveCache[k];
+  let base = weaveCache[color];
+  if (!base) {
+    const c = document.createElement('canvas');
+    c.width = c.height = 64;
+    const g = c.getContext('2d'),
+      col = new THREE.Color(color);
+    g.fillStyle = color;
+    g.fillRect(0, 0, 64, 64);
+    // threads both ways, then fibres: lighter and darker specks, the same every time
+    let seed = 7;
+    const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    const tone = f =>
+      `rgb(${Math.min(255, col.r * 255 * f)},${Math.min(255, col.g * 255 * f)},${Math.min(255, col.b * 255 * f)})`;
+    for (let i = 0; i < 64; i += 4) {
+      g.fillStyle = tone(i % 8 ? 0.88 : 1.1);
+      g.fillRect(0, i, 64, 2);
+      g.fillStyle = tone(i % 8 ? 1.08 : 0.9);
+      g.fillRect(i, 0, 2, 64);
+    }
+    for (let i = 0; i < 700; i++) {
+      g.fillStyle = tone(0.72 + rnd() * 0.5);
+      g.fillRect(rnd() * 64, rnd() * 64, 1 + rnd() * 1.5, 1 + rnd() * 1.5);
+    }
+    base = weaveCache[color] = new THREE.CanvasTexture(c);
+    base.encoding = THREE.sRGBEncoding;
+    base.wrapS = base.wrapT = THREE.RepeatWrapping;
+  }
+  const t = base.clone();
+  t.needsUpdate = true;
+  t.repeat.set(Math.max(1, w / 0.25), Math.max(1, d / 0.25));
+  return (weaveCache[k] = new THREE.MeshStandardMaterial({ map: t, roughness: 1 }));
+}
 let reliefMat = null;
 /** "relief" pattern: 3D cladding drawn on a canvas. */
 function relief() {
@@ -539,6 +586,41 @@ function leaf(d, top, z = 0) {
   const P = (x, y) => [d.x + x * Math.cos(rr) - y * Math.sin(rr), d.y + x * Math.sin(rr) + y * Math.cos(rr)];
   let p0, p1;
   const c = d.color || (kind === 'pivot' ? '#f4f4f2' : '#8a5a35');
+  if (kind === 'fold' || (kind === 'slide' && (Number(d.leaves) > 1 || d.glass))) {
+    // the leaves closed across the opening: a folding door's each a little turned, so the folds show; a sliding
+    // door's on tracks one behind the other, overlapping a little
+    const fold = kind === 'fold',
+      n = Math.max(fold ? 2 : 1, Math.min(8, Math.round(Number(d.leaves) || (fold ? 3 : 1)))),
+      lw = fold ? d.w / n : d.w / n + 0.04,
+      frame = mat(c),
+      pane = mat('#9cc7de', { transparent: true, opacity: 0.35, roughness: 0.05, metalness: 0.2 });
+    for (let i = 0; i < n; i++) {
+      const tilt = fold ? (i % 2 ? -1 : 1) * 0.12 : 0,
+        [cx, cy] = fold
+          ? P(-hw + lw * (i + 0.5), -l * 0.06)
+          : P(-hw + (d.w / n) * (i + 0.5), -l * (0.02 + 0.045 * (d.flip ? n - 1 - i : i))),
+        g = new THREE.Group();
+      g.position.set(cx, z + top / 2 + 0.04, cy);
+      g.rotation.y = -rr + tilt;
+      const add = (w, h, t, x, y, m) => {
+        const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, t), m);
+        b.position.set(x, y, 0);
+        b.castShadow = true;
+        g.add(b);
+      };
+      if (d.glass) {
+        const f = 0.05;
+        add(lw - 0.01, f, 0.04, 0, (top - 0.02) / 2 - f / 2, frame);
+        add(lw - 0.01, f, 0.04, 0, -(top - 0.02) / 2 + f / 2, frame);
+        add(f, top - 0.02, 0.04, -(lw - 0.01) / 2 + f / 2, 0, frame);
+        add(f, top - 0.02, 0.04, (lw - 0.01) / 2 - f / 2, 0, frame);
+        add(lw - 0.01 - 2 * f, top - 0.02 - 2 * f, 0.01, 0, 0, pane);
+      } else add(lw - 0.01, top - 0.02, 0.04, 0, 0, frame);
+      g.name = `${d.id} leaf ${i + 1}`;
+      G.add(g);
+    }
+    return;
+  }
   if (kind === 'slide') {
     const s = d.flip ? 1 : -1;
     p0 = P(-hw + s * d.w * 0.45, -l * 0.12);

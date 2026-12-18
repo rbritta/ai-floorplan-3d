@@ -22,10 +22,6 @@ export function layerInfo(key, house, T) {
 }
 
 /**
- * The layers menu. `box` is an empty element in the header. `onChange()` runs after any change; read `hidden(item)`
- * and `night` from the returned object.
- */
-/**
  * The button that turns an overlay scenario (a renovation kept as changes on top of another) on and off: on the
  * base it shows the overlay's name and opens it; on the overlay it is pressed and goes back to the base. Hidden when
  * the open scenario has neither. `go(id)` switches the page to that scenario.
@@ -42,6 +38,10 @@ export function overlaySwitch(btn, D, go) {
   btn.onclick = () => go(to);
 }
 
+/**
+ * The layers menu. `box` is an empty element in the header. `onChange()` runs after any change; read `hidden(item)`
+ * and `night` from the returned object.
+ */
 export function layersMenu(box, { night: withNight = false, onChange }) {
   const st = { hide: new Set(), night: false, house: null, T: {}, keys: [] };
   let key = null;

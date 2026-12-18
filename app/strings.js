@@ -119,6 +119,7 @@ const en = {
     network: 'Network',
     plumbing: 'Plumbing',
     climate: 'Air conditioning',
+    structure: 'Structure',
   },
   facing: 'Front faces',
   above: 'Above the floor',
@@ -218,7 +219,7 @@ const en = {
     door: 'Door',
     window: 'Window',
   },
-  opens: { swing: 'Swing', slide: 'Sliding', pivot: 'Pivot', none: 'Doorway, no door' },
+  opens: { swing: 'Swing', slide: 'Sliding', pivot: 'Pivot', fold: 'Folding', none: 'Doorway, no door' },
   walls: { 'x-': 'Left (lower x)', 'x+': 'Right (higher x)', 'y-': 'Front (lower y)', 'y+': 'Back (higher y)' },
 };
 
@@ -353,6 +354,7 @@ const ptBR = {
     network: 'Rede',
     plumbing: 'Hidráulica',
     climate: 'Ar-condicionado',
+    structure: 'Estrutura',
   },
   facing: 'Frente para',
   above: 'Altura do chão',
@@ -452,7 +454,7 @@ const ptBR = {
     door: 'Porta',
     window: 'Janela',
   },
-  opens: { swing: 'De abrir', slide: 'De correr', pivot: 'Pivotante', none: 'Vão sem porta' },
+  opens: { swing: 'De abrir', slide: 'De correr', pivot: 'Pivotante', fold: 'Sanfonada', none: 'Vão sem porta' },
   walls: { 'x-': 'Esquerda (x menor)', 'x+': 'Direita (x maior)', 'y-': 'Frente (y menor)', 'y+': 'Fundo (y maior)' },
 };
 

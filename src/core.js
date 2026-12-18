@@ -26,7 +26,7 @@ export const TYPES = table({
   window: { color: '#79c0ff', opening: true },
 });
 export const AREA_TYPES = Object.keys(TYPES).filter(t => !TYPES[t].opening);
-export const DOOR_KINDS = ['swing', 'slide', 'pivot', 'none'];
+export const DOOR_KINDS = ['swing', 'slide', 'pivot', 'fold', 'none'];
 export const WALLS = ['x-', 'x+', 'y-', 'y+'];
 export const ITEM_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 /** A house id: it names a folder in URLs and files, so lowercase ASCII letters, digits and hyphens only. */
@@ -385,6 +385,8 @@ const KIND = table({
   opens: DOOR_KINDS,
   side: [1, -1],
   flip: 'bool',
+  leaves: 'positive',
+  glass: 'bool',
   room: 'text',
   wall: WALLS,
   center: 'number',
@@ -415,7 +417,7 @@ export const FIELDS = table({
     'group',
     'model',
   ],
-  door: [...COMMON, 'level', 'x', 'y', 'w', 'rot', 'opens', 'side', 'flip', 'height', 'color'],
+  door: [...COMMON, 'level', 'x', 'y', 'w', 'rot', 'opens', 'side', 'flip', 'leaves', 'glass', 'height', 'color'],
   window: [...COMMON, 'room', 'wall', 'w', 'center', 'sill', 'top', 'full', 'open'],
 });
 const REQUIRED = table({

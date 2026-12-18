@@ -235,13 +235,30 @@ function doorSvg(r, s, k) {
     rot = n(r.rot),
     sw = !!r.flip !== l < 0 ? 0 : 1,
     t = Math.max(25, ((coarse ? 22 : 12) / k) * U);
-  const thin = kind === 'slide' || kind === 'none';
+  const thin = kind === 'slide' || kind === 'none' || kind === 'fold';
   let g = '',
     hit = thin
       ? `<rect x="${-hw}" y="${-t}" width="${w}" height="${2 * t}" class="dh"/>`
       : `<rect x="${-hw}" y="${l > 0 ? -w : -t / 2}" width="${w}" height="${w + t / 2}" class="dh"/>`;
   if (kind === 'none') g = `<path d="M${-hw} ${-t}V${t}M${hw} ${-t}V${t}" class="dl"/>`;
-  else if (kind === 'slide') {
+  else if (kind === 'fold') {
+    // the leaves half folded, stacked towards the low end (the high end with flip), on the side they open to
+    const nl = Math.max(2, Math.min(8, Math.round(Number(r.leaves) || 3))),
+      seg = (w * 0.6) / nl,
+      dep = Math.sqrt(Math.max(0, (w / nl) ** 2 - seg ** 2)) * 0.5,
+      d0 = r.flip ? hw : -hw,
+      dir = r.flip ? -1 : 1;
+    let p = `M${d0} 0`;
+    for (let i = 1; i <= nl; i++) p += `L${d0 + dir * seg * i} ${i % 2 ? -l * dep : 0}`;
+    g = `<path d="${p}" class="dl"/>`;
+  } else if (kind === 'slide' && Number(r.leaves) > 1) {
+    // the leaves closed, each on its own track
+    const nl = Math.min(8, Math.round(Number(r.leaves))),
+      seg = w / nl;
+    g = '';
+    for (let i = 0; i < nl; i++)
+      g += `<path d="M${-hw + seg * i} ${-l * (10 + 10 * (r.flip ? nl - 1 - i : i))}H${-hw + seg * (i + 1)}" class="dl"/>`;
+  } else if (kind === 'slide') {
     const d = r.flip ? 1 : -1;
     g = `<path d="M${-hw + d * w * 0.45} ${-l * 16}H${hw + d * w * 0.45}" class="dl"/>`;
   } else if (kind === 'pivot') {

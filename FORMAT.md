@@ -74,7 +74,7 @@ A history file is `<date>-<time>[-v<version>][-<origin>].json`: the version and 
 | `facing` | `x-`, `x+`, `y-` or `y+`: the side of the box the front of the piece looks to (the seat of a sofa, the foot of a bed, the doors of a cabinet, the screen of a TV). Without it, `y+` |
 | `z` | how far above its floor the piece starts, in metres: a TV or a cabinet on a wall, a camera, a pendant lamp |
 | `accent` | the second colour: frame, legs, top, headboard, pot |
-| `layer` | the layer it belongs to, when not its kind's: `furniture`, `garden`, `cameras`, `security`, `lights`, `electrical`, `automation`, `network`, `plumbing`, `climate`, or a key of your own (lowercase letters, digits and hyphens) |
+| `layer` | the layer it belongs to, when not its kind's: `furniture`, `garden`, `cameras`, `security`, `lights`, `electrical`, `automation`, `network`, `plumbing`, `climate`, `structure`, or a key of your own (lowercase letters, digits and hyphens) |
 | `target` | `[x, y]`: where a camera looks or a floodlight points. The piece turns to it, and a fan shows what it covers |
 | `group` | a name (lowercase letters, digits and hyphens) shared by objects that move and turn as one: `group`, `move <group>`, `turn <group>`, and dragging one on the plan (Alt drags only that one) |
 | `model` | a key of `models/models.json`: in 3D the piece is that glTF model, scaled to fit its box (keeping its proportions), turned to `facing` and raised by `z`. The plan, and the 3D view while the file loads, draw its `kind`. `validate` warns about a key that is not there |
@@ -95,9 +95,10 @@ A history file is `<date>-<time>[-v<version>][-<origin>].json`: the version and 
 | `x`, `y` | centre of the opening, on the wall line |
 | `w` | width of the opening |
 | `rot` | 0 = wall along x; 90 = wall along y |
-| `opens` | `swing`, `slide`, `pivot` or `none` (a doorway without a door) |
+| `opens` | `swing`, `slide`, `pivot`, `fold` (folding, in `leaves` panels) or `none` (a doorway without a door) |
+| `leaves`, `glass` | a folding or sliding door: how many panels (a folding door 3 if absent, a sliding one 1; a sliding door's run on tracks one behind the other) and `glass: true` for glass panes in a frame of `color` (a balcony door) |
 | `side` | 1 or -1: which way the leaf opens. At `rot` 0, 1 opens towards -y (towards the street) and -1 towards +y; at 90, 1 opens towards +x and -1 towards -x. `summary` says it in words: "opens into bedroom" |
-| `flip` | `false`: the hinge is at the low end of the door's line (the smaller x, or y at 90); `true` moves it, or the sliding direction, to the other end. `summary` gives the hinge's coordinate |
+| `flip` | `false`: the hinge is at the low end of the door's line (the smaller x, or y at 90); `true` moves it, the sliding direction or the end a folding door stacks at, to the other end. `summary` gives the hinge's coordinate |
 | `height` | height of the opening. Default 2.1; pivot 2.4 |
 | `color` | colour of the leaf, like `#8a5a35` |
 | `level` | the level of the wall it is in |
