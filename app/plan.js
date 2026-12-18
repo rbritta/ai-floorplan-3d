@@ -461,7 +461,8 @@ function editor() {
         WALLS.map(w => [w, T.walls[w]]),
         r.wall || 'x+',
       )}${num('w', T.width, r.w ?? 1.2)}${num('center', T.center, r.center)}${num('sill', T.sill, r.sill ?? 0.9)}${num('top', T.topEdge, r.top ?? 2.2)}</div>
-    <div class="bts">${chk('full', T.fullWall, r.full)}${chk('open', T.noGlassBelow, r.open)}</div>` + bts();
+    <div class="bts">${chk('full', T.fullWall, r.full)}${chk('open', T.noGlassBelow, r.open)}${r.open ? chk('glass', T.glassBelow, r.glass) : ''}</div>` +
+      bts();
   } else {
     const ms = Object.entries(H.materials || {}).map(([k, m]) => [k, m.name || k]);
     fields =

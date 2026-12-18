@@ -420,7 +420,7 @@ export const FIELDS = table({
     'leaves',
   ],
   door: [...COMMON, 'level', 'x', 'y', 'w', 'rot', 'opens', 'side', 'flip', 'leaves', 'glass', 'height', 'color'],
-  window: [...COMMON, 'room', 'wall', 'w', 'center', 'sill', 'top', 'full', 'open'],
+  window: [...COMMON, 'room', 'wall', 'w', 'center', 'sill', 'top', 'full', 'open', 'glass'],
 });
 const REQUIRED = table({
   room: ['x', 'y', 'w', 'h'],
@@ -1275,7 +1275,8 @@ export function build(house, items, level = 0) {
       id: win.id,
       bot: win.sill ?? 0.9,
       top: top < 0 ? ceilingOf(room, house) + top : top,
-      glass: !win.open,
+      // an open side has no glass below its beam, unless glass closes it
+      glass: !win.open || !!win.glass,
       clere: !!win.open,
     });
     windows[win.id] = carve(windowLine(win, room), WINDOW_REACH, ops.length - 1, false);
@@ -2296,6 +2297,7 @@ export function summaryData(house, items, scenario = null) {
           sill: j.sill ?? 0.9,
           top: j.top ?? 2.2,
           open: !!j.open,
+          glass: !!j.open && !!j.glass,
         };
       }),
     offPlan: items.filter(r => r.onPlan === false).map(r => ({ id: r.id, name: r.name ?? null, type: r.type })),
@@ -2374,7 +2376,7 @@ export function summary(house, items, scenario) {
       `${j.id} "${j.name}" in ${j.room} wall ${j.wall}` +
       (j.full ? ' full' : ` ${fmt(j.w)} m`) +
       (j.center != null ? ` center ${j.axis}=${j.center}` : '') +
-      ` sill ${j.sill} top ${j.top}${j.open ? ' (no glass below)' : ''}`,
+      ` sill ${j.sill} top ${j.top}${j.open ? (j.glass ? ' (beam, glass below it)' : ' (no glass below)') : ''}`,
   );
   sec('off the plan', d.offPlan, r => `${r.id} "${r.name}" ${r.type}`);
   return lines.join('\n');

@@ -118,6 +118,7 @@ A door has no `h`: the wall gives the depth of the opening. An older file with `
 | `sill`, `top` | heights in metres. A negative `top` counts down from the ceiling (`-0.3` = 30 cm below it) |
 | `full` | `true` = the whole wall |
 | `open` | `true` = no glass below; a wooden beam and glass above `top` (the open side of a porch) |
+| `glass` | with `open`: glass below the beam too, closing that side (a porch turned into a glazed room) |
 
 ## House (`house.json`)
 

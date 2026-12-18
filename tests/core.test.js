@@ -92,6 +92,15 @@ test('walls: one wall on a shared line, none between open rooms, openings carved
   assert.equal(b.occupied(0.5, 0.5), false);
 });
 
+test('an open side has a beam and no glass below it, unless glass closes it', () => {
+  const opOf = extra => {
+    const its = items.map(i => (i.id === 'w-living' ? { ...i, open: true, ...extra } : i));
+    return wallsAt(build(house, its, 0), 1.2, 2.9).find(w => w.op).op;
+  };
+  assert.deepEqual([opOf({}).clere, opOf({}).glass], [true, false]);
+  assert.deepEqual([opOf({ glass: true }).clere, opOf({ glass: true }).glass], [true, true]);
+});
+
 test('a door away from every wall is reported', () => {
   const lost = { id: 'd-lost', type: 'door', opens: 'swing', x: 2.6, y: 5.5, w: 0.8, rot: 0 };
   const b = build(house, [...items, lost], 0);

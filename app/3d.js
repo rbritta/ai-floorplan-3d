@@ -436,6 +436,20 @@ function build() {
         piece(op.top + 0.2, h, glass);
       } else piece(Math.min(op.top, h), h);
       if (op.glass && !capped) piece(op.bot, Math.min(op.top, h), glass);
+      // an open side closed with glass: frames every 1.5 m under the beam (on the same grid on every piece of it)
+      if (op.clere && op.glass && !capped) {
+        const alongX = w.x1 - w.x0 >= w.y1 - w.y0,
+          [a0, a1] = alongX ? [w.x0, w.x1] : [w.y0, w.y1],
+          [b0, b1] = alongX ? [w.y0, w.y1] : [w.x0, w.x1],
+          mid = (b0 + b1) / 2,
+          post = (p, z0, z1) =>
+            alongX
+              ? cube(p - 0.025, p + 0.025, z + z0, z + z1, mid - 0.03, mid + 0.03, beam)
+              : cube(mid - 0.03, mid + 0.03, z + z0, z + z1, p - 0.025, p + 0.025, beam);
+        for (let p = Math.ceil(a0 / 1.5) * 1.5; p < a1; p += 1.5) post(p, op.bot, op.top);
+        if (alongX) cube(a0, a1, z + op.bot, z + op.bot + 0.05, mid - 0.03, mid + 0.03, beam);
+        else cube(mid - 0.03, mid + 0.03, z + op.bot, z + op.bot + 0.05, a0, a1, beam);
+      }
     }
   }
   // fences: where the house touches the line, its own wall does the job
