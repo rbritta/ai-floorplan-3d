@@ -71,12 +71,13 @@ Each feature has a fixed number. A new feature goes at the end of its group with
 | F3.14 | Place a piece against a wall of a room by its usual size, facing into the room, and say what it overlaps, where it sticks out, which window it covers and which door it is in the way of; in an L-shaped room, on the part of the wall the room still has | `place` | ✅ |
 | F3.15 | Layers (furniture, garden, cameras, security, lights, electrical, automation, network, plumbing, climate, structure, or your own) shown or hidden on both pages | `object.layer`, house `layers`, `?hide=`, `?only=`, `render --hide/--only`, `items --layer` | ✅ |
 | F3.16 | Cameras and floodlights that turn to a target and show what they cover (fan in 3D and on the plan) | `target`, `fov`, `range` | ✅ |
-| F3.17 | Night: dimmed sun and the lights of the house on (lamps close together shine as one; a slow machine draws fewer points while the camera moves) | *Night* button, `?night=1`, `render --night` | ✅ |
+| F3.17 | Night: dimmed sun and the lights of the house on (lamps close together shine as one) | *Night* button, `?night=1`, `render --night` | ✅ |
 | F3.18 | Video of the 3D view: the camera and the actions are recorded on the page and the server makes the video afterwards (30 fps, 1920 wide), captions of the actions only, the changed pieces flashing; listed in the side panel, kept 7 days; in a format (whole view, 16:9, 9:16, square) with what stays out darkened; a camera path written by hand makes one too; the red trash deletes one (a video being made stops); where nothing can be recorded (a static copy, a page that only looks) the button stays, dimmed, and says why | Record, `videos`, `video take.json`, `video-remove` | ✅ |
 | F3.19 | States of a piece (a dishwasher with its door open), switched with a checkbox in the 3D panel and the plan editor; a video records the switch | `open`, `furniture` (*states*) | ✅ |
 | F3.20 | Streets and sidewalks with photos of their own, shown when tapped in 3D | `surroundings[].id`, `link` | ✅ |
 | F3.21 | Where the house is on the Earth: latitude and longitude of any plan point, map and Street View links (a button on a tapped street or sidewalk); private like the notes | `geo`, house.json `geo` | ✅ |
 | F3.22 | The house says how its 3D opens: the scenario, the view, where the camera stands and what it looks at, the lights on, the names hidden. The address still wins, and so does what someone switches on the page, which the browser keeps a piece at a time | house.json `view3d`, `house-set view3d.…`, `floorplan3d.view3d` | ✅ |
+| F3.23 | Picture quality, chosen on the page and kept in the browser: high (every point of the screen, the default), medium (fewer points, lighter) or auto (fewer only while the camera moves, on a machine that takes long over a frame) | *Quality* selector | ✅ |
 
 ## F4 Scenarios
 

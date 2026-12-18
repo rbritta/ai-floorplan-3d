@@ -77,7 +77,7 @@ const r4 = v => Math.round(v * 1e4) / 1e4;
 const CSS = `
 #rec-frame{position:absolute;z-index:40;pointer-events:none;box-shadow:0 0 0 200vmax rgba(28,31,36,.78);outline:1px dashed rgba(255,255,255,.7)}
 #rec-frame[hidden]{display:none}
-select.recf{font:inherit;background:var(--in);border:1px solid var(--bo);border-radius:9px;min-height:38px;padding:0 8px;color:var(--ink);margin-right:6px}
+select.recf{font:inherit;background-color:var(--in);border:1px solid var(--bo);border-radius:9px;min-height:38px;padding:0 30px 0 10px;color:var(--ink);margin-right:6px}
 #rec-cap{position:absolute;left:50%;bottom:5%;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:8px;z-index:60;pointer-events:none;width:max-content;max-width:90%}
 #rec-cap div{background:rgba(13,17,23,.85);color:#fff;font:600 22px/1.3 Inter,system-ui,-apple-system,'Segoe UI',sans-serif;padding:9px 20px;border-radius:12px;box-shadow:0 4px 18px rgba(0,0,0,.3);text-align:center}
 button.rec .rd{width:10px;height:10px;border-radius:50%;background:#d1242f;display:inline-block}

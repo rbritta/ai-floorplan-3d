@@ -175,6 +175,30 @@ const PACE = pacer();
 function redraw(n = 2) {
   due = Math.max(due, n);
 }
+/**
+ * The picture quality: the share of the points of the screen, on each side, that a frame has. High draws them all,
+ * always; medium fewer, always; auto all of them, and fewer while the camera moves on a machine that takes long over a
+ * frame (the pacer). It is chosen in the header and kept in this browser, since it is about the machine and not about
+ * the house. A video being made (a replay) always draws them all.
+ */
+const QUALITY = { high: 1, medium: 0.7, auto: 0 };
+let quality = 'high';
+try {
+  const q = localStorage.getItem('floorplan3d-quality');
+  if (q && Object.hasOwn(QUALITY, q)) quality = q;
+} catch {
+  /* private mode: high */
+}
+$('#quality').value = quality;
+$('#quality').addEventListener('change', e => {
+  quality = Object.hasOwn(QUALITY, e.target.value) ? e.target.value : 'high';
+  try {
+    localStorage.setItem('floorplan3d-quality', quality);
+  } catch {
+    /* private mode */
+  }
+  redraw();
+});
 const FACE_ANGLE = { 'x+': 0, 'y+': Math.PI / 2, 'x-': Math.PI, 'y-': -Math.PI / 2 };
 /**
  * A camera or floodlight with a target: its parts turn to look at the point, and the ground it covers shows as a
@@ -1104,10 +1128,11 @@ function loop(now = performance.now()) {
   if (FLASH.step()) redraw(1);
   if (REC) REC.tick();
   if (!REPLAY) {
-    if (PACE.owes(now)) redraw(1);
+    const auto = quality === 'auto';
+    if (auto && PACE.owes(now)) redraw(1);
     // every 2 s a frame is drawn anyway: nothing that changed the picture without saying so stays unseen
     if (due <= 0 && now - drawn < 2000) return PACE.skip();
-    const ratio = FULL * PACE.frame(now, moved);
+    const ratio = FULL * (auto ? PACE.frame(now, moved) : QUALITY[quality]);
     if (Math.abs(renderer.getPixelRatio() - ratio) > 1e-3) renderer.setPixelRatio(ratio);
   }
   due--;
@@ -1175,6 +1200,7 @@ async function boot() {
   const open = !REPLAY && house.view3d && typeof house.view3d === 'object' ? house.view3d : {};
   LY.start(house, T, open);
   nightButton();
+  $('#quality').title = T.qualityTip;
   LY.update(Object.values(R).filter(isObject), house, T);
   if (REC) REC.retext();
   if (RECOFF) RECOFF.retext();
@@ -1468,6 +1494,10 @@ window.floorplan3d = {
   },
   get items() {
     return Object.values(R);
+  },
+  /** The picture quality chosen in this browser: 'high', 'medium' or 'auto'. */
+  get quality() {
+    return quality;
   },
   /** Frames drawn so far: the number stands still while nothing in the picture changes. */
   get frames() {

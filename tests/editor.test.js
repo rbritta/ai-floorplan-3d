@@ -829,3 +829,45 @@ test(
     }
   },
 );
+
+test(
+  'the picture quality is chosen on the page and kept in the browser: high unless chosen, medium has fewer points',
+  { timeout: 120000 },
+  async t => {
+    if (skip || noWebgl) return t.skip(skip || noWebgl);
+    const p = await pageOf(base + '3d.html?lang=en', { width: 1000, height: 640 });
+    try {
+      const now = () =>
+        p.evaluate(() => ({
+          q: window.floorplan3d.quality,
+          shown: document.querySelector('#quality').value,
+          w: document.querySelector('#stage canvas').width,
+        }));
+      await p.waitForTimeout(600);
+      const high = await now();
+      assert.deepEqual([high.q, high.shown], ['high', 'high'], 'high when nothing was chosen');
+      // high never draws fewer points, however the camera moves
+      for (let i = 0; i < 5; i++) {
+        await p.evaluate(i => window.floorplan3d.pos([12 + i, 9, -6], [5, 0, 8]), i);
+        await p.waitForTimeout(80);
+      }
+      assert.equal((await now()).w, high.w);
+      await p.selectOption('#quality', 'medium');
+      assert.ok(await until(async () => (await now()).w < high.w, 5000), 'medium draws fewer points');
+      assert.ok(Math.abs((await now()).w / high.w - 0.7) < 0.01);
+      // the choice belongs to the browser: it is there on the next visit
+      await p.reload();
+      await p.waitForFunction(() => window.floorplan3d && window.floorplan3d.ready > 0);
+      assert.ok(await until(async () => (await now()).w < high.w, 5000));
+      assert.deepEqual([(await now()).q, (await now()).shown], ['medium', 'medium']);
+      // auto: the whole picture while nothing moves
+      await p.selectOption('#quality', 'auto');
+      assert.ok(await until(async () => (await now()).w === high.w, 5000), 'auto is whole while still');
+      assert.equal((await now()).q, 'auto');
+      assert.match(await p.getAttribute('#quality', 'title'), /Auto draws fewer only while the camera moves/);
+      assert.deepEqual(p.errors, []);
+    } finally {
+      await p.close();
+    }
+  },
+);
