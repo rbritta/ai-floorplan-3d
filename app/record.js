@@ -237,7 +237,7 @@ export function takeRecorder({ box, frame, text, snapshot, camera, size, onSent 
       last = k;
       take.events.push({ t: Math.round(now() * 1000) / 1000, cam: c });
     },
-    /** Something switched: { act: 'scenario' | 'layers' | 'view' | 'enter' | 'select' | 'level', ..., cap }. */
+    /** Something switched: { act: 'scenario' | 'layers' | 'view' | 'enter' | 'select' | 'level' | 'variant', ..., cap }. */
     act(a) {
       if (take) take.events.push({ t: Math.round(now() * 1000) / 1000, ...a });
     },

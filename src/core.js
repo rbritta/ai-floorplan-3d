@@ -432,6 +432,7 @@ export const FIELDS = table({
     'leaves',
     'corner',
     'basins',
+    'open',
   ],
   door: [...COMMON, 'level', 'x', 'y', 'w', 'rot', 'opens', 'side', 'flip', 'leaves', 'glass', 'height', 'color'],
   window: [...COMMON, 'room', 'wall', 'w', 'center', 'sill', 'top', 'full', 'open', 'glass'],

@@ -33,7 +33,7 @@ import {
   esc,
   turnObjects,
 } from './core.js';
-import { furnitureParts, heightOf, KINDS, layerOf, partsBox, turnOf } from './furniture.js';
+import { furnitureParts, heightOf, KINDS, layerOf, partsBox, turnOf, variantsOf } from './furniture.js';
 import { layersMenu, layerInfo, overlaySwitch } from './layers.js';
 import { connect } from './data.js';
 import { pickLocale, stringsFor, applyStrings, fill } from './strings.js';
@@ -488,7 +488,13 @@ function editor() {
             .map(g => `<option value="${esc(g)}">`)
             .join(
               '',
-            )}</datalist></div>${r.group ? `<p class="gh">${esc(fill(T.groupHint, matesOf(r).length + 1))}</p>` : ''}`
+            )}</datalist></div>${r.group ? `<p class="gh">${esc(fill(T.groupHint, matesOf(r).length + 1))}</p>` : ''}${
+            variantsOf(r).length
+              ? `<div class="bts">${variantsOf(r)
+                  .map(k => chk(k, T['variant_' + k] || k, r[k]))
+                  .join('')}</div>`
+              : ''
+          }`
         : '') +
       bts(
         `<button id="b-90">${esc(T.rotate90)}</button>${isObject(r) && r.group ? `<button id="b-g90">${esc(T.turnGroup)}</button>` : ''}`,

@@ -95,7 +95,8 @@ export const FURNITURE = table({
   },
   dishwasher: {
     about:
-      'built-in dishwasher: a stainless door between the sides of the cabinets around it (color), plinth and worktop (accent) like a counter; 0.3 m or more deeper than the unit (0.6), the door lies open in front, as long as that extra depth, with the lower rack pulled out',
+      'built-in dishwasher: a stainless door between the sides of the cabinets around it (color), plinth and worktop (accent) like a counter; `open: true` draws it open, the door lying in front of its box with the lower rack pulled out and plates',
+    variants: ['open'],
     size: [0.6, 0.6, 0.9],
     color: '#d8c4a6',
     accent: '#262626',
@@ -418,6 +419,8 @@ export const FURNITURE = table({
 });
 for (const k of ['plant', 'bush', 'hedge', 'tree', 'pine', 'palm']) FURNITURE[k].layer = 'garden';
 export const KINDS = Object.keys(FURNITURE);
+/** The states a piece can be switched between, as fields of the item: ['open'] for a dishwasher. */
+export const variantsOf = item => (item && FURNITURE[item.kind] && FURNITURE[item.kind].variants) || [];
 
 /**
  * Layers the pages can show or hide. An object is in its `layer`, or in the one of its kind (cameras, lights...), or
@@ -813,13 +816,13 @@ const SHAPES = {
       P(0, W, 0, D, H - t, H, a, { part: 'top' }),
     ];
   },
-  dishwasher(W, D, H, c, a) {
+  dishwasher(W, D, H, c, a, o) {
     const t = 0.04,
       pl = m(0.1, H * 0.12),
-      u = m(0.6, D), // the unit; what is deeper is floor for the open door
+      u = D,
       f = 0.018, // the sides of the cabinets around it
       hh = H - t - pl, // the door
-      open = D - u >= 0.3,
+      open = !!o.open,
       inner = shade(STEEL, 0.08),
       out = [
         P(0, W, 0, u - 0.07, 0, pl, DARK, { part: 'plinth' }),
@@ -838,8 +841,9 @@ const SHAPES = {
         P(f + 0.01, W - f - 0.01, u - 0.012, u - 0.008, H - t - 0.08, H - t - 0.02, DARK, { part: 'controls' }),
         P(W * 0.25, W * 0.75, u - 0.01, u, H - t - 0.12, H - t - 0.1, CHROME, { part: 'handle' }),
       ];
-    // open: the tub, the upper rack inside, the door lying in front and the lower rack pulled out onto it, with plates
-    const L = m(D, u + hh), // the door as long as the room given to it
+    // open: the tub, the upper rack inside, the door lying in front (past the box, shorter than it is, to keep it
+    // modest) and the lower rack pulled out onto it, with plates
+    const L = u + m(hh, 0.45),
       r0 = f + 0.025,
       r1 = W - f - 0.025,
       lz = pl + 0.04,
@@ -1527,6 +1531,7 @@ export function furnitureParts(item, bounds0) {
     opens: item.opens,
     leaves: item.leaves,
     basins: item.basins,
+    open: item.open,
     mirror: corner !== endU,
   }).map(p => {
     const [ax, ay] = at(p.u0, p.v0),

@@ -22,7 +22,7 @@ import {
   COLOR,
   mapLinks,
 } from './core.js';
-import { furnitureParts, heightOf, layerOf, partsBox, turnOf } from './furniture.js';
+import { furnitureParts, heightOf, layerOf, partsBox, turnOf, variantsOf } from './furniture.js';
 import { layersMenu, layerInfo, keepOpen } from './layers.js';
 import { takeRecorder, videoList, captionBox, cameraAt, captionsAt, changes, meshBoxes, threeFlash } from './record.js';
 import { connect } from './data.js';
@@ -938,6 +938,16 @@ function panel() {
   const win = Object.values(R).filter(j => isWindow(j) && j.room === r.id);
   pn.innerHTML = `<h2>${esc(r.name)}</h2><p class="mu">${f2(c - a)} × ${f2(e - b)} m · ${esc(m.name || floorOf(r, H))}${m.source ? ` (${esc(m.source)})` : ''}${isRoom(r) ? ` · ${esc(T.ceiling)} ${f2(ceilingOf(r, H))} m` : ''}</p>
   <div class="bts">${isRoom(r) ? `<button class="pri" id="b-in">${esc(T.walkIn)}</button>` : ''}<button id="b-out">${esc(T.outside)}</button>${isOutdoor(r) ? streetViewButton() : ''}</div>
+  ${
+    variantsOf(r).length
+      ? `<div class="vars">${variantsOf(r)
+          .map(
+            k =>
+              `<label><input type="checkbox" data-var="${esc(k)}"${r[k] ? ' checked' : ''}> ${esc(T['variant_' + k] || k)}</label>`,
+          )
+          .join('')}</div>`
+      : ''
+  }
   ${ps.length ? `<div class="ths">${ps.map((f, i) => `<button class="th" data-i="${i}"><img src="photos/thumbs/${esc(f)}.jpg" alt="${esc(f)}" loading="lazy"><span>${esc(f)}</span></button>`).join('')}</div>` : `<p class="mu">${esc(T.noPhoto)}</p>`}
   ${win.length ? `<div class="note">${win.map(j => `<b>${esc(j.name)}</b>${j.photos && j.photos.length ? ` (${esc(j.photos.join(', '))})` : ''}${j.notes ? ': ' + esc(j.notes) : ''}`).join('<br>')}</div>` : ''}
   ${r.notes ? `<div class="note">${esc(r.notes)}</div>` : ''}`;
@@ -945,6 +955,8 @@ function panel() {
     if (REC) REC.act({ act: 'enter', id: r.id });
     enter(r.id);
   });
+  for (const x of pn.querySelectorAll('[data-var]'))
+    x.addEventListener('change', () => switchVariant(r, x.dataset.var, x.checked));
   wireStreetView();
   $('#b-out').addEventListener('click', () => userView('open'));
   for (const t of pn.querySelectorAll('.th'))
@@ -953,6 +965,25 @@ function panel() {
       lbI = +t.dataset.i;
       lightbox();
     });
+}
+/** A state of a piece switched in the panel (a dishwasher open or shut): drawn at once, then saved. */
+async function switchVariant(r, k, on) {
+  const base = { ...r },
+    item = { ...r };
+  if (on) item[k] = true;
+  else delete item[k];
+  if (REC)
+    REC.act({ act: 'variant', id: r.id, k, v: on, cap: `${r.name}: ${T['variant_' + k + (on ? '' : '_off')] || k}` });
+  R[r.id] = item;
+  rebuild();
+  try {
+    await D.save(r.id, item, base);
+  } catch (e) {
+    R[r.id] = base;
+    rebuild();
+    panel();
+    status(e.message);
+  }
 }
 function lightbox() {
   const f = lbL[lbI];
@@ -1239,6 +1270,12 @@ async function replayAct(e) {
   else if (e.act === 'select') {
     sel = e.id || null;
     paint();
+  } else if (e.act === 'variant') {
+    if (R[e.id]) R[e.id] = { ...R[e.id], [e.k]: e.v || undefined };
+    rebuild();
+    await built();
+    const at = meshBoxes(THREE, G).get(e.id);
+    if (at) FLASH([{ kind: 'chg', box: at }]);
   } else if (e.act === 'level') {
     SHOW = e.v === '' || e.v == null ? null : Number(e.v);
     rebuild();
@@ -1256,6 +1293,10 @@ const replay = {
     captions = captionBox(stage);
     resize();
     const s = t.start;
+    // a piece switched during the take starts as it was before the first switch
+    const firsts = new Map();
+    for (const e of t.events) if (e.act === 'variant' && !firsts.has(e.id + ' ' + e.k)) firsts.set(e.id + ' ' + e.k, e);
+    for (const e of firsts.values()) if (R[e.id]) R[e.id] = { ...R[e.id], [e.k]: !e.v || undefined };
     if (s.layers) LY.set(s.layers);
     SHOW = s.level == null ? null : s.level;
     if (s.inside && R[s.inside]) enter(s.inside);

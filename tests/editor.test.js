@@ -240,3 +240,43 @@ test(
     await p.close();
   },
 );
+
+test(
+  'a piece with states switches in the 3D panel: a dishwasher open, then shut, saved',
+  { timeout: 60000 },
+  async t => {
+    if (skip) return t.skip(skip);
+    open(dir).change('current', c => {
+      c.items.push({
+        id: 'dw',
+        name: 'Dishwasher',
+        type: 'object',
+        onPlan: true,
+        photos: [],
+        notes: '',
+        order: 95,
+        kind: 'dishwasher',
+        x: 3,
+        y: 14,
+        w: 0.6,
+        h: 0.6,
+        rot: 0,
+      });
+    });
+    const p = await b.newPage({ viewport: { width: 1400, height: 900 } });
+    const errors = [];
+    p.on('pageerror', e => errors.push(e.message));
+    await p.goto(base + '3d.html?lang=en');
+    await p.waitForFunction(() => window.floorplan3d && window.floorplan3d.ready > 0);
+    await p.evaluate(() => window.floorplan3d.select('dw'));
+    const box = p.locator('#pn input[data-var="open"]');
+    await box.check();
+    assert.ok(await until(() => item('dw').open === true), 'saved open');
+    await p.waitForFunction(() => window.floorplan3d.items.find(r => r.id === 'dw')?.open === true);
+    await p.evaluate(() => window.floorplan3d.select('dw'));
+    await p.locator('#pn input[data-var="open"]').uncheck();
+    assert.ok(await until(() => item('dw') && !item('dw').open), 'saved shut');
+    assert.deepEqual(errors, []);
+    await p.close();
+  },
+);

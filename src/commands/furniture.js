@@ -161,6 +161,7 @@ export default [
           about: FURNITURE[k].about,
           ...(FURNITURE[k].z != null ? { z: FURNITURE[k].z } : {}),
           ...(FURNITURE[k].mount ? { mount: FURNITURE[k].mount } : {}),
+          ...(FURNITURE[k].variants ? { states: FURNITURE[k].variants } : {}),
         })),
         names = new Set(kinds.map(k => k.kind)),
         presets = Object.entries(PRESETS)
@@ -172,6 +173,7 @@ export default [
             .map(
               k =>
                 `  ${k.kind.padEnd(11)} ${size3(k.size).padEnd(18)} ${k.layer.padEnd(10)} ${k.about}` +
+                (k.states ? ` (states: ${k.states.join(', ')})` : '') +
                 (k.z != null
                   ? ` (place: z ${k.z})`
                   : k.mount === 'full'
