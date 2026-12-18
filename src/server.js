@@ -12,7 +12,7 @@ import { ROOT, open, readConfig, fail, ID, ITEM_ID, mergeItem, removeWithWindows
 import { esc } from './core.js';
 import { readCatalog } from './photos.js';
 import { readModels } from './models.js';
-import { addTake, listVideos, videoFile, videoQueue, sweep } from './videos.js';
+import { addTake, listVideos, removeVideo, videoFile, videoQueue, sweep } from './videos.js';
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -411,6 +411,12 @@ export function createServer({ config = readConfig(), videos = false } = {}) {
             { origin: 'browser', always: req.method === 'DELETE', signal: gone.signal },
           );
           return reply(res, 200, { ok: true, version: r.version, item: x.item, removed: x.removed, ...said(r) });
+        }
+        if (req.method === 'DELETE' && (q = rest.match(/^api\/videos\/([a-z0-9-]+)$/))) {
+          req.resume();
+          if (VQ) await VQ.cancel(q[1]);
+          if (!removeVideo(H.folder, q[1])) throw fail('not found', 404);
+          return reply(res, 200, { ok: true });
         }
         if (req.method === 'POST' && rest === 'api/videos') {
           const o = await body(req, 8 * 1024 * 1024);

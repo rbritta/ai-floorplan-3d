@@ -125,6 +125,21 @@ export function addTake(folder, take, now = new Date()) {
   return id;
 }
 
+/** Takes a video away: its take, its file and a file half made. False when there was none. */
+export function removeVideo(folder, id) {
+  if (!ID.test(id)) throw fail(`no video ${id}`, 404);
+  const dir = videosDir(folder);
+  let was = false;
+  for (const f of [id + '.json', id + '.mp4', id + '.mp4.part.mp4']) {
+    const p = path.join(dir, f);
+    if (fs.existsSync(p)) {
+      fs.rmSync(p, { force: true });
+      was = true;
+    }
+  }
+  return was;
+}
+
 export const videoFile = (folder, id) => (ID.test(id) ? path.join(videosDir(folder), id + '.mp4') : null);
 const update = (folder, id, o) => {
   const dir = videosDir(folder),
@@ -204,9 +219,13 @@ export async function renderVideo({ house, id, config = readConfig(), onProgress
         );
       });
       ff.stdin.on('error', () => {});
+      let stop = null;
       try {
         for (let i = 0; i < n; i++) {
-          if (signal && signal.aborted) throw fail('stopped', 499);
+          if (signal && signal.aborted) {
+            stop = fail('stopped', 499);
+            break;
+          }
           await p.evaluate(t => window.floorplan3d.replay.frame(t), i / FPS);
           const jpg = await p.screenshot({ type: 'jpeg', quality: 92 });
           if (!ff.stdin.write(jpg)) await Promise.race([once(ff.stdin, 'drain'), done]);
@@ -218,6 +237,11 @@ export async function renderVideo({ house, id, config = readConfig(), onProgress
         }
       } finally {
         ff.stdin.end();
+      }
+      // stopped: ffmpeg lets go of the half made file before it is taken away
+      if (stop) {
+        await done.catch(() => {});
+        throw stop;
       }
       await done;
     });
@@ -243,7 +267,8 @@ export async function renderVideo({ house, id, config = readConfig(), onProgress
  */
 export function videoQueue({ config: cfg }) {
   let running = false,
-    stopped = false;
+    stopped = false,
+    current = null; // the video being made: { id, ctl, done }
   const waiting = new Set();
   const ctl = new AbortController();
   async function next() {
@@ -262,12 +287,19 @@ export function videoQueue({ config: cfg }) {
       .sort((a, b) => (a.created < b.created ? -1 : 1));
     if (!todo.length) return next();
     running = true;
+    const job = { id: todo[0].id, ctl: new AbortController() },
+      halt = () => job.ctl.abort();
+    ctl.signal.addEventListener('abort', halt);
+    current = job;
+    job.done = renderVideo({ house, id: job.id, config: cfg(), signal: job.ctl.signal }).catch(e => {
+      if (!stopped && !job.ctl.signal.aborted) console.error('[ai-floorplan-3d] video', job.id, e.message);
+    });
     try {
-      await renderVideo({ house, id: todo[0].id, config: cfg(), signal: ctl.signal });
-    } catch (e) {
-      if (!stopped) console.error('[ai-floorplan-3d] video', todo[0].id, e.message);
+      await job.done;
     } finally {
       running = false;
+      current = null;
+      ctl.signal.removeEventListener('abort', halt);
     }
     if (todo.length > 1) waiting.add(house);
     setImmediate(next);
@@ -276,6 +308,12 @@ export function videoQueue({ config: cfg }) {
     add(house) {
       waiting.add(house);
       setImmediate(next);
+    },
+    /** Stops the video `id` if it is being made: resolves once it has stopped. */
+    cancel(id) {
+      if (!current || current.id !== id) return Promise.resolve();
+      current.ctl.abort();
+      return current.done;
     },
     stop() {
       stopped = true;

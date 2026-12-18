@@ -6,7 +6,17 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { takeProblem, addTake, listVideos, sweep, frameSize, renderVideo, KEEP_DAYS } from '../src/videos.js';
+import {
+  takeProblem,
+  addTake,
+  listVideos,
+  sweep,
+  frameSize,
+  renderVideo,
+  removeVideo,
+  videoQueue,
+  KEEP_DAYS,
+} from '../src/videos.js';
 import { browser } from '../src/render.js';
 import { readConfig } from '../src/house.js';
 
@@ -130,3 +140,43 @@ test('video makes a video of a take written by hand, gliding between cameras', {
   const o = JSON.parse(said);
   assert.ok(fs.existsSync(o.file) && o.file.endsWith(o.id + '.mp4'));
 });
+
+test('a video can be taken away: its take and its file', () => {
+  const id = addTake(dir, take());
+  fs.writeFileSync(path.join(dir, 'videos', id + '.mp4'), 'x');
+  assert.equal(removeVideo(dir, id), true);
+  assert.equal(fs.existsSync(path.join(dir, 'videos', id + '.json')), false);
+  assert.equal(fs.existsSync(path.join(dir, 'videos', id + '.mp4')), false);
+  assert.equal(removeVideo(dir, id), false, 'gone already');
+  assert.throws(() => removeVideo(dir, '../house'), /no video/);
+});
+
+test(
+  'the queue stops the video being made when asked, and lets go of the half made file',
+  { timeout: 180000 },
+  async t => {
+    let b;
+    try {
+      b = await browser();
+    } catch (e) {
+      return t.skip(e.message.split('\n')[0]);
+    }
+    await b.close();
+    const ff = process.env.FLOORPLAN3D_FFMPEG || readConfig().ffmpeg || 'ffmpeg';
+    if (spawnSync(ff, ['-version'], { windowsHide: true }).status !== 0) return t.skip('ffmpeg is missing');
+    const config = { ...readConfig(), houses: [{ id: 'example', folder: dir }] };
+    for (const v of listVideos(dir)) removeVideo(dir, v.id);
+    const id = addTake(dir, take({ duration: 30, events: [{ t: 30, cam: cam(6) }] })),
+      q = videoQueue({ config: () => config });
+    q.add('example');
+    const until = async ok => {
+      for (let i = 0; i < 600 && !ok(); i++) await new Promise(r => setTimeout(r, 100));
+      return ok();
+    };
+    assert.ok(await until(() => listVideos(dir).find(v => v.id === id)?.progress > 0), 'it started');
+    await q.cancel(id);
+    assert.equal(removeVideo(dir, id), true);
+    assert.deepEqual(fs.readdirSync(path.join(dir, 'videos')), [], 'nothing left behind');
+    q.stop();
+  },
+);

@@ -1,7 +1,7 @@
 // Videos of the 3D view: the ones recorded on the page, and new ones made from a take written by hand.
 import fs from 'node:fs';
 import { fail } from '../house.js';
-import { listVideos, addTake, renderVideo, KEEP_DAYS } from '../videos.js';
+import { listVideos, addTake, renderVideo, removeVideo, KEEP_DAYS } from '../videos.js';
 import { configFor } from './render.js';
 
 export default [
@@ -25,6 +25,21 @@ export default [
           : 'no videos: Record on the 3D page, or video <take.json>',
         { videos: list },
       );
+    },
+  },
+  {
+    name: 'video-remove',
+    group: 'See (JPEG image)',
+    usage: 'video-remove <id>',
+    help: 'take a video away: its take and its file (one being made: delete it on the 3D page, which stops it)',
+    args: [1, 1],
+    run: ({ house, args, out }) => {
+      const H = house(),
+        v = listVideos(H.folder).find(x => x.id === args[0]);
+      if (!v) throw fail(`no video ${args[0]}; videos lists them`, 404);
+      if (v.state === 'rendering') throw fail(`${v.id} is being made: delete it on the 3D page, which stops it`);
+      removeVideo(H.folder, v.id);
+      out(`${v.id} removed`, { id: v.id, removed: true });
     },
   },
   {

@@ -88,6 +88,15 @@ button.rec.on .rd{background:#fff;border-radius:2px;animation:rec-blink 1s steps
 .vids .vr small{color:var(--mu,#59636e)}
 .vids .vr button,.vids .vr a{font-size:12px;min-height:28px;padding:0 9px;border-radius:7px}
 .vids .vr a{display:inline-flex;align-items:center;border:1px solid var(--bo,#d0d7de);color:inherit;text-decoration:none}
+.vids .vr .del{display:inline-flex;align-items:center;justify-content:center;padding:0 7px;color:#cf222e;border:1px solid #f0b4b8;background:#fff5f5;cursor:pointer}
+.vids .vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.vids .vr .del:hover{background:#ffebe9;border-color:#cf222e}
+#vdel{border:1px solid var(--bo,#d0d7de);border-radius:12px;padding:18px 20px;max-width:320px;font:inherit;color:inherit;background:var(--bg,#fff)}
+#vdel::backdrop{background:rgba(0,0,0,.45)}
+#vdel p{margin:0 0 14px;font-size:14px}
+#vdel .dbt{display:flex;justify-content:flex-end;gap:8px}
+#vdel button{min-height:32px;padding:0 14px;border-radius:7px;border:1px solid var(--bo,#d0d7de);background:transparent;color:inherit;font:inherit;cursor:pointer}
+#vdel button.dno{background:#cf222e;border-color:#cf222e;color:#fff}
 .vids .bar{height:4px;border-radius:2px;background:var(--bo,#d0d7de);margin-top:3px;overflow:hidden}
 .vids .bar i{display:block;height:100%;background:var(--ac,#0969da)}
 .vids p{font-size:12px;color:var(--mu,#59636e);margin:6px 0 0}
@@ -300,6 +309,23 @@ export function videoList({ text, name, fold = () => {} }) {
     o.querySelector('button').textContent = text().close;
     return o;
   };
+  /** Asks before a video goes: resolves true for Delete. */
+  const ask = T =>
+    new Promise(ok => {
+      let d = document.querySelector('#vdel');
+      if (!d) {
+        d = document.createElement('dialog');
+        d.id = 'vdel';
+        document.body.append(d);
+      }
+      d.innerHTML = `<p>${T.videoDeleteAsk}</p><div class="dbt"><button value="no">${T.videoKeep}</button><button value="yes" class="dno">${T.videoDelete}</button></div>`;
+      for (const b of d.querySelectorAll('button')) b.onclick = () => d.close(b.value);
+      d.onclose = () => ok(d.returnValue === 'yes');
+      d.returnValue = '';
+      d.showModal();
+    });
+  const trash = T =>
+    `<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path fill="currentColor" d="M6 1.5h4a.5.5 0 0 1 .5.5V3H13a.5.5 0 0 1 0 1h-.6l-.7 9.1a1.5 1.5 0 0 1-1.5 1.4H5.8a1.5 1.5 0 0 1-1.5-1.4L3.6 4H3a.5.5 0 0 1 0-1h2.5V2a.5.5 0 0 1 .5-.5Zm.5 1.5h3v-.5h-3V3ZM4.6 4l.7 9a.5.5 0 0 0 .5.5h4.4a.5.5 0 0 0 .5-.5l.7-9H4.6Zm2 1.8a.5.5 0 0 1 .5.5v5a.5.5 0 0 1-1 0v-5a.5.5 0 0 1 .5-.5Zm2.8 0a.5.5 0 0 1 .5.5v5a.5.5 0 0 1-1 0v-5a.5.5 0 0 1 .5-.5Z"/></svg><span class="vh">${T.videoDelete}</span>`;
   function draw() {
     const T = text();
     if (!list.length) {
@@ -309,15 +335,23 @@ export function videoList({ text, name, fold = () => {} }) {
     el.innerHTML = `<details class="sec"><summary>${T.videos} <b>${list.length}</b></summary><div class="sb">${list
       .map(v => {
         const what = `${when(v.created)} · ${mmss(v.duration)}`,
+          del = `<button class="del" data-del="${v.id}" title="${T.videoDelete}">${trash(T)}</button>`,
           pc = Math.round((v.progress || 0) * 100);
         if (v.state === 'done')
-          return `<div class="vr"><span>${what}</span><button data-play="${v.id}">${T.videoWatch}</button><a href="api/videos/${v.id}.mp4" download="${name()}-${v.id}.mp4">${T.videoDownload}</a></div>`;
+          return `<div class="vr"><span>${what}</span><button data-play="${v.id}">${T.videoWatch}</button><a href="api/videos/${v.id}.mp4" download="${name()}-${v.id}.mp4">${T.videoDownload}</a>${del}</div>`;
         if (v.state === 'failed')
-          return `<div class="vr"><span>${what}<br><small>${T.videoFailed}</small></span></div>`;
-        return `<div class="vr"><span>${what}<br><small>${v.state === 'rendering' ? fill(T.videoMaking, pc) : T.videoQueued}</small><div class="bar"><i style="width:${pc}%"></i></div></span></div>`;
+          return `<div class="vr"><span>${what}<br><small>${T.videoFailed}</small></span>${del}</div>`;
+        return `<div class="vr"><span>${what}<br><small>${v.state === 'rendering' ? fill(T.videoMaking, pc) : T.videoQueued}</small><div class="bar"><i style="width:${pc}%"></i></div></span>${del}</div>`;
       })
       .join('')}<p>${T.videoKept}</p></div></details>`;
     fold(el.querySelector('details'), 'videos');
+    for (const b of el.querySelectorAll('[data-del]'))
+      b.onclick = async () => {
+        if (!(await ask(text()))) return;
+        b.disabled = true;
+        await fetch(`api/videos/${b.dataset.del}`, { method: 'DELETE' }).catch(() => {});
+        refresh();
+      };
     for (const b of el.querySelectorAll('[data-play]'))
       b.onclick = () => {
         const o = player(),

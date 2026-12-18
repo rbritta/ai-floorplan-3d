@@ -280,3 +280,28 @@ test(
     await p.close();
   },
 );
+
+test('the red trash asks first, then deletes the video', { timeout: 60000 }, async t => {
+  if (skip) return t.skip(skip);
+  const { addTake, listVideos, removeVideo } = await import('../src/videos.js');
+  for (const v of listVideos(dir)) removeVideo(dir, v.id);
+  const cam = { p: [4, 12, 22], q: [5, 0, 7], f: 50 };
+  const id = addTake(dir, { v: 1, w: 640, h: 400, duration: 1, start: { cam }, events: [{ t: 1, cam }] });
+  const p = await b.newPage({ viewport: { width: 1400, height: 900 } });
+  const errors = [];
+  p.on('pageerror', e => errors.push(e.message));
+  await p.goto(base + '3d.html?lang=en');
+  await p.waitForFunction(() => window.floorplan3d && window.floorplan3d.ready > 0);
+  const vids = p.locator('#pn .vids details');
+  await vids.waitFor();
+  await vids.evaluate(d => (d.open = true));
+  await p.locator(`#pn [data-del="${id}"]`).click();
+  await p.locator('#vdel button[value="no"]').click();
+  assert.equal(listVideos(dir).length, 1, 'Cancel keeps it');
+  await p.locator(`#pn [data-del="${id}"]`).click();
+  await p.locator('#vdel button[value="yes"]').click();
+  assert.ok(await until(() => listVideos(dir).length === 0), 'Delete takes it away');
+  await p.locator('#pn .vids details').waitFor({ state: 'detached' });
+  assert.deepEqual(errors, []);
+  await p.close();
+});
