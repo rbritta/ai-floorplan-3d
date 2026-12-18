@@ -45,6 +45,18 @@ export function cameraAt(take, t) {
   return { p: lerp(a.cam.p, b.cam.p, k), q: lerp(a.cam.q, b.cam.q, k), f: a.cam.f + (b.cam.f - a.cam.f) * k };
 }
 
+/** The shapes a video can have: the whole view (0), or a width-to-height ratio cut out of its middle. */
+export const FORMATS = { screen: 0, wide: 16 / 9, tall: 9 / 16, square: 1 };
+/** The part of a W × H view a format keeps: the biggest rectangle of that ratio in its middle. */
+export function frameRect(W, H, ratio) {
+  if (!ratio) return { x: 0, y: 0, w: W, h: H };
+  const [w, h] = W / H > ratio ? [Math.round(H * ratio), H] : [W, Math.round(W / ratio)];
+  return { x: Math.round((W - w) / 2), y: Math.round((H - h) / 2), w, h };
+}
+/** The vertical field of view (degrees) that shows only the middle h of a view H high seen with fov f. */
+export const cropFov = (f, H, h) =>
+  h >= H ? f : (2 * Math.atan(Math.tan((f * Math.PI) / 360) * (h / H)) * 180) / Math.PI;
+
 export const CAPTION_SECONDS = 3.2;
 /** The captions on screen at time t: the last three actions said in the last 3.2 s, each fading in and out. */
 export function captionsAt(take, t) {
@@ -61,15 +73,17 @@ const fill = (s, ...a) => String(s).replace(/\{(\d)\}/g, (_, i) => a[i]);
 const two = n => String(n).padStart(2, '0');
 const r4 = v => Math.round(v * 1e4) / 1e4;
 const CSS = `
+#rec-frame{position:absolute;z-index:40;pointer-events:none;box-shadow:0 0 0 200vmax rgba(28,31,36,.78);outline:1px dashed rgba(255,255,255,.7)}
+#rec-frame[hidden]{display:none}
+select.recf{font:inherit;background:var(--in);border:1px solid var(--bo);border-radius:9px;min-height:38px;padding:0 8px;color:var(--ink);margin-right:6px}
 #rec-cap{position:absolute;left:50%;bottom:5%;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:8px;z-index:60;pointer-events:none;width:max-content;max-width:90%}
 #rec-cap div{background:rgba(13,17,23,.85);color:#fff;font:600 22px/1.3 Inter,system-ui,-apple-system,'Segoe UI',sans-serif;padding:9px 20px;border-radius:12px;box-shadow:0 4px 18px rgba(0,0,0,.3);text-align:center}
 button.rec .rd{width:10px;height:10px;border-radius:50%;background:#d1242f;display:inline-block}
 button.rec.on{background:#d1242f;border-color:#d1242f;color:#fff;font-variant-numeric:tabular-nums}
 button.rec.on .rd{background:#fff;border-radius:2px;animation:rec-blink 1s steps(2) infinite}
 @keyframes rec-blink{50%{opacity:.25}}
-.vids{margin-top:14px}
-.vids .vt{font-size:13px;font-weight:600;margin-bottom:6px}
-.vids .vr{display:flex;align-items:center;gap:8px;font-size:13px;padding:5px 0;border-top:1px solid var(--bo,#d0d7de)}
+.vids .vr{display:flex;align-items:center;gap:8px;font-size:13px;padding:5px 0}
+.vids .vr+.vr{border-top:1px solid var(--bo,#d0d7de)}
 .vids .vr span{flex:1;min-width:0}
 .vids .vr small{color:var(--mu,#59636e)}
 .vids .vr button,.vids .vr a{font-size:12px;min-height:28px;padding:0 9px;border-radius:7px}
@@ -94,26 +108,68 @@ const style = () => {
 };
 
 /**
- * The Record button. `box`: an empty element in the header. `snapshot()`: the page as it is when recording starts
+ * The Record button and the format of the video. `box`: an empty element in the header; `frame`: the view, where a
+ * format other than the whole view darkens what stays out. `snapshot()`: the page as it is when recording starts
  * ({ scenario, view, inside, level, sel, layers }); `camera()`: { p, q, f } now; `size()`: [w, h] of the view.
  * The page calls `tick()` each frame and `act({ act, ..., cap })` for each thing switched. `onSent(id)` after a take
- * went to the server.
+ * went to the server. The take keeps the part of the view the format keeps: its size, and a narrower field of view.
  */
-export function takeRecorder({ box, text, snapshot, camera, size, onSent }) {
+export function takeRecorder({ box, frame, text, snapshot, camera, size, onSent }) {
   style();
   let take = null,
     t0 = 0,
     last = '',
     clock = 0,
-    sending = false;
+    sending = false,
+    fmt = 'screen';
+  try {
+    const v = localStorage.getItem('floorplan3d-video-format');
+    if (v in FORMATS) fmt = v;
+  } catch {
+    /* private mode */
+  }
   const now = () => (performance.now() - t0) / 1000;
+  const pick = document.createElement('select');
+  pick.className = 'recf';
+  pick.id = 'rec-format';
   const btn = document.createElement('button');
   btn.id = 'b-rec';
   btn.className = 'rec';
-  box.append(btn);
+  box.append(pick, btn);
+  const mask = document.createElement('div');
+  mask.id = 'rec-frame';
+  frame.append(mask);
+  const rect = () => {
+    const [W, H] = size();
+    return frameRect(W, H, FORMATS[fmt]);
+  };
+  function place() {
+    const r = rect();
+    mask.hidden = !FORMATS[fmt];
+    Object.assign(mask.style, { left: r.x + 'px', top: r.y + 'px', width: r.w + 'px', height: r.h + 'px' });
+  }
+  new ResizeObserver(place).observe(frame);
+  pick.onchange = () => {
+    fmt = pick.value;
+    try {
+      localStorage.setItem('floorplan3d-video-format', fmt);
+    } catch {
+      /* private mode */
+    }
+    place();
+  };
   function paint() {
     const T = text(),
       s = take ? Math.floor(now()) : 0;
+    pick.innerHTML = Object.keys(FORMATS)
+      .map(
+        k =>
+          `<option value="${k}"${k === fmt ? ' selected' : ''}>${T['fmt' + k[0].toUpperCase() + k.slice(1)] || k}</option>`,
+      )
+      .join('');
+    pick.setAttribute('aria-label', T.recFormat || '');
+    pick.title = T.recFormat || '';
+    pick.disabled = !!take || sending;
     btn.classList.toggle('on', !!take);
     btn.disabled = sending;
     btn.innerHTML = '<i class="rd"></i><span></span>';
@@ -125,11 +181,12 @@ export function takeRecorder({ box, text, snapshot, camera, size, onSent }) {
     btn.title = take ? '' : T.recHint || '';
   }
   const cam = () => {
-    const c = camera();
-    return { p: c.p.map(r4), q: c.q.map(r4), f: r4(c.f) };
+    const c = camera(),
+      [, H] = size();
+    return { p: c.p.map(r4), q: c.q.map(r4), f: r4(cropFov(c.f, H, rect().h)) };
   };
   function start() {
-    const [w, h] = size();
+    const { w, h } = rect();
     t0 = performance.now();
     take = { v: 1, w, h, start: { ...snapshot(), cam: cam() }, events: [] };
     last = JSON.stringify(take.start.cam);
@@ -169,6 +226,7 @@ export function takeRecorder({ box, text, snapshot, camera, size, onSent }) {
     if (take) e.preventDefault();
   });
   paint();
+  place();
   return {
     /** Each frame: the camera, when it moved. */
     tick() {
@@ -214,9 +272,10 @@ const when = iso => {
 const mmss = s => `${Math.floor(s / 60)}:${two(Math.round(s) % 60)}`;
 /**
  * The videos of the house, for the side panel: made ones to watch and download, the others with how far they are.
- * `el` keeps itself up to date while a video is being made; `refresh()` asks the server again.
+ * `el` keeps itself up to date while a video is being made; `refresh()` asks the server again. `fold(details, name)`
+ * makes its section remember whether it was left open.
  */
-export function videoList({ text, name }) {
+export function videoList({ text, name, fold = () => {} }) {
   style();
   const el = document.createElement('div');
   el.className = 'vids';
@@ -247,7 +306,7 @@ export function videoList({ text, name }) {
       el.innerHTML = '';
       return;
     }
-    el.innerHTML = `<div class="vt">${T.videos}</div>${list
+    el.innerHTML = `<details class="sec"><summary>${T.videos} <b>${list.length}</b></summary><div class="sb">${list
       .map(v => {
         const what = `${when(v.created)} · ${mmss(v.duration)}`,
           pc = Math.round((v.progress || 0) * 100);
@@ -257,7 +316,8 @@ export function videoList({ text, name }) {
           return `<div class="vr"><span>${what}<br><small>${T.videoFailed}</small></span></div>`;
         return `<div class="vr"><span>${what}<br><small>${v.state === 'rendering' ? fill(T.videoMaking, pc) : T.videoQueued}</small><div class="bar"><i style="width:${pc}%"></i></div></span></div>`;
       })
-      .join('')}<p>${T.videoKept}</p>`;
+      .join('')}<p>${T.videoKept}</p></div></details>`;
+    fold(el.querySelector('details'), 'videos');
     for (const b of el.querySelectorAll('[data-play]'))
       b.onclick = () => {
         const o = player(),

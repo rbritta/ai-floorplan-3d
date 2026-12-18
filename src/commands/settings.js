@@ -255,8 +255,9 @@ export default [
     group: 'House',
     writes: true,
     usage:
-      'fence-add <name> --from x,y --to x,y [--type wall|railing|gate|feature] [--height m] [--thickness m] [--material key] [--color #hex] [--in-scenario]',
+      'fence-add <name> --from x,y --to x,y [--type wall|railing|gate|feature] [--height m] [--thickness m] [--curb m] [--material key] [--color #hex] [--in-scenario]',
     help: 'a wall, railing or gate on the lot (the house wall does the job where it touches)',
+    more: 'A railing stands on a low base 0.25 m high: --curb sets it, and --curb 0 leaves it out (a gate of bars).',
     args: [1, 1],
     options: {
       from: 'text',
@@ -264,6 +265,7 @@ export default [
       type: 'text',
       height: 'number',
       thickness: 'number',
+      curb: 'number',
       material: 'text',
       color: 'text',
       'in-scenario': 'bool',
@@ -271,11 +273,12 @@ export default [
     run: ctx => {
       const o = ctx.opts,
         type = o.type || 'wall';
+      if (o.curb != null && !(o.curb >= 0 && o.curb <= 1.5)) throw fail('--curb from 0 to 1.5 m');
       if (!FENCE_TYPES.includes(type)) throw fail(`--type: ${FENCE_TYPES.join(', ')}`);
       if (o.color != null && !COLOR.test(o.color)) throw fail('--color like #8d8e8a');
       for (const k of ['height', 'thickness']) if (o[k] != null && !(o[k] > 0)) throw fail(`--${k} above 0`);
       const fence = { name: ctx.args[0], from: point(o.from, 'from'), to: point(o.to, 'to'), type };
-      for (const k of ['height', 'thickness', 'material', 'color']) if (o[k] != null) fence[k] = o[k];
+      for (const k of ['height', 'thickness', 'curb', 'material', 'color']) if (o[k] != null) fence[k] = o[k];
       const r = edit(ctx, (t, eff) => {
         if (fence.material && !(eff.materials || {})[fence.material]) throw fail(`no material ${fence.material}`, 404);
         t.fences = [...(t.fences ?? eff.fences ?? []), fence];

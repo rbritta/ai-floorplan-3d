@@ -132,9 +132,9 @@ const update = (folder, id, o) => {
   if (m) write(dir, { ...m, ...o });
 };
 
-/** The page's viewport and pixel ratio for a take: its own size, drawn at least 1920 pixels wide (even sizes). */
+/** The page's viewport and pixel ratio for a take: its own size, drawn 1920 pixels on its long side (even sizes). */
 export function frameSize(take, width = 1920) {
-  const scale = Math.max(1, Math.min(3, width / take.w));
+  const scale = Math.max(1, Math.min(3, width / Math.max(take.w, take.h)));
   return {
     viewport: { width: Math.round(take.w), height: Math.round(take.h) },
     scale,

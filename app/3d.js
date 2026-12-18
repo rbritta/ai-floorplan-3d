@@ -23,7 +23,7 @@ import {
   mapLinks,
 } from './core.js';
 import { furnitureParts, heightOf, layerOf, partsBox, turnOf } from './furniture.js';
-import { layersMenu, layerInfo, overlaySwitch } from './layers.js';
+import { layersMenu, layerInfo, keepOpen } from './layers.js';
 import { takeRecorder, videoList, captionBox, cameraAt, captionsAt, changes, meshBoxes, threeFlash } from './record.js';
 import { connect } from './data.js';
 import { pickLocale, stringsFor, applyStrings, fill } from './strings.js';
@@ -89,14 +89,19 @@ scene.add(G);
 // the layers live in the side panel, under the house
 const lyBox = document.createElement('div');
 const LY = layersMenu(lyBox, {
-  night: true,
   inline: true,
   onChange: what => {
+    nightButton();
     rebuild();
     if (REC)
       REC.act({ act: 'layers', state: LY.state(), cap: layerCaption(what), ...(what.on ? { id: what.layer } : {}) });
   },
 });
+/** The Night button in the header: pressed while the lights are on. */
+function nightButton() {
+  $('#b-night').setAttribute('aria-pressed', LY.night ? 'true' : 'false');
+}
+$('#b-night').addEventListener('click', () => LY.setNight(!LY.night));
 /** The caption of a layer switched: only the action, in a few words. */
 function layerCaption(w) {
   if (w.layer) return fill(w.on ? T.capLayerOn : T.capLayerOff, layerInfo(w.layer, H, T).name);
@@ -661,7 +666,10 @@ function fence(c, x0, y0, x1, y1, bars) {
     f(ht || 2.3, c.wallHeight || 2.6, mat(wallColor));
   } else if (c.type === 'feature') f(0, ht || 3, c.material ? finish(c.material) : mat(wallColor));
   else {
-    f(0, 0.25, mat('#d6d2c9'));
+    // a railing: bars on a low base (curb, 0.25 m), or with only a bottom rail when the curb is 0 (a gate of bars)
+    const curb = Math.max(0, Math.min(1.5, c.curb ?? 0.25));
+    if (curb > 0) f(0, curb, mat('#d6d2c9'));
+    else f(0.05, 0.1, mat('#1d1f22'));
     f(1.86, 1.92, mat('#1d1f22'));
     const len = Math.hypot(h, v);
     for (let t = 0.06; t < len; t += 0.12) bars.push([x0 + (h / len) * t, y0 + (v / len) * t]);
@@ -791,7 +799,7 @@ function setView(v) {
   lamp.intensity = 0;
   const W = house.lot.width,
     Dp = house.lot.depth;
-  for (const b of document.querySelectorAll('[data-v]')) b.setAttribute('aria-pressed', b.dataset.v === v);
+  viewPicker();
   if (v === 'front') pos([W + 10, 13, -11], [W / 2 - 0.5, 1, Dp * 0.4]);
   else if (v === 'top') pos([W / 2, Dp * 1.44, Dp / 2 + 0.01], [W / 2, 0, Dp / 2]);
   else pos([W + 7, 20, -9], [W / 2, 0, Dp * 0.48]);
@@ -817,7 +825,7 @@ function enter(id, from = 'x-y-') {
   const [a, b, c, e] = big ? [big.x0, big.y0, big.x1, big.y1] : box(r);
   view = 'inside';
   inside = id;
-  for (const x of document.querySelectorAll('[data-v]')) x.setAttribute('aria-pressed', 'false');
+  viewPicker();
   build();
   const cx = (a + c) / 2,
     cz = (b + e) / 2;
@@ -898,15 +906,16 @@ function panel() {
       .map(x => floorOf(x, H)),
   );
   if (!r) {
-    pn.innerHTML = `<h2>${esc(house.name || T.theHouse)}</h2><p class="mu">${esc(T.tapRoom)}</p><div id="lyr-slot"></div><div id="vid-slot"></div>
-    <div class="note"><b>${esc(T.whereFrom)}</b><ul><li>${esc(T.fromPlan)}</li><li>${esc(T.fromRoom)}</li><li>${esc(T.fromHouse)}</li></ul>
+    pn.innerHTML = `<h2>${esc(house.name || T.theHouse)}</h2><p class="mu">${esc(T.tapRoom)}</p><div id="lyr-slot"></div><div id="vid-slot"></div><div class="grow"></div>
+    <details class="sec foot" id="from"><summary>${esc(T.whereFrom)}</summary><div class="sb"><ul><li>${esc(T.fromPlan)}</li><li>${esc(T.fromRoom)}</li><li>${esc(T.fromHouse)}</li></ul>
     <div class="lg">${[...used]
       .filter(k => MAT[k])
       .map(
         k =>
           `<span><i style="background:${MAT[k].pattern === 'relief' ? '#a39b8f' : COLOR.test(MAT[k].color || '') ? MAT[k].color : '#ccc'}"></i>${esc(MAT[k].name || k)}</span>`,
       )
-      .join('')}</div></div>`;
+      .join('')}</div></div></details>`;
+    keepOpen($('#from'), 'from', false);
     $('#lyr-slot').replaceWith(lyBox);
     if (VL) $('#vid-slot').replaceWith(VL.el);
     return;
@@ -961,7 +970,20 @@ function userView(v) {
   if (REC) REC.act({ act: 'view', v });
   setView(v);
 }
-for (const b of document.querySelectorAll('[data-v]')) b.addEventListener('click', () => userView(b.dataset.v));
+/** The View selector shows the view, or the room walked into (an extra line, gone on the next view). */
+function viewPicker() {
+  const el = $('#view');
+  el.querySelector('option[value="inside"]')?.remove();
+  if (view === 'inside' && inside && R[inside]) {
+    const o = document.createElement('option');
+    o.value = 'inside';
+    o.disabled = true;
+    o.textContent = fill(T.insideRoom, R[inside].name);
+    el.append(o);
+  }
+  el.value = view;
+}
+$('#view').addEventListener('change', e => userView(e.target.value));
 
 function resize() {
   const w = stage.clientWidth,
@@ -1032,6 +1054,7 @@ async function boot() {
   applyStrings(T);
   document.documentElement.lang = locale;
   LY.start(house, T);
+  nightButton();
   LY.update(Object.values(R).filter(isObject), house, T);
   if (REC) REC.retext();
   document.title = '3D · ' + (house.name || 'ai-floorplan-3d');
@@ -1062,27 +1085,18 @@ async function boot() {
     if (D.mode === 'server' || D.mode === 'static') q.set('scenario', D.scenario);
     $('#toPlan').href = 'plan.html' + (q.size ? '?' + q : '');
   };
-  const ovl = () =>
-    overlaySwitch($('#b-ovl'), D, async id => {
-      actScenario(id);
-      sc.value = id;
-      await D.switchTo(id);
-      toPlan();
-      ovl();
-    });
-  ovl();
   sc.onchange = async () => {
     actScenario(sc.value);
     await D.switchTo(sc.value);
     toPlan();
-    ovl();
   };
   toPlan();
   // recording needs the server, which makes the videos
   if (D.mode === 'server' && !D.readOnly && !REPLAY) {
-    VL = videoList({ text: () => T, name: () => slug(house.name) });
+    VL = videoList({ text: () => T, name: () => slug(house.name), fold: keepOpen });
     REC = takeRecorder({
       box: $('#rec'),
+      frame: stage,
       text: () => T,
       snapshot: () => ({ scenario: D.scenario, view, inside, level: SHOW, sel, layers: LY.state() }),
       camera: () => ({ p: cam.position.toArray(), q: ctl.target.toArray(), f: cam.fov }),

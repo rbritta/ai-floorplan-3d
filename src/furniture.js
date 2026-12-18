@@ -30,6 +30,13 @@ export const FURNITURE = table({
     accent: '#3b3631',
   },
   armchair: { about: 'a sofa with one seat', size: [0.85, 0.85, 0.9], color: '#8a8178', accent: '#3b3631' },
+  'wicker-chair': {
+    about:
+      'rattan armchair: woven frame on legs, high back and arms, seat and back cushions (accent); from 0.95 m deep its back leans further',
+    size: [0.72, 0.8, 1.0],
+    color: '#6e4b2f',
+    accent: '#b4473d',
+  },
   bed: {
     about:
       'headboard at the back, base, mattress, pillows, cover over the foot; color = cover, accent = headboard and base',
@@ -169,6 +176,12 @@ export const FURNITURE = table({
     size: [0.7, 0.7, 1.8],
     color: '#c9ccce',
     accent: '#7c8084',
+  },
+  'gas-bottle': {
+    about: 'LPG cylinder: round body, a collar on top and the valve (P13 0.36 × 0.47; P45 0.38 × 1.25)',
+    size: [0.36, 0.36, 0.47],
+    color: '#8a949e',
+    accent: '#b08d3c',
   },
   'wine-rack': {
     about: 'wine rack: a wooden frame of square cubbies, bottles lying in most of them',
@@ -402,6 +415,10 @@ export const PRESETS = table({
   'sofa-3': { kind: 'sofa', size: [2.2, 0.95, 0.9] },
   'sofa-retractable': { kind: 'sofa', size: [2.9, 1.1, 0.95] },
   'sofa-l': { kind: 'corner-sofa', size: [2.9, 2.1, 0.9] },
+  'wicker-armchair': { kind: 'wicker-chair', size: [0.72, 0.8, 1.0] },
+  'wicker-recliner': { kind: 'wicker-chair', size: [0.72, 1.0, 1.05] },
+  'gas-p13': { kind: 'gas-bottle', size: [0.36, 0.36, 0.47] },
+  'gas-p45': { kind: 'gas-bottle', size: [0.38, 0.38, 1.25] },
   nightstand: { kind: 'cabinet', size: [0.5, 0.4, 0.55] },
   'tv-unit': { kind: 'cabinet', size: [1.8, 0.45, 0.5] },
   sideboard: { kind: 'cabinet', size: [1.6, 0.45, 0.8] },
@@ -913,6 +930,16 @@ const SHAPES = {
       P(W - 0.09, W - 0.065, D - 0.012, D, split + 0.05, H * 0.9, a, { part: 'handle' }),
     ];
   },
+  'gas-bottle'(W, D, H, c, a) {
+    const cyl = { shape: 'cylinder' };
+    return [
+      P(0.04, W - 0.04, 0.04, D - 0.04, 0, 0.05, shade(c, -0.25), { ...cyl, part: 'foot ring' }),
+      P(0, W, 0, D, 0.05, H * 0.8, c, { ...cyl, gloss: true, part: 'body' }),
+      P(0.03, W - 0.03, 0.03, D - 0.03, H * 0.8, H * 0.86, c, { ...cyl, gloss: true, part: 'shoulder' }),
+      P(W * 0.22, W * 0.78, D * 0.22, D * 0.78, H * 0.84, H, shade(c, -0.15), { ...cyl, part: 'collar' }),
+      P(W / 2 - 0.025, W / 2 + 0.025, D / 2 - 0.025, D / 2 + 0.025, H * 0.86, H * 0.97, a, { ...cyl, part: 'valve' }),
+    ];
+  },
   'wine-rack'(W, D, H, c, a) {
     const t = 0.018,
       cell = 0.11,
@@ -1099,6 +1126,39 @@ const SHAPES = {
     ];
   },
   box: (W, D, H, c) => [P(0, W, 0, D, 0, H, c, { part: 'block' })],
+  'wicker-chair'(W, D, H, c, a) {
+    const recl = D >= 0.95,
+      seat = 0.4,
+      leg = 0.045,
+      sd = D,
+      wov = { texture: 'weave' },
+      armTop = seat + 0.25,
+      out = [];
+    for (const [u, v] of [
+      [0.03, 0.03],
+      [W - 0.03 - leg, 0.03],
+      [0.03, sd - 0.03 - leg],
+      [W - 0.03 - leg, sd - 0.03 - leg],
+    ])
+      out.push(P(u, u + leg, v, v + leg, 0, seat - 0.06, c, { part: 'leg' }));
+    out.push(P(0.02, W - 0.02, 0.02, sd - 0.02, seat - 0.08, seat - 0.02, c, { part: 'seat frame', ...wov }));
+    // the back, woven; a recliner's in two steps, so it reads as leaning back
+    if (recl) {
+      out.push(P(0.03, W - 0.03, 0, 0.08, seat + 0.3, H, c, { part: 'back', ...wov }));
+      out.push(P(0.03, W - 0.03, 0.08, 0.18, seat - 0.02, seat + 0.36, c, { part: 'back', ...wov }));
+      out.push(P(0.08, W - 0.08, 0.08, 0.15, seat + 0.36, H - 0.05, a, { part: 'cushion' }));
+      out.push(P(0.08, W - 0.08, 0.18, 0.26, seat + 0.07, seat + 0.36, a, { part: 'cushion' }));
+    } else {
+      out.push(P(0.03, W - 0.03, 0, 0.07, seat - 0.02, H, c, { part: 'back', ...wov }));
+      out.push(P(0.08, W - 0.08, 0.07, 0.15, seat + 0.07, H - 0.06, a, { part: 'cushion' }));
+    }
+    for (const u of [0, W - 0.07]) {
+      out.push(P(u, u + 0.07, 0.04, sd - 0.02, seat - 0.02, armTop - 0.03, c, { part: 'arm', ...wov }));
+      out.push(P(u, u + 0.07, 0.02, sd, armTop - 0.03, armTop, shade(c, -0.12), { part: 'arm rest' }));
+    }
+    out.push(P(0.08, W - 0.08, recl ? 0.24 : 0.13, sd - 0.03, seat - 0.02, seat + 0.07, a, { part: 'cushion' }));
+    return out;
+  },
   steps(W, D, H, c) {
     // the lowest step runs the whole depth; each one above is a tread shorter, from the front
     const n = Math.max(1, Math.round(H / 0.17)),

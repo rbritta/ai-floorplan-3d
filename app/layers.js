@@ -21,6 +21,25 @@ export function layerInfo(key, house, T) {
   };
 }
 
+/** A collapsible section that remembers, in this browser, whether it was left open. */
+export function keepOpen(d, name, open = true) {
+  const k = 'floorplan3d-open-' + name;
+  let v = null;
+  try {
+    v = localStorage.getItem(k);
+  } catch {
+    /* private mode: open as it comes */
+  }
+  d.open = v == null ? open : v === '1';
+  d.addEventListener('toggle', () => {
+    try {
+      localStorage.setItem(k, d.open ? '1' : '0');
+    } catch {
+      /* private mode */
+    }
+  });
+}
+
 /**
  * The button that turns an overlay scenario (a renovation kept as changes on top of another) on and off: on the
  * base it shows the overlay's name and opens it; on the overlay it is pressed and goes back to the base. Hidden when
@@ -39,12 +58,13 @@ export function overlaySwitch(btn, D, go) {
 }
 
 /**
- * The layers menu. `box` is an empty element: in the header, a menu that opens; with `inline`, a list (a side panel).
- * Last comes a switch for the names drawn over the rooms and pieces (body.nolabels when off). `onChange()` runs after
- * any change, with what changed: { layer, on }, { night } or { labels }; read `hidden(item)` and `night` from the
- * returned object, and `state()` / `set(state)` to keep and bring back what shows (a video's replay).
+ * The layers menu. `box` is an empty element: in the header, a menu that opens; with `inline`, a section that folds
+ * (a side panel). Last comes the Labels layer: the names drawn over the rooms and pieces (body.nolabels when off).
+ * `onChange()` runs after any change, with what changed: { layer, on }, { night } or { labels }; read `hidden(item)`
+ * and `night` from the returned object, `setNight(on)` for a Night button, and `state()` / `set(state)` to keep and
+ * bring back what shows (a video's replay).
  */
-export function layersMenu(box, { night: withNight = false, inline = false, onChange }) {
+export function layersMenu(box, { inline = false, onChange }) {
   const st = { hide: new Set(), night: false, labels: true, house: null, T: {}, keys: [] };
   const labels = () => document.body.classList.toggle('nolabels', !st.labels);
   let key = null;
@@ -60,16 +80,16 @@ export function layersMenu(box, { night: withNight = false, inline = false, onCh
     if (box.hidden) return;
     const shown = st.keys.filter(k => !st.hide.has(k)).length,
       title = `${esc(st.T.layersTitle || 'Layers')} <b>${shown}/${st.keys.length}</b>`;
-    box.innerHTML = `${inline ? `<div class="lyr in"><div class="lyt">${title}</div>` : `<details class="lyr"><summary>${title}</summary>`}<div class="lyrb">${st.keys
+    box.innerHTML = `<details class="${inline ? 'sec' : 'lyr'}"><summary>${title}</summary><div class="lyrb">${st.keys
       .map(k => {
         const l = layerInfo(k, st.house, st.T);
         return `<label><input type="checkbox" data-l="${esc(k)}"${st.hide.has(k) ? '' : ' checked'}><i style="background:${esc(l.color)}"></i>${esc(l.name)}</label>`;
       })
       .join(
         '',
-      )}<label class="nt"><input type="checkbox" data-labels="1"${st.labels ? ' checked' : ''}>${esc(st.T.labelsLayer || 'Labels')}</label>${withNight ? `<label><input type="checkbox" data-night="1"${st.night ? ' checked' : ''}>${esc(st.T.night || 'Night: lights on')}</label>` : ''}</div>${inline ? '</div>' : '</details>'}`;
-    if (inline) return;
+      )}<label><input type="checkbox" data-labels="1"${st.labels ? ' checked' : ''}><i style="background:#3d444d"></i>${esc(st.T.labelsLayer || 'Labels')}</label></div></details>`;
     const d = box.querySelector('details');
+    if (inline) return keepOpen(d, 'layers');
     d.open = !!box.dataset.open;
     d.addEventListener('toggle', () => {
       if (d.open) box.dataset.open = '1';
@@ -83,9 +103,6 @@ export function layersMenu(box, { night: withNight = false, inline = false, onCh
       if (t.checked) st.hide.delete(t.dataset.l);
       else st.hide.add(t.dataset.l);
       what = { layer: t.dataset.l, on: t.checked };
-    } else if (t.dataset.night) {
-      st.night = t.checked;
-      what = { night: t.checked };
     } else if (t.dataset.labels) {
       st.labels = t.checked;
       labels();
@@ -147,6 +164,12 @@ export function layersMenu(box, { night: withNight = false, inline = false, onCh
     },
     get night() {
       return st.night;
+    },
+    /** The lights on or off (the page's Night button). */
+    setNight(on) {
+      st.night = !!on;
+      save();
+      onChange({ night: st.night });
     },
   };
 }

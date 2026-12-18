@@ -187,7 +187,7 @@ test(
     p.on('pageerror', e => errors.push(e.message));
     await p.goto(base + '3d.html?lang=en');
     await p.waitForFunction(() => window.floorplan3d && window.floorplan3d.ready > 0);
-    await p.locator('#pn .lyr.in').waitFor();
+    await p.locator('#pn details.sec .lyrb').waitFor();
     await p.locator('#b-rec').click();
     await new Promise(r => setTimeout(r, 300));
     await p.locator('#pn input[data-labels]').uncheck();

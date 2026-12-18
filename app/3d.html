@@ -73,9 +73,8 @@
           flex-wrap: nowrap;
           overflow-x: auto;
         }
-        .vs button {
+        .vs > * {
           flex: none;
-          min-height: 36px;
         }
         #hint {
           display: none;
@@ -314,38 +313,71 @@
         padding: 0 10px;
         color: var(--ink);
       }
-      .lyr {
-        position: relative;
+      .moon {
+        width: 12px;
+        height: 12px;
+        border-radius: 50%;
+        box-shadow: inset -4px -2px 0 0 currentColor;
+        transform: rotate(-20deg);
+        display: inline-block;
       }
-      .lyr summary {
+      #b-night[aria-pressed='true'] {
+        background: #1f2a44;
+        border-color: #1f2a44;
+        color: #ffd66b;
+      }
+      aside {
+        display: flex;
+        flex-direction: column;
+      }
+      aside > * {
+        flex-shrink: 0;
+      }
+      .sec {
+        margin-top: 12px;
+        border: 1px solid var(--bo);
+        border-radius: 10px;
+        background: var(--in);
+      }
+      .sec > summary {
         list-style: none;
         cursor: pointer;
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        padding: 9px 12px;
         font-size: 14px;
-        padding: 6px 12px;
-        border: 1px solid var(--bo);
-        border-radius: 8px;
-        background: var(--in, #fff);
-        white-space: nowrap;
+        font-weight: 600;
       }
-      .lyr summary::-webkit-details-marker {
+      .sec > summary::-webkit-details-marker {
         display: none;
       }
-      .lyr summary b {
+      .sec > summary b {
         font-weight: 500;
         color: var(--mu);
         font-size: 12px;
       }
-      .lyrb {
-        position: absolute;
-        z-index: 20;
-        top: calc(100% + 6px);
-        left: 0;
-        min-width: 220px;
-        background: #fff;
-        border: 1px solid var(--bo);
-        border-radius: 10px;
-        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
-        padding: 8px 10px;
+      .sec > summary::after {
+        content: '';
+        margin-left: auto;
+        width: 7px;
+        height: 7px;
+        border-right: 2px solid var(--mu);
+        border-bottom: 2px solid var(--mu);
+        transform: translateY(-2px) rotate(45deg);
+        transition: transform 0.15s;
+      }
+      .sec[open] > summary::after {
+        transform: translateY(2px) rotate(-135deg);
+      }
+      .sec[open] > summary {
+        border-bottom: 1px solid var(--bo);
+      }
+      .sec .sb,
+      .sec .lyrb {
+        padding: 8px 12px 10px;
+      }
+      .sec .lyrb {
         display: flex;
         flex-direction: column;
         gap: 6px;
@@ -363,30 +395,17 @@
         border-radius: 3px;
         flex: none;
       }
-      .lyrb .nt {
-        border-top: 1px solid var(--bo);
-        padding-top: 6px;
+      aside .grow {
+        flex: 1 0 0;
       }
-      .lyr.in {
-        margin-top: 14px;
-      }
-      .lyt {
+      .sec.foot ul {
+        margin: 0;
+        padding-left: 18px;
         font-size: 13px;
-        font-weight: 600;
-        margin-bottom: 6px;
-      }
-      .lyt b {
-        font-weight: 500;
         color: var(--mu);
-        font-size: 12px;
       }
-      .lyr.in .lyrb {
-        position: static;
-        min-width: 0;
-        background: none;
-        border: 0;
-        box-shadow: none;
-        padding: 0;
+      .sec.foot .lg {
+        margin-top: 10px;
       }
       body.nolabels #labels {
         display: none;
@@ -396,16 +415,18 @@
   <body>
     <header>
       <h1 id="title">3D</h1>
-      <div class="vs" role="group" data-ta="view">
-        <button data-v="front" data-t="front"></button>
-        <button data-v="open" data-t="open"></button>
-        <button data-v="low" data-t="low"></button>
-        <button data-v="top" data-t="top"></button>
+      <div class="vs">
+        <select id="view" data-ta="view">
+          <option value="front" data-t="front"></option>
+          <option value="open" data-t="open"></option>
+          <option value="low" data-t="low"></option>
+          <option value="top" data-t="top"></option>
+        </select>
         <select id="scenario" data-ta="scenario" hidden></select>
-        <button id="b-ovl" hidden></button>
         <select id="level" data-ta="level" hidden></select>
+        <button id="b-night" aria-pressed="false"><i class="moon"></i><span data-t="nightBtn"></span></button>
+        <span id="rec"></span>
       </div>
-      <span id="rec"></span>
       <a class="bt" id="toPlan" href="plan.html" data-t="plan"></a>
       <span class="pill" id="st" data-t="loading"></span>
     </header>

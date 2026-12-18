@@ -136,7 +136,7 @@ A door has no `h`: the wall gives the depth of the opening. An older file with `
 | `defaults` | `{ ceilingHeight, wetCeilingHeight, wallThickness, parapet, wall, ceiling, beam, floors: { <type>: <material> } }`. `wallThickness` is in metres, 0.05 to 0.6 (0.15 if absent); `parapet` is how far an outer wall rises above the ceiling, 0 to 5 (0.5 if absent); ceiling heights go from 1.5 to 20. `wall`, `ceiling` and `beam` are material keys |
 | `materials` | `{ key: { color: "#rrggbb", name, source: "photos it came from", glossy: true, pattern: "relief" } }`. `pattern: "relief"` is the drawn 3D cladding |
 | `surroundings` | rectangles on the ground: `{ id, name, x0, x1, y0, y1, level, color, material, photos, notes }` (ground, streets, sidewalks, lawn). One with an `id` takes photos (`link <id> <photo>`, the views from outside) and in 3D a tap on it shows them |
-| `fences` | segments: `{ name, from: [x,y], to: [x,y], type, height, thickness, material, color, notes }` |
+| `fences` | segments: `{ name, from: [x,y], to: [x,y], type, height, thickness, curb, material, color, notes }` |
 | `baseImage` | `{ file, x, y, width, height, opacity, angle, notes }`: the editor background, in metres, turned by `angle` degrees around its centre; `file` is a path inside the house folder and `opacity` goes from 0 to 1. `base <image>` copies the file into `base/` and fills this in |
 | `references` | `areas: { source, usable, built }` and `outlines: [{ name, points: [[x,y]...] }` or `{ name, rect: [x0,y0,x1,y1], thin }]` |
 | `labels` | texts on the editor: `{ text, x, y, angle, style: "street" }` |
@@ -149,7 +149,7 @@ Fence types:
 | type | meaning |
 |---|---|
 | `wall` | 2.6 m masonry |
-| `railing` | bars on a low base |
+| `railing` | bars on a low base `curb` m high (0.25 if absent); `curb: 0` leaves the base out, for a gate of bars |
 | `gate` | a 2.3 m sheet (`gateColor`) with wall above it up to `wallHeight` |
 | `feature` | `height` and `material` of your choice, drawn even where the house touches it |
 

@@ -68,8 +68,9 @@ test('takes wait in videos/ in the house folder, and go away after 7 days', () =
   assert.throws(() => addTake(dir, { w: 1 }), /take/);
 });
 
-test('the video is drawn at least 1920 pixels wide, in even sizes', () => {
+test('the video is drawn 1920 pixels on its long side, in even sizes', () => {
   assert.deepEqual(frameSize({ w: 1160, h: 841 }).pixels, [1920, 1392]);
+  assert.deepEqual(frameSize({ w: 473, h: 840 }).pixels, [1082, 1920], 'portrait');
   assert.deepEqual(frameSize({ w: 2560, h: 1300 }).pixels, [2560, 1300]);
   assert.equal(frameSize({ w: 300, h: 300 }).scale, 3, 'at most three times the pixels');
 });

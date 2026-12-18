@@ -155,6 +155,7 @@ const ENTRIES = table({
     height: 'size',
     wallHeight: 'size',
     thickness: 'size',
+    curb: 'number',
     material: 'text',
     color: 'color',
     gateColor: 'color',

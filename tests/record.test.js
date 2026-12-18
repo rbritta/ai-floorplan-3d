@@ -1,7 +1,7 @@
 // How a recorded take is played back: the pure part of app/record.js.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { changes, cameraAt, captionsAt, CAPTION_SECONDS } from '../app/record.js';
+import { changes, cameraAt, captionsAt, CAPTION_SECONDS, frameRect, cropFov, FORMATS } from '../app/record.js';
 
 const sofa = { id: 'sofa', name: 'Sofa', type: 'object', x: 2, y: 2, w: 2, h: 1, order: 1 },
   rug = { id: 'rug', name: 'Rug', type: 'object', x: 2, y: 3, w: 2, h: 1.5 },
@@ -59,4 +59,15 @@ test('captions say only the actions, fade in and out, and stay a few seconds', (
     captionsAt(take, 1.5 + CAPTION_SECONDS).map(c => c.text),
     [],
   );
+});
+
+test('a video format keeps the biggest rectangle of its shape in the middle of the view, seen narrower', () => {
+  assert.deepEqual(frameRect(1400, 840, FORMATS.screen), { x: 0, y: 0, w: 1400, h: 840 });
+  assert.deepEqual(frameRect(1400, 840, FORMATS.tall), { x: 464, y: 0, w: 473, h: 840 });
+  assert.deepEqual(frameRect(1400, 840, FORMATS.square), { x: 280, y: 0, w: 840, h: 840 });
+  assert.deepEqual(frameRect(800, 900, FORMATS.wide), { x: 0, y: 225, w: 800, h: 450 });
+  // the same height: the same field of view; half the height: tan(fov/2) halves
+  assert.equal(cropFov(50, 840, 840), 50);
+  const f = cropFov(50, 900, 450);
+  assert.ok(Math.abs(Math.tan((f * Math.PI) / 360) - Math.tan((50 * Math.PI) / 360) / 2) < 1e-9);
 });
