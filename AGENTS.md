@@ -14,7 +14,7 @@ node bin/cli.js summary          # the whole house in ~40 lines: start here
 3. To look at photos, make a single image with `sheet --room X`, `sheet --unassigned` or `compare X`. Opening photos one by one costs far more tokens.
 4. `photos` lists the description of each photo. If a description exists, read the text and do not open the image.
 
-Step-by-step recipes are in [RECIPES.md](RECIPES.md): checking against photos, sorting photos, pulling frames from video, trying a renovation, adjusting a measurement, a new house.
+Step-by-step recipes are in [RECIPES.md](RECIPES.md): checking against photos, sorting photos, pulling frames from video, recording a walkthrough, trying a renovation, adjusting a measurement, a new house.
 
 ## Rules
 
@@ -47,10 +47,11 @@ Step-by-step recipes are in [RECIPES.md](RECIPES.md): checking against photos, s
 | `src/house.js` | Disk: the config and which house a command uses (`pickHouse`), scenarios, `change()` (lock, version, history, note), copy, rename, remove, restore, house settings. Item operations, including the three-way merge of a browser save. |
 | `src/photos.js` | Photo catalog (with its own history), import (ffmpeg → JPEG + thumbnail), video frames. |
 | `src/render.js` | Images: `render` (3D/plan through Chrome), `sheet` (many photos in one image), the glTF export. |
+| `src/videos.js` | Videos of the 3D view: takes (camera path and actions) kept in `videos/`, played back frame by frame in Chrome into ffmpeg, the server's queue, 7 days kept. |
 | `src/export.js` | SVG and DXF of the plan, and the static copy of the pages. |
 | `src/server.js` | Local HTTP (127.0.0.1 and `allowedHosts`): pages, scenario API and live updates (SSE). |
 | `src/commands/*.js` | The CLI commands, one file per subject. |
-| `app/` | Pages: `plan.html/js` (2D editor), `3d.html/js` (Three.js r147 in `vendor/`), `data.js` (server, artifact or local), `layers.js` (the Layers menu of both pages), `strings.js` (every visible word, en and pt-BR). |
+| `app/` | Pages: `plan.html/js` (2D editor), `3d.html/js` (Three.js r147 in `vendor/`), `data.js` (server, artifact or local), `layers.js` (the Layers menu of both pages), `record.js` (Record and its replay, the videos list), `strings.js` (every visible word, en and pt-BR). |
 | `FORMAT.md` | Every field of `house.json`, the scenarios and the photo catalog. |
 | `FEATURES.md` | What exists, with the command or screen for each feature, and what is planned. |
 | `DESIGN.md` | Why it is built this way: walls from a cell grid, a CLI instead of a server for agents, no bundler. |

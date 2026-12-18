@@ -5,7 +5,8 @@
 - L-shaped sofas: kind `corner-sofa` (preset `sofa-l`), with `corner` for the end where it turns forward.
 - `basins` on a sink or a vanity: how many basins it has.
 - Shaggy rugs: kind `shag-rug`, a deep, fuzzy pile in 3D.
-- *Record* on both pages: the tab as a video, with captions of the buttons pressed and of what changed, and the changed pieces flashing; `?captions=1` without recording.
+- Wine racks (`wine-rack`: cubbies with bottles) and side-by-side fridges (a `fridge` from 0.85 m wide; preset `fridge-side-by-side`).
+- *Record* on the 3D page: the camera and the actions are recorded, and the server makes the video afterwards (30 fps, 1920 wide, H.264), with captions of the actions only and the changed pieces flashing. Videos are listed in the side panel and kept 7 days. `videos` lists them; `video take.json` makes one from a camera path written by hand.
 - The 3D page keeps the layers in its side panel; a *Labels* switch (and `?labels=0`) hides the names over rooms and pieces on both pages.
 - Objects drawn as furniture (`kind`, `facing`, `z`, `accent`): seating, beds, tables, cabinets, kitchen, bathroom, TV, curtains, plants and trees, cars, steps, and devices (cameras, lights, sensors, sockets, switches, panels, access points, air conditioners), in 3D and on the plan.
 - `furniture` lists the kinds and the presets; `place` puts a piece against a wall of a room at its usual size and says what it overlaps.

@@ -24,7 +24,7 @@ import {
 } from './core.js';
 import { furnitureParts, heightOf, layerOf, partsBox, turnOf } from './furniture.js';
 import { layersMenu, layerInfo, overlaySwitch } from './layers.js';
-import { recorder, canvasSource, meshBoxes, threeFlash } from './record.js';
+import { takeRecorder, videoList, captionBox, cameraAt, captionsAt, changes, meshBoxes, threeFlash } from './record.js';
 import { connect } from './data.js';
 import { pickLocale, stringsFor, applyStrings, fill } from './strings.js';
 
@@ -88,7 +88,27 @@ scene.add(G);
 // the layers menu (app/layers.js): hidden layers are not built; night turns the lights on
 // the layers live in the side panel, under the house
 const lyBox = document.createElement('div');
-const LY = layersMenu(lyBox, { night: true, inline: true, onChange: () => rebuild() });
+const LY = layersMenu(lyBox, {
+  night: true,
+  inline: true,
+  onChange: what => {
+    rebuild();
+    if (REC)
+      REC.act({ act: 'layers', state: LY.state(), cap: layerCaption(what), ...(what.on ? { id: what.layer } : {}) });
+  },
+});
+/** The caption of a layer switched: only the action, in a few words. */
+function layerCaption(w) {
+  if (w.layer) return fill(w.on ? T.capLayerOn : T.capLayerOff, layerInfo(w.layer, H, T).name);
+  if ('night' in w) return w.night ? T.capNight : T.capDay;
+  return fill(w.labels ? T.capLayerOn : T.capLayerOff, T.labelsLayer);
+}
+// a video: REC keeps the take while recording; REPLAY plays one back, frame by frame, for the server to film
+const REPLAY = param('replay') === '1';
+let REC = null,
+  VL = null,
+  replayT = 0;
+const FLASH = threeFlash(THREE, scene, () => (REPLAY ? replayT * 1000 : performance.now()));
 
 const matCache = {};
 const mat = (c, o = {}) => {
@@ -845,6 +865,7 @@ renderer.domElement.addEventListener('pointerup', e => {
   const h = ray.intersectObjects(G.children, true).find(x => x.object.userData.id);
   sel = h ? h.object.userData.id : null;
   tapAt = h ? [h.point.x, h.point.z] : null;
+  if (REC) REC.act({ act: 'select', id: sel || '' });
   paint();
   panel();
 });
@@ -857,7 +878,7 @@ function outsidePanel(s, pn) {
   <div class="bts"><button id="b-out">${esc(T.outside)}</button>${streetViewButton()}</div>
   ${ps.length ? `<div class="ths">${ps.map((f, i) => `<button class="th" data-i="${i}"><img src="photos/thumbs/${esc(f)}.jpg" alt="${esc(f)}" loading="lazy"><span>${esc(f)}</span></button>`).join('')}</div>` : `<p class="mu">${esc(T.noPhoto)}</p>`}
   ${s.notes ? `<div class="note">${esc(s.notes)}</div>` : ''}`;
-  $('#b-out').addEventListener('click', () => setView('open'));
+  $('#b-out').addEventListener('click', () => userView('open'));
   wireStreetView();
   for (const t of pn.querySelectorAll('.th'))
     t.addEventListener('click', () => {
@@ -877,7 +898,7 @@ function panel() {
       .map(x => floorOf(x, H)),
   );
   if (!r) {
-    pn.innerHTML = `<h2>${esc(house.name || T.theHouse)}</h2><p class="mu">${esc(T.tapRoom)}</p><div id="lyr-slot"></div>
+    pn.innerHTML = `<h2>${esc(house.name || T.theHouse)}</h2><p class="mu">${esc(T.tapRoom)}</p><div id="lyr-slot"></div><div id="vid-slot"></div>
     <div class="note"><b>${esc(T.whereFrom)}</b><ul><li>${esc(T.fromPlan)}</li><li>${esc(T.fromRoom)}</li><li>${esc(T.fromHouse)}</li></ul>
     <div class="lg">${[...used]
       .filter(k => MAT[k])
@@ -887,6 +908,7 @@ function panel() {
       )
       .join('')}</div></div>`;
     $('#lyr-slot').replaceWith(lyBox);
+    if (VL) $('#vid-slot').replaceWith(VL.el);
     return;
   }
   const [a, b, c, e] = box(r),
@@ -898,9 +920,12 @@ function panel() {
   ${ps.length ? `<div class="ths">${ps.map((f, i) => `<button class="th" data-i="${i}"><img src="photos/thumbs/${esc(f)}.jpg" alt="${esc(f)}" loading="lazy"><span>${esc(f)}</span></button>`).join('')}</div>` : `<p class="mu">${esc(T.noPhoto)}</p>`}
   ${win.length ? `<div class="note">${win.map(j => `<b>${esc(j.name)}</b>${j.photos && j.photos.length ? ` (${esc(j.photos.join(', '))})` : ''}${j.notes ? ': ' + esc(j.notes) : ''}`).join('<br>')}</div>` : ''}
   ${r.notes ? `<div class="note">${esc(r.notes)}</div>` : ''}`;
-  $('#b-in')?.addEventListener('click', () => enter(r.id));
+  $('#b-in')?.addEventListener('click', () => {
+    if (REC) REC.act({ act: 'enter', id: r.id });
+    enter(r.id);
+  });
   wireStreetView();
-  $('#b-out').addEventListener('click', () => setView('open'));
+  $('#b-out').addEventListener('click', () => userView('open'));
   for (const t of pn.querySelectorAll('.th'))
     t.addEventListener('click', () => {
       lbL = ps;
@@ -931,7 +956,12 @@ addEventListener('keydown', e => {
   if (e.key === 'ArrowLeft') $('#lb-p').click();
   if (e.key === 'ArrowRight') $('#lb-n').click();
 });
-for (const b of document.querySelectorAll('[data-v]')) b.addEventListener('click', () => setView(b.dataset.v));
+/** A view picked by hand: kept in a take being recorded. */
+function userView(v) {
+  if (REC) REC.act({ act: 'view', v });
+  setView(v);
+}
+for (const b of document.querySelectorAll('[data-v]')) b.addEventListener('click', () => userView(b.dataset.v));
 
 function resize() {
   const w = stage.clientWidth,
@@ -944,9 +974,12 @@ new ResizeObserver(resize).observe(stage);
 ctl.enableDamping = !matchMedia('(prefers-reduced-motion: reduce)').matches;
 function loop() {
   requestAnimationFrame(loop);
-  ctl.update();
+  // a replay sets the camera itself: the controls would pull it back into their limits
+  if (!REPLAY) ctl.update();
+  FLASH.step();
   renderer.render(scene, cam);
   placeLabels();
+  if (REC) REC.tick();
 }
 
 let tb = 0,
@@ -968,7 +1001,6 @@ const rebuild = () => {
     if (sel && !R[sel]) sel = null;
     panel();
     ready++;
-    REC.note();
   }, 150);
 };
 async function boot() {
@@ -1001,7 +1033,7 @@ async function boot() {
   document.documentElement.lang = locale;
   LY.start(house, T);
   LY.update(Object.values(R).filter(isObject), house, T);
-  REC.retext();
+  if (REC) REC.retext();
   document.title = '3D · ' + (house.name || 'ai-floorplan-3d');
   $('#title').textContent = house.name || T.title3d;
   const W = house.lot.width,
@@ -1032,6 +1064,7 @@ async function boot() {
   };
   const ovl = () =>
     overlaySwitch($('#b-ovl'), D, async id => {
+      actScenario(id);
       sc.value = id;
       await D.switchTo(id);
       toPlan();
@@ -1039,15 +1072,46 @@ async function boot() {
     });
   ovl();
   sc.onchange = async () => {
+    actScenario(sc.value);
     await D.switchTo(sc.value);
     toPlan();
     ovl();
   };
   toPlan();
+  // recording needs the server, which makes the videos
+  if (D.mode === 'server' && !D.readOnly && !REPLAY) {
+    VL = videoList({ text: () => T, name: () => slug(house.name) });
+    REC = takeRecorder({
+      box: $('#rec'),
+      text: () => T,
+      snapshot: () => ({ scenario: D.scenario, view, inside, level: SHOW, sel, layers: LY.state() }),
+      camera: () => ({ p: cam.position.toArray(), q: ctl.target.toArray(), f: cam.fov }),
+      size: () => [stage.clientWidth, stage.clientHeight],
+      onSent: () => {
+        sel = null;
+        paint();
+        panel();
+        VL.refresh();
+      },
+    });
+    VL.refresh();
+  }
   setView(view);
   panel();
   await D.start();
 }
+/** A scenario switched by hand: in a take, with its caption. */
+function actScenario(id) {
+  const s = (D.scenarios || []).find(c => c.id === id);
+  if (REC) REC.act({ act: 'scenario', id, cap: fill(T.capView, s ? s.name : id) });
+}
+const slug = s =>
+  String(s || 'house')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^A-Za-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '')
+    .toLowerCase() || 'house';
 /** Which levels show: all, or up to one (the ones above are hidden, to look inside). */
 function levelPicker() {
   const all = levels(Object.values(R)),
@@ -1062,6 +1126,7 @@ function levelPicker() {
 }
 $('#level').onchange = e => {
   SHOW = e.target.value === '' ? null : Number(e.target.value);
+  if (REC) REC.act({ act: 'level', v: e.target.value });
   rebuild();
 };
 /** The scene as a binary glTF, base64 (export --gltf). The exporter loads only now. */
@@ -1091,34 +1156,107 @@ async function gltf() {
   for (let i = 0; i < u.length; i += 0x8000) bin += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000));
   return btoa(bin);
 }
-const REC = recorder({
-  box: $('#rec'),
-  frame: stage,
-  // the video is the 3D view itself, with the names and the captions drawn in: no permission, nothing around it
-  source: () =>
-    canvasSource(renderer.domElement, () => [
-      ...document.querySelectorAll('#labels span'),
-      ...document.querySelectorAll('#rec-cap div'),
-    ]),
-  // while it records, the view is drawn at twice its pixels (up to 2560 wide), for a sharp video
-  sharp: on => {
-    renderer.setPixelRatio(
-      on
-        ? Math.min(2560 / Math.max(1, stage.clientWidth), 2 * Math.max(1, devicePixelRatio))
-        : Math.min(devicePixelRatio, 2),
+// ---------- replay: the server films a take, one frame at a time ----------
+const until = async (ok, ms = 20000) => {
+  for (const t0 = Date.now(); !ok();) {
+    if (Date.now() - t0 > ms) throw new Error('the replay waited too long for the scene');
+    await new Promise(r => setTimeout(r, 30));
+  }
+};
+const built = () => until(() => !pendingBuild && !loadingModels);
+const frameDrawn = () => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+function setCamera(c) {
+  cam.position.set(...c.p);
+  ctl.target.set(...c.q);
+  if (cam.fov !== c.f) {
+    cam.fov = c.f;
+    cam.updateProjectionMatrix();
+  }
+  cam.lookAt(ctl.target);
+}
+let take = null,
+  next = 0,
+  captions = null;
+async function replayAct(e) {
+  if (e.act === 'scenario') {
+    // what the switch adds, changes and takes away flashes: green, amber, red
+    const before = Object.values(R).map(r => ({ ...r })),
+      was = meshBoxes(THREE, G),
+      n = ready;
+    await D.switchTo(e.id);
+    await until(() => ready > n);
+    await built();
+    const ch = changes(before, Object.values(R)),
+      now = meshBoxes(THREE, G);
+    FLASH(
+      [
+        ...ch.added.map(i => ({ kind: 'add', box: now.get(i.id) })),
+        ...ch.changed.map(c => ({ kind: 'chg', box: now.get(c.item.id) })),
+        ...ch.removed.map(i => ({ kind: 'del', box: was.get(i.id) })),
+      ].filter(x => x.box),
     );
+  } else if (e.act === 'layers') {
+    LY.set(e.state);
+    rebuild();
+    await built();
+    if (e.id) {
+      const at = meshBoxes(THREE, G);
+      FLASH(
+        Object.values(R)
+          .filter(r => isObject(r) && layerOf(r) === e.id)
+          .map(r => ({ kind: 'add', box: at.get(r.id) }))
+          .filter(x => x.box),
+      );
+    }
+  } else if (e.act === 'view') setView(e.v);
+  else if (e.act === 'enter') enter(e.id);
+  else if (e.act === 'select') {
+    sel = e.id || null;
+    paint();
+  } else if (e.act === 'level') {
+    SHOW = e.v === '' || e.v == null ? null : Number(e.v);
+    rebuild();
+    await built();
+  }
+}
+const replay = {
+  /** The page as the take began: its layers, view, room, level and piece. */
+  async start(t) {
+    take = t;
+    next = 0;
+    document.body.classList.add('replay');
+    document.documentElement.dataset.recording = '1'; // no reload for new code in the middle of a video
+    ctl.enabled = false;
+    captions = captionBox(stage);
     resize();
+    const s = t.start;
+    if (s.layers) LY.set(s.layers);
+    SHOW = s.level == null ? null : s.level;
+    if (s.inside && R[s.inside]) enter(s.inside);
+    else setView(s.view && s.view !== 'inside' ? s.view : 'open');
+    sel = s.sel || null;
+    paint();
+    rebuild();
+    await built();
+    setCamera(s.cam);
+    await frameDrawn();
   },
-  page: '3d',
-  text: () => T,
-  items: () => Object.values(R),
-  boxes: () => meshBoxes(THREE, G),
-  flash: threeFlash(THREE, scene),
-  layerOf,
-  name: () => house.name,
-});
+  /** The frame at t seconds: what was switched by then, the camera, the captions; resolves once drawn. */
+  async frame(t) {
+    replayT = t;
+    while (next < take.events.length && take.events[next].t <= t) {
+      const e = take.events[next++];
+      if (!e.cam) await replayAct(e);
+    }
+    setCamera(cameraAt(take, t));
+    captions(captionsAt(take, t));
+    await built();
+    await frameDrawn();
+  },
+};
 // for automation (src/render.js) and for anyone with the console open
 window.floorplan3d = {
+  replay,
   gltf,
   pos,
   setView,

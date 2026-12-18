@@ -17,6 +17,7 @@ Each house is a folder. `config.local.json` in the repository says where it is; 
   photos/<id>.jpg        the photo; photos/thumbs/<id>.jpg is its thumbnail
   base/                  aerial photo or scanned plan used as the editor background
   renders/               images from render, sheet and compare (unless --out says otherwise)
+  videos/                takes recorded on the 3D page and their videos (<id>.json, <id>.mp4), kept 7 days
   history/<scenario>/    earlier versions of each scenario (the CLI and the server save here before every change),
                          named by when they were put there, in UTC: 20261215-054930323-v29-cli.json
   history/_house/        earlier versions of house.json

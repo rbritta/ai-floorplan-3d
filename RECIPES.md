@@ -44,7 +44,9 @@ A drawn kind is a sketch; a glTF model looks like the real thing. Use one for wh
 
 ## Record a walkthrough
 
-*Record* on either page makes a video of the view only (mp4 where the browser can, else webm) and saves it to the downloads when it stops: in 3D the view itself, with the names and captions drawn in, without asking anything; on the plan the drawing, cut out of the tab (the browser asks to share the tab once). While it records, each button pressed is captioned ("On: Renovation"), and when the items settle after a change (a drag, an edit, a scenario switched on, an update from the CLI) a caption says what changed ("Sofa: size, colour") and the pieces flash: green added, amber changed, red taken away. Going to the other page saves the video first. `?captions=1` shows the captions and flashes without recording, for a screen share or a screenshot.
+*Record* on the 3D page keeps a take: where the camera is at each moment and what you switch (a scenario, a layer, the night, a room walked into). Nothing is filmed live, so the page stays smooth. When you stop, the server plays the take back in a headless browser, one frame at a time, and ffmpeg makes the video: 30 frames a second, at least 1920 pixels wide, however slow the machine was while recording. Only the actions are captioned ("View: Renovation", "Layer Cameras off"), and what they change flashes: green added, amber changed, red taken away. The videos are listed in the side panel to watch or download while they are made, and kept 7 days in videos/ in the house folder.
+
+For an AI: `videos` lists them with their files. `video take.json` makes one from a take written by hand: a camera path with `glide: true` and the scenarios and layers switched on the way (`help video` has the format). It needs ffmpeg.
 
 ## Cameras, lights and other layers
 

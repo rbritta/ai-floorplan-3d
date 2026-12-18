@@ -165,10 +165,16 @@ export const FURNITURE = table({
     accent: '#f4f4f2',
   },
   fridge: {
-    about: 'two doors (freezer on top) with handles',
+    about: 'two doors (freezer on top) with handles; from 0.85 m wide, side by side',
     size: [0.7, 0.7, 1.8],
     color: '#c9ccce',
     accent: '#7c8084',
+  },
+  'wine-rack': {
+    about: 'wine rack: a wooden frame of square cubbies, bottles lying in most of them',
+    size: [0.3, 0.6, 1.8],
+    color: '#8a6440',
+    accent: '#3d2a2e',
   },
   stove: {
     about: 'range with oven door and a black top',
@@ -409,6 +415,8 @@ export const PRESETS = table({
   'side-table': { kind: 'table', size: [0.5, 0.5, 0.55] },
   'kitchen-counter': { kind: 'counter', size: [2.0, 0.6, 0.9] },
   'kitchen-tall': { kind: 'wardrobe', size: [0.6, 0.6, 2.2] },
+  'fridge-side-by-side': { kind: 'fridge', size: [0.92, 0.75, 1.78] },
+  'wine-rack-tall': { kind: 'wine-rack', size: [0.3, 0.6, 1.8] },
   'wall-cabinet': { kind: 'cabinet', size: [1.2, 0.35, 0.7] },
   'shower-screen': { kind: 'glass', size: [0.9, 0.02, 2.0] },
   cypress: { kind: 'pine', size: [1.2, 1.2, 4.5] },
@@ -885,6 +893,17 @@ const SHAPES = {
     ];
   },
   fridge(W, D, H, c, a) {
+    if (W >= 0.85) {
+      // side by side: freezer on the left, fridge on the right, a long handle each by the middle
+      const mid = W * 0.42;
+      return [
+        P(0, W, 0, D - 0.03, 0, H, shade(c, -0.08), { part: 'body' }),
+        P(0.005, mid - 0.004, D - 0.03, D - 0.012, 0.02, H - 0.01, c, { gloss: true, part: 'door' }),
+        P(mid + 0.004, W - 0.005, D - 0.03, D - 0.012, 0.02, H - 0.01, c, { gloss: true, part: 'door' }),
+        P(mid - 0.05, mid - 0.03, D - 0.012, D, H * 0.3, H * 0.85, a, { part: 'handle' }),
+        P(mid + 0.03, mid + 0.05, D - 0.012, D, H * 0.3, H * 0.85, a, { part: 'handle' }),
+      ];
+    }
     const split = H * 0.68;
     return [
       P(0, W, 0, D - 0.03, 0, H, shade(c, -0.08), { part: 'body' }),
@@ -893,6 +912,42 @@ const SHAPES = {
       P(W - 0.09, W - 0.065, D - 0.012, D, H * 0.3, split - 0.08, a, { part: 'handle' }),
       P(W - 0.09, W - 0.065, D - 0.012, D, split + 0.05, H * 0.9, a, { part: 'handle' }),
     ];
+  },
+  'wine-rack'(W, D, H, c, a) {
+    const t = 0.018,
+      cell = 0.11,
+      cols = Math.max(1, Math.round((W - 2 * t) / cell)),
+      rows = Math.max(1, Math.round((H - 0.08 - t) / cell)),
+      cw = (W - 2 * t) / cols,
+      ch = (H - 0.08 - t) / rows,
+      r = m(cw, ch) * 0.36,
+      out = [
+        P(0, W, 0, 0.01, 0, H, shade(c, -0.25), { part: 'back' }),
+        P(0, t, 0, D, 0, H, c, { part: 'side' }),
+        P(W - t, W, 0, D, 0, H, c, { part: 'side' }),
+        P(0, W, 0, D, H - t, H, c, { part: 'top' }),
+        P(0, W, 0, D - 0.02, 0, 0.08, shade(c, -0.3), { part: 'plinth' }),
+      ];
+    for (let i = 1; i < cols; i++)
+      out.push(P(t + i * cw - 0.006, t + i * cw + 0.006, 0.01, D, 0.08, H - t, c, { part: 'divider' }));
+    for (let j = 1; j < rows; j++)
+      out.push(P(t, W - t, 0.01, D, 0.08 + j * ch - 0.006, 0.08 + j * ch + 0.006, c, { part: 'shelf' }));
+    // bottles lie in about three cubbies in four, neck to the back: what shows is the round bottom
+    for (let j = 0; j < rows; j++)
+      for (let i = 0; i < cols; i++) {
+        if ((i * 5 + j * 3) % 4 === 3) continue;
+        const cu = t + (i + 0.5) * cw,
+          cz = 0.08 + j * ch + ch / 2;
+        out.push(
+          P(cu - r, cu + r, D * 0.12, D - 0.03, cz - r, cz + r, (i + j) % 3 ? a : '#2f4632', {
+            shape: 'cylinder',
+            axis: 'v',
+            gloss: true,
+            part: 'bottle',
+          }),
+        );
+      }
+    return out;
   },
   stove(W, D, H, c, a) {
     return [

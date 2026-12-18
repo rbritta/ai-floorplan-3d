@@ -35,7 +35,6 @@ import {
 } from './core.js';
 import { furnitureParts, heightOf, KINDS, layerOf, partsBox, turnOf } from './furniture.js';
 import { layersMenu, layerInfo, overlaySwitch } from './layers.js';
-import { recorder, svgBoxes, svgFlash } from './record.js';
 import { connect } from './data.js';
 import { pickLocale, stringsFor, applyStrings, fill } from './strings.js';
 
@@ -329,7 +328,6 @@ function drawRooms() {
   h += wallsSvg(lastBuild);
   h += goneSvg();
   if (S && !isOpening(S)) h += roomSvg(S, true, k, holes(S, a));
-  queueMicrotask(() => REC.note());
   for (const r of a) if (isObject(r) && r.target) h += viewSvg(r);
   for (const r of a) if (r !== S && isDoor(r)) h += doorSvg(r, false, k);
   for (const r of a) if (r !== S && isWindow(r)) h += winSvg(r, false, k);
@@ -1442,7 +1440,6 @@ async function boot() {
   document.documentElement.lang = locale;
   LY.start(house, T);
   LY.update(Object.values(R).filter(isObject), house, T);
-  REC.retext();
   document.title = T.titlePlan + ' · ' + (house.name || 'ai-floorplan-3d');
   $('#title').textContent = house.name || T.titlePlan;
   const m = 4.5;
@@ -1458,17 +1455,6 @@ async function boot() {
   renderAll();
   await D.start();
 }
-const REC = recorder({
-  box: $('#rec'),
-  frame: $('#wrap'),
-  page: 'plan',
-  text: () => T,
-  items: () => Object.values(R),
-  boxes: () => svgBoxes($('#svg'), $('#rooms')),
-  flash: svgFlash($('#svg')),
-  layerOf,
-  name: () => house.name,
-});
 window.floorplan3d = {
   get ready() {
     return ready;

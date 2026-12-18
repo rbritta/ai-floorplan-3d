@@ -1,54 +1,10 @@
-/* global MediaRecorder, DOMPoint, CropTarget -- browser APIs */
-// Recording the page as a video, with captions of what changes: the "Record" button both pages share.
-// While it records (or with ?captions=1 in the address), each button pressed is captioned, and when the items settle
-// after a change (a drag, an edit, a scenario switched on, an update from the CLI) a caption says what changed and the
-// pieces that changed flash for a moment: green added, amber changed, red taken away.
-// The pure part (changes, captionLines) has no imports, so the tests run it in Node.
+// Videos of the 3D view, made after the fact. While *Record* is on, the page keeps a take: where the camera is at each
+// frame and what is switched (a scenario, a layer, the night, a room walked into, a piece tapped). On *Stop* the take
+// goes to the server, which plays it back frame by frame in a headless browser and makes the video (src/videos.js):
+// smooth and sharp whatever this machine did meanwhile. The side panel lists the videos, made or on their way, to
+// watch and download; they are kept 7 days. Captions say only the actions: a scenario switched on, a layer on or off.
+// The pure part (changes, cameraAt, captionsAt) has no imports, so the tests run it in Node.
 
-const IGNORE = new Set(['order']);
-/** The word a changed field is told by: x and y are "position", w and h "size"... */
-const WORD = {
-  x: 'position',
-  y: 'position',
-  center: 'position',
-  wall: 'position',
-  room: 'position',
-  w: 'size',
-  h: 'size',
-  rot: 'turn',
-  facing: 'turn',
-  target: 'turn',
-  color: 'color',
-  accent: 'color',
-  kind: 'kind',
-  corner: 'kind',
-  basins: 'kind',
-  model: 'kind',
-  height: 'height',
-  z: 'height',
-  sill: 'height',
-  top: 'height',
-  ceilingHeight: 'height',
-  name: 'name',
-  opens: 'opening',
-  leaves: 'opening',
-  glass: 'opening',
-  side: 'opening',
-  flip: 'opening',
-  open: 'opening',
-  full: 'opening',
-  level: 'level',
-  layer: 'layer',
-  group: 'group',
-  photos: 'photos',
-  notes: 'notes',
-  onPlan: 'plan',
-  openTo: 'opening',
-  label: 'name',
-  floor: 'finish',
-  ceilingFinish: 'finish',
-};
-const fill = (s, ...a) => String(s).replace(/\{(\d)\}/g, (_, i) => a[i]);
 const json = v => JSON.stringify(v === undefined ? null : v);
 
 /** What changed from one list of items to another: { added, removed, changed: [{ item, fields }] }. */
@@ -62,407 +18,271 @@ export function changes(before, after) {
     const a = A.get(b.id);
     if (!a) continue;
     const fields = [...new Set([...Object.keys(a), ...Object.keys(b)])].filter(
-      k => !IGNORE.has(k) && json(a[k]) !== json(b[k]),
+      k => k !== 'order' && json(a[k]) !== json(b[k]),
     );
     if (fields.length) changed.push({ item: b, fields });
   }
   return { added, removed, changed };
 }
 
-/** The changes as a few caption lines, in the page's words: alike changes share a line. */
-export function captionLines(ch, T, max = 5) {
-  const name = i => i.name || i.id,
-    names = list => (list.length > 2 ? fill(T.capMore, name(list[0]), list.length - 1) : list.map(name).join(', '));
-  const lines = [],
-    count = [];
-  const words = new Map();
-  for (const c of ch.changed) {
-    const w = [...new Set(c.fields.map(f => WORD[f] || f))].map(k => (T.capFields && T.capFields[k]) || k),
-      key = w.join(', ');
-    if (!words.has(key)) words.set(key, []);
-    words.get(key).push(c.item);
+const lerp = (a, b, k) => a.map((x, i) => x + (b[i] - x) * k);
+/** The camera of a take at time t: between the two samples around it, or the last one before. */
+export function cameraAt(take, t) {
+  let a = { t: 0, cam: take.start.cam },
+    b = null;
+  for (const e of take.events) {
+    if (!e.cam) continue;
+    if (e.t <= t) a = e;
+    else {
+      b = e;
+      break;
+    }
   }
-  if (ch.added.length) {
-    lines.push(fill(T.capNew, names(ch.added)));
-    count.push(ch.added.length);
-  }
-  if (ch.removed.length) {
-    lines.push(fill(T.capGone, names(ch.removed)));
-    count.push(ch.removed.length);
-  }
-  for (const [w, list] of words) {
-    lines.push(`${names(list)}: ${w}`);
-    count.push(list.length);
-  }
-  if (lines.length <= max) return lines;
-  const rest = count.slice(max - 1).reduce((s, n) => s + n, 0);
-  return [...lines.slice(0, max - 1), fill(T.capOthers, rest)];
+  // a gap of more than a quarter second is a pause, not a slow move: the camera waits, then goes (a take written
+  // by hand with glide: true glides from one camera to the next instead)
+  if (!b || (!take.glide && b.t - a.t > 0.25)) return a.cam;
+  const k = (t - a.t) / Math.max(1e-6, b.t - a.t);
+  return { p: lerp(a.cam.p, b.cam.p, k), q: lerp(a.cam.q, b.cam.q, k), f: a.cam.f + (b.cam.f - a.cam.f) * k };
 }
 
+export const CAPTION_SECONDS = 3.2;
+/** The captions on screen at time t: the last three actions said in the last 3.2 s, each fading in and out. */
+export function captionsAt(take, t) {
+  return take.events
+    .filter(e => e.cap && e.t <= t && t < e.t + CAPTION_SECONDS)
+    .slice(-3)
+    .map(e => ({
+      text: e.cap,
+      opacity: Math.round(Math.min(1, (t - e.t) / 0.25, (e.t + CAPTION_SECONDS - t) / 0.5) * 100) / 100,
+    }));
+}
+
+const fill = (s, ...a) => String(s).replace(/\{(\d)\}/g, (_, i) => a[i]);
+const two = n => String(n).padStart(2, '0');
+const r4 = v => Math.round(v * 1e4) / 1e4;
 const CSS = `
-#rec-cap{position:absolute;left:50%;bottom:22px;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:6px;z-index:60;pointer-events:none;width:max-content;max-width:min(92vw,900px)}
-#rec-cap div{background:rgba(13,17,23,.88);color:#fff;font:600 18px/1.35 Inter,system-ui,-apple-system,'Segoe UI',sans-serif;padding:8px 16px;border-radius:10px;box-shadow:0 4px 18px rgba(0,0,0,.35);text-align:center;animation:rec-in .25s ease-out;transition:opacity .5s}
-#rec-cap div.out{opacity:0}
-@keyframes rec-in{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
-#rec:not(:empty){margin-left:auto}
-#rec:not(:empty)+.bt3{margin-left:0}
+#rec-cap{position:absolute;left:50%;bottom:5%;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:8px;z-index:60;pointer-events:none;width:max-content;max-width:90%}
+#rec-cap div{background:rgba(13,17,23,.85);color:#fff;font:600 22px/1.3 Inter,system-ui,-apple-system,'Segoe UI',sans-serif;padding:9px 20px;border-radius:12px;box-shadow:0 4px 18px rgba(0,0,0,.3);text-align:center}
 button.rec .rd{width:10px;height:10px;border-radius:50%;background:#d1242f;display:inline-block}
 button.rec.on{background:#d1242f;border-color:#d1242f;color:#fff;font-variant-numeric:tabular-nums}
 button.rec.on .rd{background:#fff;border-radius:2px;animation:rec-blink 1s steps(2) infinite}
 @keyframes rec-blink{50%{opacity:.25}}
-.fx{vector-effect:non-scaling-stroke;stroke-width:3px;pointer-events:none;animation:rec-fx 1.8s ease-out forwards}
-.fx-add{fill:rgba(63,185,80,.25);stroke:#3fb950}
-.fx-chg{fill:rgba(242,204,96,.3);stroke:#e3b341}
-.fx-del{fill:rgba(248,81,73,.18);stroke:#f85149;stroke-dasharray:6 4}
-@keyframes rec-fx{0%{opacity:0}12%{opacity:1}35%{opacity:.4}55%{opacity:1}100%{opacity:0}}
+.vids{margin-top:14px}
+.vids .vt{font-size:13px;font-weight:600;margin-bottom:6px}
+.vids .vr{display:flex;align-items:center;gap:8px;font-size:13px;padding:5px 0;border-top:1px solid var(--bo,#d0d7de)}
+.vids .vr span{flex:1;min-width:0}
+.vids .vr small{color:var(--mu,#59636e)}
+.vids .vr button,.vids .vr a{font-size:12px;min-height:28px;padding:0 9px;border-radius:7px}
+.vids .vr a{display:inline-flex;align-items:center;border:1px solid var(--bo,#d0d7de);color:inherit;text-decoration:none}
+.vids .bar{height:4px;border-radius:2px;background:var(--bo,#d0d7de);margin-top:3px;overflow:hidden}
+.vids .bar i{display:block;height:100%;background:var(--ac,#0969da)}
+.vids p{font-size:12px;color:var(--mu,#59636e);margin:6px 0 0}
+#vplay{position:fixed;inset:0;z-index:80;background:rgba(0,0,0,.85);display:flex;align-items:center;justify-content:center;flex-direction:column;gap:10px}
+#vplay[hidden]{display:none}
+#vplay video{max-width:92vw;max-height:84vh;border-radius:8px;background:#000}
+#vplay button{min-height:36px}
+body.replay header,body.replay aside,body.replay #hint,body.replay #pn{display:none!important}
+body.replay #stage{position:fixed!important;inset:0;width:100vw;height:100vh;z-index:1}
 `;
-// avc3 first: it lets the size change during the video (a cropped tab that scrolls)
-const TYPES = [
-  'video/mp4;codecs=avc3.640033',
-  'video/mp4;codecs=avc3',
-  'video/mp4;codecs=avc1.640033',
-  'video/mp4;codecs=avc1.640028',
-  'video/mp4;codecs=avc1',
-  'video/mp4',
-  'video/webm;codecs=vp9',
-  'video/webm',
-];
-const slug = s =>
-  String(s || 'house')
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/[^A-Za-z0-9]+/g, '-')
-    .replace(/^-|-$/g, '')
-    .toLowerCase() || 'house';
-const two = n => String(n).padStart(2, '0');
-
-/**
- * The Record button and the captions. `box`: an empty element in the header for the button. `frame`: the element
- * the video shows, where the captions go. `source()`: where the video comes from, `{ stream, stop }` (canvasSource);
- * without it, the tab, cropped to `frame` where the browser can (it asks for permission). `text()`: the page's
- * words. `items()`: the items shown. `boxes()`: a Map from item id to where it is drawn, in whatever `flash` takes.
- * `flash([{ id, kind, box }])`: makes them flash. `layerOf(item)`: its layer. `name()`: the house, for the file.
- * The page calls `note()` after each time it draws the items.
- */
-export function recorder({ box, frame, source, sharp, page, text, items, boxes, flash, layerOf, name }) {
+let styled = false;
+const style = () => {
+  if (styled) return;
+  styled = true;
   const st = document.createElement('style');
   st.textContent = CSS;
   document.head.append(st);
-  const cap = document.createElement('div');
-  cap.id = 'rec-cap';
-  cap.setAttribute('aria-live', 'polite');
-  (frame || document.body).append(cap);
-  const always = new URLSearchParams(location.search).get('captions') === '1';
-  let rec = null,
+};
+
+/**
+ * The Record button. `box`: an empty element in the header. `snapshot()`: the page as it is when recording starts
+ * ({ scenario, view, inside, level, sel, layers }); `camera()`: { p, q, f } now; `size()`: [w, h] of the view.
+ * The page calls `tick()` each frame and `act({ act, ..., cap })` for each thing switched. `onSent(id)` after a take
+ * went to the server.
+ */
+export function takeRecorder({ box, text, snapshot, camera, size, onSent }) {
+  style();
+  let take = null,
     t0 = 0,
+    last = '',
     clock = 0,
-    base = null,
-    baseBoxes = new Map(),
-    settle = 0;
-  const active = () => always || !!rec;
-
-  function say(lines) {
-    for (const l of lines) {
-      const d = document.createElement('div');
-      d.textContent = l;
-      cap.append(d);
-      setTimeout(() => d.classList.add('out'), 4000);
-      setTimeout(() => d.remove(), 4600);
-    }
-    while (cap.children.length > 6) cap.firstChild.remove();
-  }
-  const snapshot = () => items().map(i => JSON.parse(JSON.stringify(i)));
-  function begin() {
-    base = snapshot();
-    baseBoxes = boxes();
-  }
-  function settled() {
-    settle = 0;
-    if (!active()) return;
-    if (!base) return begin();
-    const now = snapshot(),
-      ch = changes(base, now);
-    const lines = captionLines(ch, text());
-    const at = boxes();
-    if (lines.length) {
-      say(lines);
-      flash(
-        [
-          ...ch.added.map(i => ({ id: i.id, kind: 'add', box: at.get(i.id) })),
-          ...ch.changed.map(c => ({ id: c.item.id, kind: 'chg', box: at.get(c.item.id) })),
-          ...ch.removed.map(i => ({ id: i.id, kind: 'del', box: baseBoxes.get(i.id) })),
-        ].filter(e => e.box),
-      );
-    }
-    base = now;
-    baseBoxes = at;
-  }
-
-  // a caption for each button pressed, switch turned or option picked
-  const label = el => (el.getAttribute('aria-label') || el.textContent || '').replace(/\s+/g, ' ').trim();
-  document.addEventListener(
-    'click',
-    e => {
-      const a = e.target.closest && e.target.closest('a[href]');
-      if (rec && a && !a.download && a.target !== '_blank') {
-        // going to the other page ends this one's video: save it first
-        e.preventDefault();
-        stop().then(() => (location.href = a.href));
-        return;
-      }
-      const b = e.target.closest && e.target.closest('button');
-      if (!active() || !b || b.closest('[data-nocap]') || b.closest('.ov') || b.disabled) return;
-      const T = text(),
-        l = label(b);
-      if (!l) return;
-      const p = b.getAttribute('aria-pressed');
-      say([p == null ? l : fill(p === 'true' ? T.capOff : T.capOn, l)]);
-    },
-    true,
-  );
-  document.addEventListener(
-    'change',
-    e => {
-      const t = e.target;
-      if (!active() || t.closest('[data-nocap]')) return;
-      const T = text();
-      if (t.type === 'checkbox') {
-        const l = label(t.closest('label') || t);
-        if (l) say([fill(t.checked ? T.capOn : T.capOff, l)]);
-        if (t.checked && t.dataset.l)
-          setTimeout(() => {
-            const at = boxes();
-            flash(
-              items()
-                .filter(i => layerOf(i) === t.dataset.l)
-                .map(i => ({ id: i.id, kind: 'add', box: at.get(i.id) }))
-                .filter(x => x.box),
-            );
-          }, 350);
-      } else if (t.tagName === 'SELECT' && t.selectedOptions[0]) {
-        const l = t.getAttribute('aria-label'),
-          o = t.selectedOptions[0].textContent.trim();
-        say([l ? `${l}: ${o}` : o]);
-      }
-    },
-    true,
-  );
-  addEventListener('beforeunload', e => {
-    if (rec) e.preventDefault();
-  });
-
-  // the button
-  const can = !!(navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia && window.MediaRecorder);
-  let btn = null;
+    sending = false;
+  const now = () => (performance.now() - t0) / 1000;
+  const btn = document.createElement('button');
+  btn.id = 'b-rec';
+  btn.className = 'rec';
+  box.append(btn);
   function paint() {
-    if (!btn) return;
     const T = text(),
-      s = Math.floor((Date.now() - t0) / 1000);
-    btn.classList.toggle('on', !!rec);
-    btn.innerHTML = `<i class="rd"></i><span></span>`;
-    btn.lastChild.textContent = rec ? `${T.recStop} ${Math.floor(s / 60)}:${two(s % 60)}` : T.rec;
-    btn.title = rec ? '' : T.recHint || '';
+      s = take ? Math.floor(now()) : 0;
+    btn.classList.toggle('on', !!take);
+    btn.disabled = sending;
+    btn.innerHTML = '<i class="rd"></i><span></span>';
+    btn.lastChild.textContent = sending
+      ? T.recSending
+      : take
+        ? `${T.recStop} ${Math.floor(s / 60)}:${two(s % 60)}`
+        : T.rec;
+    btn.title = take ? '' : T.recHint || '';
   }
-  /** The tab, cropped to the frame: only the content, without the header and panels. */
-  async function tabSource() {
-    const stream = await navigator.mediaDevices.getDisplayMedia({
-      video: { frameRate: 30 },
-      audio: false,
-      preferCurrentTab: true,
-      selfBrowserSurface: 'include',
-      surfaceSwitching: 'exclude',
-    });
-    if (frame && window.CropTarget)
-      try {
-        await stream.getVideoTracks()[0].cropTo(await CropTarget.fromElement(frame));
-      } catch {
-        /* the whole tab, then */
-      }
-    return { stream, stop() {} };
-  }
-  async function start() {
-    let src;
-    try {
-      if (sharp) sharp(true);
-      src = source ? source() : await tabSource();
-    } catch {
-      if (sharp) sharp(false);
-      return; // not allowed, or the picker was closed
-    }
-    const stream = src.stream;
-    const type = TYPES.find(t => MediaRecorder.isTypeSupported(t)) || '';
-    // a steady, high bitrate: the encoder's own choice blurs a calm picture
-    const r = new MediaRecorder(stream, {
-        ...(type ? { mimeType: type } : {}),
-        videoBitsPerSecond: 20e6,
-        videoBitrateMode: 'constant',
-      }),
-      parts = [];
-    r.ondataavailable = e => e.data && e.data.size && parts.push(e.data);
-    r.done = new Promise(ok => {
-      r.onstop = () => {
-        src.stop();
-        if (sharp) sharp(false);
-        for (const tr of stream.getTracks()) tr.stop();
-        const kind = r.mimeType || type || 'video/webm',
-          d = new Date(),
-          file = `${slug(name())}-${page}-${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}-${two(d.getHours())}${two(d.getMinutes())}${two(d.getSeconds())}.${kind.includes('mp4') ? 'mp4' : 'webm'}`;
-        const url = URL.createObjectURL(new Blob(parts, { type: kind })),
-          a = document.createElement('a');
-        a.href = url;
-        a.download = file;
-        document.body.append(a);
-        a.click();
-        a.remove();
-        setTimeout(() => URL.revokeObjectURL(url), 60000);
-        say([fill(text().recSaved, file)]);
-        ok();
-      };
-    });
-    stream.getVideoTracks()[0].addEventListener('ended', () => stop());
-    rec = r;
-    t0 = Date.now();
+  const cam = () => {
+    const c = camera();
+    return { p: c.p.map(r4), q: c.q.map(r4), f: r4(c.f) };
+  };
+  function start() {
+    const [w, h] = size();
+    t0 = performance.now();
+    take = { v: 1, w, h, start: { ...snapshot(), cam: cam() }, events: [] };
+    last = JSON.stringify(take.start.cam);
     document.documentElement.dataset.recording = '1';
-    begin();
-    r.start(1000);
     clock = setInterval(paint, 500);
     paint();
   }
   async function stop() {
-    if (!rec) return;
-    const r = rec;
-    rec = null;
+    if (!take) return;
+    const t = take;
+    take = null;
     clearInterval(clock);
     delete document.documentElement.dataset.recording;
-    if (r.state !== 'inactive') r.stop();
+    t.duration = Math.max(0.2, Math.round(now() * 1000) / 1000);
+    // the camera where it ended, so the video holds the last frame to the end
+    t.events.push({ t: t.duration, cam: cam() });
+    sending = true;
     paint();
-    await r.done;
+    try {
+      const r = await fetch('api/videos', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ take: t }),
+      });
+      const o = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(o.error || r.status);
+      onSent(o.id);
+    } catch (e) {
+      alert(fill(text().recFailed, e.message));
+    } finally {
+      sending = false;
+      paint();
+    }
   }
-  if (can && box) {
-    btn = document.createElement('button');
-    btn.id = 'b-rec';
-    btn.className = 'rec';
-    btn.dataset.nocap = '1';
-    btn.onclick = () => (rec ? stop() : start());
-    box.append(btn);
-    paint();
-  }
+  btn.onclick = () => (take ? stop() : start());
+  addEventListener('beforeunload', e => {
+    if (take) e.preventDefault();
+  });
+  paint();
   return {
-    /** After the page drew its items: when they stop changing, say what changed. */
-    note() {
-      if (!active()) return;
-      clearTimeout(settle);
-      settle = setTimeout(settled, 400);
+    /** Each frame: the camera, when it moved. */
+    tick() {
+      if (!take) return;
+      const c = cam(),
+        k = JSON.stringify(c);
+      if (k === last) return;
+      last = k;
+      take.events.push({ t: Math.round(now() * 1000) / 1000, cam: c });
     },
-    /** The words changed (the house's language is known only once it loads). */
+    /** Something switched: { act: 'scenario' | 'layers' | 'view' | 'enter' | 'select' | 'level', ..., cap }. */
+    act(a) {
+      if (take) take.events.push({ t: Math.round(now() * 1000) / 1000, ...a });
+    },
     retext: paint,
     get recording() {
-      return !!rec;
-    },
-    say,
-  };
-}
-
-/**
- * A video of a canvas (the 3D view) with what floats over it drawn in: `over()` lists the elements to draw (the
- * names over the rooms, the captions), each as its box with its text, in its own colours. No permission is asked,
- * and the video has only the view. At most 2560 pixels wide, an even size.
- */
-export function canvasSource(src, over) {
-  const k = Math.min(1, 2560 / src.width),
-    c = document.createElement('canvas');
-  c.width = Math.round((src.width * k) / 2) * 2;
-  c.height = Math.round((src.height * k) / 2) * 2;
-  const g = c.getContext('2d');
-  let on = true;
-  const draw = () => {
-    if (!on) return;
-    g.drawImage(src, 0, 0, c.width, c.height);
-    const at = src.getBoundingClientRect(),
-      s = c.width / Math.max(1, at.width);
-    for (const el of over()) paintBox(g, el, at, s);
-    requestAnimationFrame(draw);
-  };
-  draw();
-  return {
-    stream: c.captureStream(30),
-    stop() {
-      on = false;
+      return !!take;
     },
   };
 }
-/** An element as a box with its text: its background, corners, colour and font, scaled by s. */
-function paintBox(g, el, at, s) {
-  const r = el.getBoundingClientRect();
-  if (!r.width || !r.height || !el.textContent) return;
-  const cs = getComputedStyle(el);
-  let a = Number(cs.opacity);
-  for (let p = el.parentElement; p && a > 0; p = p.parentElement) {
-    const ps = getComputedStyle(p);
-    if (ps.display === 'none' || ps.visibility === 'hidden') return;
-    a *= Number(ps.opacity);
-  }
-  if (!(a > 0)) return;
-  const x = (r.left - at.left) * s,
-    y = (r.top - at.top) * s,
-    w = r.width * s,
-    h = r.height * s;
-  g.save();
-  g.globalAlpha = a;
-  g.fillStyle = cs.backgroundColor;
-  g.beginPath();
-  g.roundRect(x, y, w, h, (parseFloat(cs.borderTopLeftRadius) || 0) * s);
-  g.fill();
-  g.fillStyle = cs.color;
-  g.font = `${cs.fontWeight} ${parseFloat(cs.fontSize) * s}px ${cs.fontFamily}`;
-  g.textBaseline = 'middle';
-  g.textAlign = 'center';
-  g.fillText(el.textContent, x + w / 2, y + h / 2, w - (parseFloat(cs.paddingLeft) || 0) * s);
-  g.restore();
-}
 
-/** Where each item is drawn on an SVG plan, in the plan's units: `[data-id]` groups, their main shape when they have one. */
-export function svgBoxes(svg, layer) {
-  const out = new Map(),
-    m = svg.getScreenCTM();
-  if (!m) return out;
-  const inv = m.inverse();
-  for (const g of layer.querySelectorAll('[data-id]')) {
-    const el = g.querySelector('.rb') || g,
-      r = el.getBoundingClientRect();
-    if (!r.width && !r.height) continue;
-    const a = new DOMPoint(r.left, r.top).matrixTransform(inv),
-      b = new DOMPoint(r.right, r.bottom).matrixTransform(inv);
-    out.set(g.dataset.id, [Math.min(a.x, b.x), Math.min(a.y, b.y), Math.max(a.x, b.x), Math.max(a.y, b.y)]);
-  }
-  return out;
-}
-
-/** Flashes on an SVG plan: a rectangle over each box, gone after the animation. */
-export function svgFlash(svg) {
+/** The captions of a replay, drawn over the view. */
+export function captionBox(frame) {
+  style();
+  const cap = document.createElement('div');
+  cap.id = 'rec-cap';
+  frame.append(cap);
   return list => {
-    let g = svg.querySelector('#fx');
-    if (!g) {
-      g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
-      g.id = 'fx';
-      svg.append(g);
-    }
-    for (const { kind, box: b } of list) {
-      const pad = 6,
-        r = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
-      r.setAttribute('class', `fx fx-${kind}`);
-      r.setAttribute('x', b[0] - pad);
-      r.setAttribute('y', b[1] - pad);
-      r.setAttribute('width', b[2] - b[0] + 2 * pad);
-      r.setAttribute('height', b[3] - b[1] + 2 * pad);
-      r.setAttribute('rx', 6);
-      g.append(r);
-      setTimeout(() => r.remove(), 1900);
+    cap.innerHTML = '';
+    for (const c of list) {
+      const d = document.createElement('div');
+      d.textContent = c.text;
+      d.style.opacity = c.opacity;
+      cap.append(d);
     }
   };
 }
 
-const FX = { add: 0x3fb950, chg: 0xe3b341, del: 0xf85149 };
+const when = iso => {
+  const d = new Date(iso);
+  return `${two(d.getDate())}/${two(d.getMonth() + 1)} ${two(d.getHours())}:${two(d.getMinutes())}`;
+};
+const mmss = s => `${Math.floor(s / 60)}:${two(Math.round(s) % 60)}`;
+/**
+ * The videos of the house, for the side panel: made ones to watch and download, the others with how far they are.
+ * `el` keeps itself up to date while a video is being made; `refresh()` asks the server again.
+ */
+export function videoList({ text, name }) {
+  style();
+  const el = document.createElement('div');
+  el.className = 'vids';
+  let list = [],
+    timer = 0;
+  const player = () => {
+    let o = document.querySelector('#vplay');
+    if (!o) {
+      o = document.createElement('div');
+      o.id = 'vplay';
+      o.hidden = true;
+      o.innerHTML = '<video controls playsinline></video><button></button>';
+      o.querySelector('button').onclick = () => {
+        o.querySelector('video').pause();
+        o.hidden = true;
+      };
+      o.addEventListener('click', e => {
+        if (e.target === o) o.querySelector('button').click();
+      });
+      document.body.append(o);
+    }
+    o.querySelector('button').textContent = text().close;
+    return o;
+  };
+  function draw() {
+    const T = text();
+    if (!list.length) {
+      el.innerHTML = '';
+      return;
+    }
+    el.innerHTML = `<div class="vt">${T.videos}</div>${list
+      .map(v => {
+        const what = `${when(v.created)} · ${mmss(v.duration)}`,
+          pc = Math.round((v.progress || 0) * 100);
+        if (v.state === 'done')
+          return `<div class="vr"><span>${what}</span><button data-play="${v.id}">${T.videoWatch}</button><a href="api/videos/${v.id}.mp4" download="${name()}-${v.id}.mp4">${T.videoDownload}</a></div>`;
+        if (v.state === 'failed')
+          return `<div class="vr"><span>${what}<br><small>${T.videoFailed}</small></span></div>`;
+        return `<div class="vr"><span>${what}<br><small>${v.state === 'rendering' ? fill(T.videoMaking, pc) : T.videoQueued}</small><div class="bar"><i style="width:${pc}%"></i></div></span></div>`;
+      })
+      .join('')}<p>${T.videoKept}</p>`;
+    for (const b of el.querySelectorAll('[data-play]'))
+      b.onclick = () => {
+        const o = player(),
+          v = o.querySelector('video');
+        v.src = `api/videos/${b.dataset.play}.mp4`;
+        o.hidden = false;
+        v.play().catch(() => {});
+      };
+  }
+  async function refresh() {
+    clearTimeout(timer);
+    try {
+      const r = await fetch('api/videos');
+      if (!r.ok) return;
+      list = (await r.json()).videos || [];
+    } catch {
+      return;
+    }
+    draw();
+    // while one is on its way, look again every 2 s
+    if (list.some(v => v.state === 'queued' || v.state === 'rendering')) timer = setTimeout(refresh, 2000);
+  }
+  return { el, refresh, draw };
+}
+
 /** Where each item is in a three.js group: one box around the meshes that carry its id. */
 export function meshBoxes(THREE, group) {
   const out = new Map();
@@ -476,10 +296,15 @@ export function meshBoxes(THREE, group) {
   });
   return out;
 }
-/** Flashes in a three.js scene: a see-through box with bright edges over each box, pulsing twice and gone. */
-export function threeFlash(THREE, scene) {
-  return list => {
-    const made = [];
+const FX = { add: 0x3fb950, chg: 0xe3b341, del: 0xf85149 };
+/**
+ * Flashes in a three.js scene: a see-through box with bright edges over each box, pulsing twice and gone after
+ * 1.8 s of `clock()` (milliseconds: the replay's time in a video). The page calls `step()` before each frame.
+ */
+export function threeFlash(THREE, scene, clock) {
+  const live = [];
+  const flash = list => {
+    const t0 = clock();
     for (const { kind, box } of list) {
       const size = box.getSize(new THREE.Vector3()).addScalar(0.06),
         g = new THREE.BoxGeometry(size.x, Math.max(size.y, 0.05), size.z),
@@ -503,26 +328,26 @@ export function threeFlash(THREE, scene) {
       o.renderOrder = fill.renderOrder = edge.renderOrder = 999;
       o.name = 'flash';
       scene.add(o);
-      made.push({ o, fill, edge, g });
+      live.push({ o, fill, edge, g, t0 });
     }
-    if (!made.length) return;
-    const t0 = performance.now();
-    const step = () => {
-      const t = Math.min(1, (performance.now() - t0) / 1800),
+  };
+  flash.step = () => {
+    const now = clock();
+    for (let i = live.length - 1; i >= 0; i--) {
+      const m = live[i],
+        t = Math.min(1, Math.max(0, (now - m.t0) / 1800)),
         k = t < 0.12 ? t / 0.12 : (1 - t) * (0.6 + 0.4 * Math.cos((t - 0.12) * Math.PI * 4.5));
-      for (const m of made) {
-        m.fill.material.opacity = 0.42 * k;
-        m.edge.material.opacity = k;
-      }
-      if (t < 1) return requestAnimationFrame(step);
-      for (const m of made) {
+      m.fill.material.opacity = 0.42 * k;
+      m.edge.material.opacity = k;
+      if (t >= 1) {
         scene.remove(m.o);
         m.g.dispose();
         m.edge.geometry.dispose();
         m.fill.material.dispose();
         m.edge.material.dispose();
+        live.splice(i, 1);
       }
-    };
-    requestAnimationFrame(step);
+    }
   };
+  return flash;
 }

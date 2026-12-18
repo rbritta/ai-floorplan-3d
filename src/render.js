@@ -50,8 +50,11 @@ export const defaultOut = (folder, name) => path.join(folder, 'renders', name);
 /** Corners `render --inside` can look from. */
 export const CORNERS = ['x-y-', 'x+y-', 'x-y+', 'x+y+'];
 
-/** A temporary server for one house (picked as the CLI picks it), and a page open on it. Closes both when fn ends. */
-async function withPage({ house, config, phone = false, size = null }, fn) {
+/**
+ * A temporary server for one house (picked as the CLI picks it), and a page open on it. Closes both when fn ends.
+ * `scale`: the pixels per CSS pixel (a sharper picture of the same layout).
+ */
+export async function withPage({ house, config, phone = false, size = null, scale = 1 }, fn) {
   const entry = pickHouse(config, house),
     id = entry.id;
   const srv = createServer({ config });
@@ -61,7 +64,9 @@ async function withPage({ house, config, phone = false, size = null }, fn) {
     b = await browser();
     const vp = size || (phone ? { width: 390, height: 844 } : { width: 1400, height: 900 });
     const p = await b.newPage(
-      phone ? { viewport: vp, deviceScaleFactor: 2, isMobile: true, hasTouch: true } : { viewport: vp },
+      phone
+        ? { viewport: vp, deviceScaleFactor: 2, isMobile: true, hasTouch: true }
+        : { viewport: vp, deviceScaleFactor: scale },
     );
     const errors = [];
     // the first error in the page ends the wait for it to load, with that error instead of a timeout
@@ -80,7 +85,7 @@ async function withPage({ house, config, phone = false, size = null }, fn) {
     srv.close();
   }
 }
-const ready = (p, page) =>
+export const ready = (p, page) =>
   Promise.race([
     p
       // and the models it loads (the 3D page builds again when each arrives)

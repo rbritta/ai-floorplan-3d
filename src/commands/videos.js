@@ -1,0 +1,57 @@
+// Videos of the 3D view: the ones recorded on the page, and new ones made from a take written by hand.
+import fs from 'node:fs';
+import { fail } from '../house.js';
+import { listVideos, addTake, renderVideo, KEEP_DAYS } from '../videos.js';
+import { configFor } from './render.js';
+
+export default [
+  {
+    name: 'videos',
+    group: 'See (JPEG image)',
+    usage: 'videos',
+    help: `the videos recorded on the 3D page (Record): state and file; kept ${KEEP_DAYS} days`,
+    args: [0, 0],
+    run: ({ house, out }) => {
+      const list = listVideos(house().folder);
+      out(
+        list.length
+          ? list
+              .map(
+                v =>
+                  `${v.id} ${v.state}${v.state === 'rendering' ? ` ${Math.round(v.progress * 100)}%` : ''} ${v.duration}s` +
+                  ` ${v.scenario || 'current'}${v.file ? ` ${v.file}` : ''}${v.error ? ` (${v.error})` : ''} until ${v.expires.slice(0, 10)}`,
+              )
+              .join('\n')
+          : 'no videos: Record on the 3D page, or video <take.json>',
+        { videos: list },
+      );
+    },
+  },
+  {
+    name: 'video',
+    group: 'See (JPEG image)',
+    usage: 'video <take.json>',
+    help: 'make a video (mp4, 30 fps, 1920 wide) of a take: a camera path and what is switched on the way',
+    more:
+      'A take is { w, h, duration, glide, start: { scenario, layers, cam }, events: [...] }, times in seconds:\n' +
+      '  cam { p: [x, y, z], q: [x, y, z], f } is where the camera stands, the point it looks at and its field of view;\n' +
+      '  3D x is plan x, 3D z is plan y, 3D y is the height. w and h are the size of the view in pixels (1280 x 720).\n' +
+      '  events: { t, cam } moves the camera; { t, act, cap } switches something and says it in a caption:\n' +
+      '  act scenario (id), layers (state { hide: [...], night, labels }), view (v open|top|front|low), enter (id),\n' +
+      '  select (id), level (v). With glide: true the camera glides between camera events however far apart\n' +
+      '  (a recorded take holds still across a pause instead). Needs ffmpeg; the video lands in videos/.',
+    args: [1, 1],
+    run: async ({ house, args, out }) => {
+      let take;
+      try {
+        take = JSON.parse(fs.readFileSync(args[0], 'utf8'));
+      } catch (e) {
+        throw fail(`${args[0]}: ${e.message}`);
+      }
+      const H = house(),
+        id = addTake(H.folder, take.take || take),
+        file = await renderVideo({ ...configFor(house), id });
+      out(`${id}: ${file}`, { id, file });
+    },
+  },
+];

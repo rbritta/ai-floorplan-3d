@@ -72,6 +72,7 @@ Each feature has a fixed number. A new feature goes at the end of its group with
 | F3.15 | Layers (furniture, garden, cameras, security, lights, electrical, automation, network, plumbing, climate, or your own) shown or hidden on both pages | `object.layer`, house `layers`, `?hide=`, `?only=`, `render --hide/--only`, `items --layer` | ✅ |
 | F3.16 | Cameras and floodlights that turn to a target and show what they cover (fan in 3D and on the plan) | `target`, `fov`, `range` | ✅ |
 | F3.17 | Night: dimmed sun and the lights of the house on | Layers menu, `?night=1`, `render --night` | ✅ |
+| F3.18 | Video of the 3D view: the camera and the actions are recorded on the page and the server makes the video afterwards (30 fps, 1920 wide), captions of the actions only, the changed pieces flashing; listed in the side panel, kept 7 days; a camera path written by hand makes one too | Record, `videos`, `video take.json` | ✅ |
 
 ## F4 Scenarios
 

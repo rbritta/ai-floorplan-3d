@@ -41,7 +41,8 @@ export function overlaySwitch(btn, D, go) {
 /**
  * The layers menu. `box` is an empty element: in the header, a menu that opens; with `inline`, a list (a side panel).
  * Last comes a switch for the names drawn over the rooms and pieces (body.nolabels when off). `onChange()` runs after
- * any change; read `hidden(item)` and `night` from the returned object.
+ * any change, with what changed: { layer, on }, { night } or { labels }; read `hidden(item)` and `night` from the
+ * returned object, and `state()` / `set(state)` to keep and bring back what shows (a video's replay).
  */
 export function layersMenu(box, { night: withNight = false, inline = false, onChange }) {
   const st = { hide: new Set(), night: false, labels: true, house: null, T: {}, keys: [] };
@@ -77,17 +78,22 @@ export function layersMenu(box, { night: withNight = false, inline = false, onCh
   }
   box.addEventListener('change', e => {
     const t = e.target;
+    let what;
     if (t.dataset.l) {
       if (t.checked) st.hide.delete(t.dataset.l);
       else st.hide.add(t.dataset.l);
-    } else if (t.dataset.night) st.night = t.checked;
-    else if (t.dataset.labels) {
+      what = { layer: t.dataset.l, on: t.checked };
+    } else if (t.dataset.night) {
+      st.night = t.checked;
+      what = { night: t.checked };
+    } else if (t.dataset.labels) {
       st.labels = t.checked;
       labels();
+      what = { labels: t.checked };
     } else return;
     save();
     draw();
-    onChange();
+    onChange(what);
   });
   return {
     /** Once the house is known: what was hidden here before, the house's defaults, or the address. */
@@ -130,6 +136,15 @@ export function layersMenu(box, { night: withNight = false, inline = false, onCh
       draw();
     },
     hidden: item => st.hide.has(layerOf(item)),
+    state: () => ({ hide: [...st.hide], night: st.night, labels: st.labels }),
+    /** What shows, as `state()` gave it; not kept in the browser. */
+    set(s) {
+      st.hide = new Set(s.hide || []);
+      st.night = !!s.night;
+      st.labels = s.labels !== false;
+      labels();
+      draw();
+    },
     get night() {
       return st.night;
     },

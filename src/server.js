@@ -12,6 +12,7 @@ import { ROOT, open, readConfig, fail, ID, ITEM_ID, mergeItem, removeWithWindows
 import { esc } from './core.js';
 import { readCatalog } from './photos.js';
 import { readModels } from './models.js';
+import { addTake, listVideos, videoFile, videoQueue, sweep } from './videos.js';
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -25,6 +26,7 @@ const MIME = {
   '.glb': 'model/gltf-binary',
   '.svg': 'image/svg+xml',
   '.txt': 'text/plain; charset=utf-8',
+  '.mp4': 'video/mp4',
 };
 const CSP =
   "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'";
@@ -91,7 +93,11 @@ function applyChange(c, id, item, base) {
   return { item: mergeItem(c, id, { ...item, id }, base), removed: [] };
 }
 
-export function createServer({ config = readConfig() } = {}) {
+/**
+ * `videos`: make the videos of the takes the pages send (the server that `serve` starts); a server without it keeps
+ * the takes for later.
+ */
+export function createServer({ config = readConfig(), videos = false } = {}) {
   // the config is read again when its file changes: a house created with new-house shows up without a restart
   let cfg = config,
     seen = 0;
@@ -203,7 +209,7 @@ export function createServer({ config = readConfig() } = {}) {
       'cache-control': cache,
     });
   };
-  const body = async req => {
+  const body = async (req, limit = 512 * 1024) => {
     const host = String(req.headers.host || ''),
       origin = String(req.headers.origin || '');
     if (origin && origin !== `https://${host}` && origin !== `http://${host}`) {
@@ -218,7 +224,7 @@ export function createServer({ config = readConfig() } = {}) {
     const parts = [];
     for await (const t of req) {
       size += t.length;
-      if (size > 512 * 1024) throw fail('request too large', 413);
+      if (size > limit) throw fail('request too large', 413);
       parts.push(t);
     }
     let o;
@@ -229,6 +235,30 @@ export function createServer({ config = readConfig() } = {}) {
     }
     if (!o || typeof o !== 'object' || Array.isArray(o)) throw fail('send a JSON object');
     return o;
+  };
+
+  // the videos: one made at a time; what was waiting when the server stopped starts again
+  const VQ = videos ? videoQueue({ config: current }) : null;
+  if (VQ) for (const c of current().houses) VQ.add(c.id);
+  /** A video, in pieces when the player asks for a range (to seek). */
+  const stream = (req, res, f) => {
+    if (!f || !fs.existsSync(f)) throw fail('not found', 404);
+    const size = fs.statSync(f).size,
+      m = String(req.headers.range || '').match(/^bytes=(\d*)-(\d*)$/);
+    const head = { 'content-type': MIME['.mp4'], 'accept-ranges': 'bytes', 'cache-control': 'no-cache' };
+    if (!m || (m[1] === '' && m[2] === '')) {
+      res.writeHead(200, { ...head, 'content-length': size });
+      return req.method === 'HEAD' ? res.end() : fs.createReadStream(f).pipe(res);
+    }
+    let a = m[1] === '' ? size - Number(m[2]) : Number(m[1]),
+      b = m[1] === '' || m[2] === '' ? size - 1 : Math.min(Number(m[2]), size - 1);
+    a = Math.max(0, a);
+    if (a > b || a >= size) {
+      res.writeHead(416, { 'content-range': `bytes */${size}` });
+      return res.end();
+    }
+    res.writeHead(206, { ...head, 'content-range': `bytes ${a}-${b}/${size}`, 'content-length': b - a + 1 });
+    return req.method === 'HEAD' ? res.end() : fs.createReadStream(f, { start: a, end: b }).pipe(res);
   };
 
   // writes still waiting for a lock give up when their client goes away or the server closes: nothing is written
@@ -298,6 +328,10 @@ export function createServer({ config = readConfig() } = {}) {
           // the aerial photo can be replaced under the same name: always asked again; photos keep their names
           return file(res, f, rest.startsWith('base/') ? 'no-cache' : 'max-age=86400');
         }
+        let q;
+        if (rest === 'api/videos')
+          return reply(res, 200, { videos: listVideos(H.folder).map(({ file: _, ...v }) => v) });
+        if ((q = rest.match(/^api\/videos\/([a-z0-9-]+)\.mp4$/))) return stream(req, res, videoFile(H.folder, q[1]));
         if (rest === 'api/house')
           return reply(res, 200, {
             house: H.house,
@@ -307,7 +341,6 @@ export function createServer({ config = readConfig() } = {}) {
             defaultScenario: H.defaultScenario(),
             readOnly,
           });
-        let q;
         if ((q = rest.match(/^api\/scenarios\/([a-z0-9-]+)$/))) return reply(res, 200, H.scenario(q[1]));
         if ((q = rest.match(/^api\/events\/([a-z0-9-]+)$/))) {
           H.scenario(q[1]);
@@ -379,6 +412,12 @@ export function createServer({ config = readConfig() } = {}) {
           );
           return reply(res, 200, { ok: true, version: r.version, item: x.item, removed: x.removed, ...said(r) });
         }
+        if (req.method === 'POST' && rest === 'api/videos') {
+          const o = await body(req, 8 * 1024 * 1024);
+          const id = addTake(H.folder, o.take);
+          if (VQ) VQ.add(hid);
+          return reply(res, 201, { ok: true, id });
+        }
         if (req.method === 'POST' && rest === 'api/scenarios') {
           const o = await body(req);
           const c = await H.copyAsync(
@@ -403,6 +442,7 @@ export function createServer({ config = readConfig() } = {}) {
   });
   // closing the server releases what keeps the process alive: the fs.watch handles and the live connections
   srv.on('close', () => {
+    if (VQ) VQ.stop();
     for (const g of pending) g.abort();
     for (const ws of watching.values()) for (const w of ws) w.close();
     watching.clear();
@@ -420,7 +460,18 @@ export function createServer({ config = readConfig() } = {}) {
 
 export function serve({ config = readConfig(), port } = {}) {
   const pt = port ?? config.port ?? 3127;
-  const s = createServer({ config });
+  const s = createServer({ config, videos: true });
+  // videos older than 7 days go away, also while the server keeps running
+  const clean = () => {
+    for (const c of config.houses)
+      try {
+        sweep(c.folder);
+      } catch {
+        /* a folder that went away */
+      }
+  };
+  clean();
+  setInterval(clean, 3600000).unref();
   return new Promise((ok, ko) => {
     s.on('error', e =>
       ko(
