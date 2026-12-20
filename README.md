@@ -41,7 +41,7 @@ npm test
 Example house · scenario As it is v1 · lot 15 × 25 m · walls 15 cm
 areas: rooms 193.52 m², usable 181.21, built 202.58, rooms + garage 233.61 (reference: usable 180.0, built 203.0)
 rooms:
-  office "Office" living: x 7.925–11.85, y 3.15–6.725 (3.93 × 3.58 m), L-shaped: cut by powder, net 13.2 m² (usable 12.62) floor tile ceiling 3.85
+  office "Office" living: x 7.925–11.85, y 3.15–6.725 (3.93 × 3.58 m), L-shaped: cut by powder, net 13.2 m² (usable 12.62) floor tile ceiling 5
   powder "Powder room" bathroom: x 6.675–8.325, y 3.15–5.225 (1.65 × 2.08 m), 3.42 m² (usable 3.0, inside 1.5 × 2.0) floor tile ceiling 3
   … 14 more
 outdoor:
@@ -49,12 +49,12 @@ outdoor:
   … 8 more
 objects:
   pool-pump "Pool pump" object: x 13.95–14.65, y 23.95–24.6 (0.7 × 0.65 m), 0.46 m² height 0.8
-  … 116 more
+  … 117 more
 doors:
   d-entry "Front door" pivot 1.5 m on line x=11.85 from 5.1 to 6.6 between office and outside, opens into office (pivot at y=6.225)
   … 17 more
 windows:
-  w-office "Office glass front" in office wall x+ 1.35 m center y=3.825 sill 0.2 top 3.7
+  w-office "Office glass front" in office wall x+ 1.35 m center y=3.825 sill 0 top 2.5
   … 12 more
 ```
 
