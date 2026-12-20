@@ -215,48 +215,6 @@
    "curb": 0
   },
   {
-   "name": "Corner railing (after the gate)",
-   "from": [
-    15,
-    6.24
-   ],
-   "to": [
-    15,
-    8.85
-   ],
-   "type": "railing",
-   "height": 2.3
-  },
-  {
-   "name": "Feature wall",
-   "from": [
-    12,
-    7.18
-   ],
-   "to": [
-    15,
-    8.9
-   ],
-   "type": "feature",
-   "height": 5,
-   "thickness": 0.15,
-   "material": "relief"
-  },
-  {
-   "name": "Side wall",
-   "from": [
-    15,
-    8.9
-   ],
-   "to": [
-    15,
-    12.275
-   ],
-   "type": "wall",
-   "height": 2.3,
-   "color": "#b9bab6"
-  },
-  {
    "name": "Garden recess (front side)",
    "from": [
     15,
@@ -337,6 +295,48 @@
    ],
    "type": "wall",
    "height": 2.3
+  },
+  {
+   "name": "Corner railing (after the gate)",
+   "from": [
+    15,
+    6.24
+   ],
+   "to": [
+    15,
+    6.725
+   ],
+   "type": "railing",
+   "height": 2.3
+  },
+  {
+   "name": "Feature wall",
+   "from": [
+    12,
+    6.8
+   ],
+   "to": [
+    15.08,
+    6.8
+   ],
+   "type": "feature",
+   "height": 5,
+   "thickness": 0.15,
+   "material": "relief"
+  },
+  {
+   "name": "Side wall",
+   "from": [
+    15,
+    6.8
+   ],
+   "to": [
+    15,
+    12.275
+   ],
+   "type": "wall",
+   "height": 2.3,
+   "color": "#b9bab6"
   }
  ],
  "roofs": [
