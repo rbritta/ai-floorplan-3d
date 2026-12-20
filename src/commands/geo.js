@@ -1,6 +1,6 @@
 // The plan on the Earth: where a point of the plan is, with links to the map and to Street View from there.
 import { fail } from '../house.js';
-import { houseFor, mapLinks, toGeo, r3 } from '../core.js';
+import { houseFor, mapLinks, toGeo, r3, lotBox } from '../core.js';
 
 const point = (text, what) => {
   const p = String(text || '')
@@ -33,13 +33,12 @@ export default [
         );
       if (args.length === 1) throw fail('give x and y, or neither');
       if (!args.length) {
-        const w = h.lot?.width || 0,
-          d = h.lot?.depth || 0,
+        const [x0, y0, x1, y1] = lotBox(h),
           corners = [
-            [0, 0],
-            [w, 0],
-            [w, d],
-            [0, d],
+            [x0, y0],
+            [x1, y0],
+            [x1, y1],
+            [x0, y1],
           ].map(([x, y]) => ({ x, y, ...toGeo(h, x, y) }));
         return out(
           [

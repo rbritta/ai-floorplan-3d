@@ -1,5 +1,6 @@
 // 3D: builds the house with Three.js from the same items as the plan.
-// Walls come from the core grid (build); doors and windows become openings in them; fences and surroundings come from house.json.
+// Walls come from the core grid (build); doors and windows become openings in them; fences, roofs and surroundings
+// come from house.json.
 // THREE and THREE.OrbitControls arrive as globals (vendor/).
 import {
   build as buildLevel,
@@ -21,6 +22,9 @@ import {
   esc,
   COLOR,
   mapLinks,
+  roofPitches,
+  wallsUnderRoof,
+  lotBox,
 } from './core.js';
 import { furnitureParts, heightOf, layerOf, mergeLamps, partsBox, turnOf, variantsOf } from './furniture.js';
 import { layersMenu, layerInfo, keepOpen } from './layers.js';
@@ -161,6 +165,43 @@ function cube(x0, x1, y0, y1, z0, z1, m, sh = true) {
     b.castShadow = true;
     b.receiveShadow = true;
   }
+  G.add(b);
+  return b;
+}
+/**
+ * A block over a rectangle of the plan whose bottom and top may slope along one axis (0: x, 1: the plan's y): the
+ * bottom is b0 high at the low end of the axis and b1 at the other, the top t0 and t1. A pitch of a roof, and the
+ * piece of wall that goes up to it.
+ */
+function wedge(x0, x1, y0, y1, axis, b0, b1, t0, t1, m) {
+  const w = x1 - x0,
+    d = y1 - y0;
+  if (w <= 0.001 || d <= 0.001 || (t0 - b0 <= 0.001 && t1 - b1 <= 0.001)) return null;
+  const g = new THREE.BoxGeometry(w, 1, d),
+    at = g.attributes.position;
+  for (let i = 0; i < at.count; i++) {
+    const k = (axis ? at.getZ(i) / d : at.getX(i) / w) + 0.5;
+    at.setY(i, at.getY(i) > 0 ? t0 + (t1 - t0) * k : b0 + (b1 - b0) * k);
+  }
+  g.computeVertexNormals();
+  const b = new THREE.Mesh(g, m);
+  b.name = part;
+  b.position.set((x0 + x1) / 2, 0, (y0 + y1) / 2);
+  b.castShadow = true;
+  b.receiveShadow = true;
+  G.add(b);
+  return b;
+}
+/** A block along a line of the plan in any direction, `t` thick, from z0 to z1 high (a stretch of fence). */
+function bar(x0, y0, x1, y1, t, z0, z1, m) {
+  const len = Math.hypot(x1 - x0, y1 - y0);
+  if (len <= 0.001 || z1 - z0 <= 0.001) return null;
+  const b = new THREE.Mesh(new THREE.BoxGeometry(len, z1 - z0, t), m);
+  b.name = part;
+  b.position.set((x0 + x1) / 2, (z0 + z1) / 2, (y0 + y1) / 2);
+  b.rotation.y = -Math.atan2(y1 - y0, x1 - x0);
+  b.castShadow = true;
+  b.receiveShadow = true;
   G.add(b);
   return b;
 }
@@ -417,6 +458,11 @@ function build() {
     top = shown[shown.length - 1];
   const low = view === 'low' || view === 'top',
     roof = view === 'front' || view === 'inside';
+  // the roofs of house.json, with the house whole: a level left out would leave them in the air
+  const roofs = roof && shown.length === every.length ? H.roofs || [] : [],
+    pitches = roofs.flatMap(rf => roofPitches(rf).map(p => ({ ...p, roof: rf }))),
+    raising = pitches.filter(p => !p.roof.open),
+    built = shown.map(lv => buildLevel(H, all, lv, { roofless: !roof }));
 
   // surroundings: ground, streets, sidewalks, the lot's lawn
   part = 'ground';
@@ -440,8 +486,8 @@ function build() {
     glass = mat('#9cc7de', { transparent: true, opacity: 0.35, roughness: 0.05, metalness: 0.2 }),
     beam = finish(d.beam || 'beam');
   let ground = null;
-  for (const lv of shown) {
-    const b = buildLevel(H, all, lv),
+  shown.forEach((lv, li) => {
+    const b = built[li],
       z = lv,
       here = r => levelOf(r, byId) === lv,
       CH = b.rooms.map(r => ceilingOf(r, H)),
@@ -469,7 +515,8 @@ function build() {
         f = cube(q.x0, q.x1, z > 0 ? z - 0.12 : z, z + 0.06, q.y0, q.y1, finish(floorOf(r, H)));
       tag(f, r.id);
       if (f) f.castShadow = false;
-      if (roof) {
+      // a vaulted room has no ceiling of its own: the roof over it is its ceiling
+      if (roof && !(r.vaulted && roofs.length)) {
         part = `${r.id} ceiling`;
         cube(q.x0, q.x1, z + CH[q.o], z + CH[q.o] + 0.12, q.y0, q.y1, finish(d.ceiling || 'ceiling'));
         if (r.ceilingFinish)
@@ -521,6 +568,14 @@ function build() {
       const piece = (y0, y1, m = wm) => {
         if (y1 > y0) cube(w.x0, w.x1, z + y0, z + y1, w.y0, w.y1, m);
       };
+      // under a roof the wall goes up to it, unless another storey stands on it
+      if (raising.length) {
+        const cx = (w.x0 + w.x1) / 2,
+          cy = (w.y0 + w.y1) / 2;
+        if (!built.slice(li + 1).some(u => u.occupied(cx, cy)))
+          for (const q of wallsUnderRoof(raising, w, z + w.h))
+            wedge(q.x0, q.x1, q.y0, q.y1, q.axis, z + w.h, z + w.h, q.z0, q.z1, w.op && w.op.clere ? glass : wm);
+      }
       const op = w.op;
       if (!op) {
         piece(0, h);
@@ -547,8 +602,21 @@ function build() {
         else cube(mid - 0.03, mid + 0.03, z + op.bot, z + op.bot + 0.05, a0, a1, beam);
       }
     }
-  }
+  });
+  // roofs: each pitch a slab, its thickness above the height it was given
+  roofs.forEach((rf, i) => {
+    part = `roof ${rf.name || i}`;
+    const t = rf.thickness || 0.12,
+      // a lining (wood, plaster) is the lowest 3 cm of the roof, seen from under it
+      u = rf.lining ? Math.min(0.03, t / 2) : 0,
+      m = rf.material ? finish(rf.material) : mat(rf.color || '#a9583c');
+    for (const p of roofPitches(rf)) {
+      wedge(p.x0, p.x1, p.y0, p.y1, p.axis, p.z0 + u, p.z1 + u, p.z0 + t, p.z1 + t, m);
+      if (u) wedge(p.x0, p.x1, p.y0, p.y1, p.axis, p.z0, p.z1, p.z0 + u, p.z1 + u, finish(rf.lining));
+    }
+  });
   // fences: where the house touches the line, its own wall does the job
+  part = 'fence';
   const taken = (x, y) => !!ground && ground.occupied(x, y);
   const bars = [];
   for (const c of H.fences || []) {
@@ -582,11 +650,12 @@ function build() {
     }
   }
   if (bars.length) {
-    const im = new THREE.InstancedMesh(new THREE.BoxGeometry(0.03, 1.8, 0.03), mat('#1d1f22'), bars.length);
+    // each bar from 10 cm above the ground to just under the top rail of its railing
+    const im = new THREE.InstancedMesh(new THREE.BoxGeometry(0.03, 1, 0.03), mat('#1d1f22'), bars.length);
     im.name = 'fence bars';
     const m4 = new THREE.Matrix4();
     bars.forEach((p, i) => {
-      m4.makeTranslation(p[0], 1.0, p[1]);
+      m4.makeScale(1, p[2] - 0.1, 1).setPosition(p[0], (p[2] + 0.1) / 2, p[1]);
       im.setMatrixAt(i, m4);
     });
     im.castShadow = true;
@@ -721,7 +790,7 @@ function fence(c, x0, y0, x1, y1, bars) {
       ? cube(Math.min(x0, x1), Math.max(x0, x1), z0, z1, y0 - e, y0 + e, m)
       : Math.abs(h) < 1e-6
         ? cube(x0 - e, x0 + e, z0, z1, Math.min(y0, y1), Math.max(y0, y1), m)
-        : null;
+        : bar(x0, y0, x1, y1, 2 * e, z0, z1, m);
   const wallColor = c.color || '#8d8e8a',
     ht = c.height;
   if (c.type === 'wall') f(0, ht || 2.6, mat(wallColor));
@@ -730,13 +799,15 @@ function fence(c, x0, y0, x1, y1, bars) {
     f(ht || 2.3, c.wallHeight || 2.6, mat(wallColor));
   } else if (c.type === 'feature') f(0, ht || 3, c.material ? finish(c.material) : mat(wallColor));
   else {
-    // a railing: bars on a low base (curb, 0.25 m), or with only a bottom rail when the curb is 0 (a gate of bars)
-    const curb = Math.max(0, Math.min(1.5, c.curb ?? 0.25));
+    // a railing: bars on a low base (curb, 0.25 m), or with only a bottom rail when the curb is 0 (a gate of bars),
+    // up to its height (1.92 m when it says none)
+    const curb = Math.max(0, Math.min(1.5, c.curb ?? 0.25)),
+      top = Math.max(curb + 0.3, ht || 1.92);
     if (curb > 0) f(0, curb, mat('#d6d2c9'));
     else f(0.05, 0.1, mat('#1d1f22'));
-    f(1.86, 1.92, mat('#1d1f22'));
+    f(top - 0.06, top, mat('#1d1f22'));
     const len = Math.hypot(h, v);
-    for (let t = 0.06; t < len; t += 0.12) bars.push([x0 + (h / len) * t, y0 + (v / len) * t]);
+    for (let t = 0.06; t < len; t += 0.12) bars.push([x0 + (h / len) * t, y0 + (v / len) * t, top - 0.02]);
   }
 }
 /** The door leaf, drawn open. */
@@ -868,13 +939,14 @@ function setView(v, keep = false) {
   view = v;
   inside = null;
   const W = house.lot.width,
-    Dp = house.lot.depth;
+    Dp = house.lot.depth,
+    [OX, OY] = lotBox(house);
   viewPicker();
   lamp.intensity = 0; // the lamp of the room walked into goes out with the room
   if (!keep) {
-    if (v === 'front') pos([W + 10, 13, -11], [W / 2 - 0.5, 1, Dp * 0.4]);
-    else if (v === 'top') pos([W / 2, Dp * 1.44, Dp / 2 + 0.01], [W / 2, 0, Dp / 2]);
-    else pos([W + 7, 20, -9], [W / 2, 0, Dp * 0.48]);
+    if (v === 'front') pos([OX + W + 10, 13, OY - 11], [OX + W / 2 - 0.5, 1, OY + Dp * 0.4]);
+    else if (v === 'top') pos([OX + W / 2, Dp * 1.44, OY + Dp / 2 + 0.01], [OX + W / 2, 0, OY + Dp / 2]);
+    else pos([OX + W + 7, 20, OY - 9], [OX + W / 2, 0, OY + Dp * 0.48]);
   } else if (v === 'top' && was !== 'top') {
     const t = ctl.target,
       d = Math.max(8, cam.position.distanceTo(t));
@@ -1208,9 +1280,10 @@ async function boot() {
   $('#title').textContent = house.name || T.title3d;
   const W = house.lot.width,
     Dp = house.lot.depth,
+    [OX, OY] = lotBox(house),
     m = Math.max(W, Dp);
-  sun.position.set(W / 2 - 21.5, 26, Dp / 2 - 22.5);
-  sun.target.position.set(W / 2, 0, Dp / 2);
+  sun.position.set(OX + W / 2 - 21.5, 26, OY + Dp / 2 - 22.5);
+  sun.target.position.set(OX + W / 2, 0, OY + Dp / 2);
   Object.assign(sun.shadow.camera, {
     left: -m * 0.8,
     right: m * 0.8,

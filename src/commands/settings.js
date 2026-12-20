@@ -1,4 +1,4 @@
-// house.json from the command line: settings, materials, fences and the aerial photo.
+// house.json from the command line: settings, materials, fences, roofs and the aerial photo.
 // --in-scenario keeps the change in the open scenario (scenario.house), on top of house.json, so a renovation can try
 // another floor or wall without touching the house as it is.
 import fs from 'node:fs';
@@ -128,7 +128,7 @@ export default [
     name: 'house',
     group: 'House',
     usage: 'house',
-    help: 'the house settings: lot, defaults, materials, fences, aerial photo (and the scenario’s own, if any)',
+    help: 'the house settings: lot, defaults, materials, fences, roofs, aerial photo (and the scenario’s own, if any)',
     run: ctx => {
       const h = ctx.house().house,
         c = ctx.house().scenario(ctx.scenarioId()),
@@ -137,7 +137,7 @@ export default [
       const used = new Set(c.items.filter(isArea).map(r => floorOf(r, eff)));
       const lines = [
         `${eff.name} (${eff.id}) · house.json v${h.version || 0} · locale ${eff.locale || 'en'} · default scenario ${eff.defaultScenario || 'current'}`,
-        `lot ${eff.lot?.width} × ${eff.lot?.depth} m`,
+        `lot ${eff.lot?.width} × ${eff.lot?.depth} m${eff.lot?.x || eff.lot?.y ? `, its corner at ${eff.lot.x || 0},${eff.lot.y || 0}` : ''}`,
         `defaults: ${JSON.stringify(eff.defaults || {})}`,
         `materials: ${Object.entries(mats)
           .map(
@@ -146,6 +146,7 @@ export default [
           )
           .join(', ')}  (* = a floor in use)`,
         `fences: ${(eff.fences || []).map((f, i) => `${i} ${f.name || f.type} (${f.type || 'railing'})`).join(', ') || 'none'}`,
+        `roofs: ${(eff.roofs || []).map((f, i) => `${i} ${f.name || '?'} (${f.slope ? `${f.slope}% to ${f.falls}` : 'level'}, ${fmt(f.height)} m)`).join(', ') || 'none'}`,
         `surroundings: ${(eff.surroundings || []).map((x, i) => `${i} ${x.name || '?'} ${x.color || x.material || ''}`.trim()).join(', ') || 'none'}`,
         `labels: ${(eff.labels || []).map((x, i) => `${i} "${x.text}"${x.style ? ` (${x.style})` : ''}`).join(', ') || 'none'}`,
         `references: ${eff.references ? Object.keys(eff.references).join(', ') : 'none'}${eff.north ? ` · north arrow at ${eff.north.x},${eff.north.y}` : ''}`,
@@ -167,6 +168,8 @@ export default [
       'A number in the path is a position in a list (surroundings.2.color=#777777: house lists them with their\n' +
       'positions); path+=value adds to a list (labels+=\'{"text":"Main St","x":5,"y":-2,"style":"street"}\');\n' +
       'surroundings.2= removes that entry. Names, notes, colours and other text keys stay text (name=2024).\n' +
+      'A roof: roofs+=\'{"name":"Main roof","x0":0,"x1":9,"y0":2,"y1":12,"height":2.9,"slope":30,"falls":"x"}\'\n' +
+      '(height: its underside at the low edge; slope in percent; falls: x-, x+, y-, y+, or x, y for two pitches).\n' +
       'How the 3D page opens: view3d.scenario=<id> view3d.view=front|open|low|top view3d.night=true\n' +
       'view3d.labels=false view3d.camera=\'{"from":[22,-9,20],"to":[7.5,12,0]}\' (each [x, y, height] in metres);\n' +
       'view3d= takes it away. render never follows it: a picture shows what its own options ask.',

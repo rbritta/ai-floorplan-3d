@@ -131,6 +131,64 @@ test('the glTF export is a binary glTF', { timeout: 120000 }, async t => {
   assert.ok(json.nodes.every(n => !n.extras || Object.keys(n.extras).every(k => k === 'id')));
 });
 
+test(
+  'roofs, a vaulted room, a parapet, a fence on a diagonal and a lot away from 0, 0 are drawn; --camera looks from a point',
+  { timeout: 180000 },
+  async t => {
+    if (noBrowser || noWebgl) return t.skip(noBrowser || noWebgl);
+    const folder = path.join(tmp, 'roofed');
+    fs.cpSync(new URL('./fixtures/small-house', import.meta.url), folder, { recursive: true });
+    const hf = path.join(folder, 'house.json'),
+      h = JSON.parse(fs.readFileSync(hf, 'utf8'));
+    h.lot = { ...h.lot, y: -1 };
+    h.roofs = [
+      { name: 'Main roof', x0: 0, x1: 10, y0: 2.8, y1: 12.2, height: 2.8, slope: 30, falls: 'x' },
+      { name: 'Porch slab', x0: 6.8, x1: 10, y0: 0, y1: 2.8, height: 2.5, open: true, lining: 'beam' },
+    ];
+    h.fences[0] = { name: 'Front railing', from: [0, -1], to: [6, -1], type: 'railing', height: 2.2 };
+    h.fences.push({ name: 'Corner', from: [6, -1], to: [7, 0], type: 'railing' });
+    fs.writeFileSync(hf, JSON.stringify(h));
+    const sf = path.join(folder, 'scenarios', 'current.json'),
+      sc = JSON.parse(fs.readFileSync(sf, 'utf8'));
+    sc.items.find(i => i.id === 'living').vaulted = true;
+    sc.items.find(i => i.id === 'bathroom').parapet = 0.6;
+    fs.writeFileSync(sf, JSON.stringify(sc));
+    const cfg = { houses: [{ id: 'roofed', folder }] };
+    const front = await render({ house: 'roofed', config: cfg, view: 'front', out: path.join(tmp, 'roofed.jpg') });
+    jpeg(front);
+    const shot = await render({
+      house: 'roofed',
+      config: cfg,
+      camera: { from: [14, -6, 1.6], to: [5, 6, 2] },
+      out: path.join(tmp, 'roofed-camera.jpg'),
+    });
+    jpeg(shot);
+    assert.ok(!fs.readFileSync(shot).equals(fs.readFileSync(front)), 'the camera is where it was put');
+    jpeg(await render({ house: 'roofed', config: cfg, page: 'plan', out: path.join(tmp, 'roofed-plan.jpg') }));
+    await assert.rejects(
+      render({ house: 'roofed', config: cfg, inside: 'living', camera: { from: [1, 1, 1], to: [2, 2, 1] } }),
+      /--camera looks at the 3D view from outside/,
+    );
+    await assert.rejects(
+      render({ house: 'roofed', config: cfg, camera: { from: [1, 1, 1], to: [1, 1, 1] } }),
+      /--camera is "x,y,height x,y,height"/,
+    );
+    const said = [];
+    await assert.rejects(
+      main(['render', '--camera', '1,2,3', '--folder', folder], l => said.push(l)),
+      /--camera is "x,y,height x,y,height"/,
+    );
+    // the roof is in the scene: two pitches of the main roof, and the slab with its lining
+    const glb = fs.readFileSync(await exportGltf({ house: 'roofed', config: cfg, out: path.join(tmp, 'roofed.glb') }));
+    const names = JSON.parse(glb.subarray(20, 20 + glb.readUInt32LE(12)).toString('utf8')).nodes.map(n => n.name);
+    assert.equal(names.filter(n => n === 'roof Main roof').length, 2);
+    assert.equal(names.filter(n => n === 'roof Porch slab').length, 2);
+    assert.ok(!names.includes('living ceiling'), 'a vaulted room has the roof for a ceiling');
+    assert.ok(names.includes('kitchen ceiling'));
+    assert.ok(names.includes('fence') && names.includes('fence bars'));
+  },
+);
+
 test('a layer nobody knows is refused, instead of a picture with everything hidden', { timeout: 120000 }, async t => {
   if (noBrowser || noWebgl) return t.skip(noBrowser || noWebgl);
   const out = path.join(tmp, 'layers.jpg');

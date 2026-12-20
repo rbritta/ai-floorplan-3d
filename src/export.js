@@ -21,6 +21,7 @@ import {
   fmt,
   esc,
   isInnerPath,
+  lotBox,
 } from './core.js';
 import { ROOT, fail, insideFolder } from './house.js';
 import { readCatalog } from './photos.js';
@@ -57,11 +58,12 @@ export function toSvg(house, items, { level = null } = {}) {
     lot = house.lot || { width: 10, depth: 20 },
     byId = index(items);
   const m = 1.5,
-    vb = [-m, -m, lot.width + 2 * m, lot.depth + 2 * m].map(v => v * U);
+    [LX0, LY0, LX1, LY1] = lotBox({ lot }),
+    vb = [LX0 - m, LY0 - m, lot.width + 2 * m, lot.depth + 2 * m].map(v => v * U);
   const rect = (x0, y0, x1, y1, attrs) =>
     `<rect x="${r3(x0 * U)}" y="${r3(y0 * U)}" width="${r3((x1 - x0) * U)}" height="${r3((y1 - y0) * U)}" ${attrs}/>`;
   const parts = [];
-  parts.push(rect(0, 0, lot.width, lot.depth, 'fill="none" stroke="#999" stroke-dasharray="20 10" stroke-width="3"'));
+  parts.push(rect(LX0, LY0, LX1, LY1, 'fill="none" stroke="#999" stroke-dasharray="20 10" stroke-width="3"'));
   for (const r of here.filter(isOutdoor)) {
     const [x0, y0, x1, y1] = box(r);
     parts.push(rect(x0, y0, x1, y1, `fill="${TYPES[r.type].color}" fill-opacity="0.15" stroke="none"`));
@@ -155,6 +157,7 @@ export function toDxf(house, items) {
       ...['0', 'SECTION', '2', 'ENTITIES'],
     ],
     lot = house.lot || { width: 10, depth: 20 },
+    LOT = lotBox({ lot }),
     byId = index(items);
   const num = v => String(r3(v));
   const line = (layer, x1, y1, x2, y2) =>
@@ -169,11 +172,11 @@ export function toDxf(house, items) {
   };
   levels(items).forEach((lv, n) => {
     const up = n * (lot.depth + 5),
-      Y = v => up + lot.depth - v,
+      Y = v => up + LOT[3] - v,
       here = onLevel(items, lv),
       b = build(house, items, lv),
       { g, kind, op, ops } = b;
-    outline('LOT', [0, 0, lot.width, lot.depth], Y);
+    outline('LOT', LOT, Y);
     if (levels(items).length > 1) text('NAMES', 0, Y(0) + 0.5, 0.4, `level ${lv}`);
     // wall outlines: the borders between wall cells and the rest (a door's cells are not wall)
     const wall = (i, j) => {

@@ -110,6 +110,22 @@ export const parapetOf = house => {
   const p = Number(house && house.defaults && house.defaults.parapet);
   return p >= 0 && house.defaults.parapet != null ? p : 0.5;
 };
+/** How far the outer walls of one room rise above its ceiling: its own `parapet`, else the house's. */
+export const parapetOfRoom = (room, house) => {
+  const p = room && room.parapet;
+  return typeof p === 'number' && p >= 0 ? p : parapetOf(house);
+};
+
+/**
+ * The lot on the plan, as [x0, y0, x1, y1]. Its corner is the plan's 0, 0, unless lot.x and lot.y say where it is
+ * (a plan drawn from the corner of the house, with the lot line a little before it).
+ */
+export const lotBox = house => {
+  const l = (house && house.lot) || {},
+    x = Number(l.x) || 0,
+    y = Number(l.y) || 0;
+  return [x, y, x + (Number(l.width) || 0), y + (Number(l.depth) || 0)];
+};
 
 export const LOCALES = ['en', 'pt-BR'];
 /** Keys of house.json, and the keys inside the ones this version checks one by one. */
@@ -128,6 +144,7 @@ export const HOUSE_KEYS = [
   'materials',
   'surroundings',
   'fences',
+  'roofs',
   'baseImage',
   'references',
   'labels',
@@ -139,7 +156,7 @@ export const HOUSE_KEYS = [
 /** Keys the tool writes on every change of house.json: not set by hand. */
 export const HOUSE_STAMP = ['format', 'version', 'updated', 'origin', 'note'];
 export const HOUSE_FIELDS = table({
-  lot: ['width', 'depth', 'notes'],
+  lot: ['width', 'depth', 'x', 'y', 'notes'],
   defaults: ['ceilingHeight', 'wetCeilingHeight', 'wallThickness', 'parapet', 'wall', 'ceiling', 'beam', 'floors'],
   baseImage: ['file', 'x', 'y', 'width', 'height', 'opacity', 'angle', 'notes'],
   north: ['x', 'y', 'angle'],
@@ -147,6 +164,8 @@ export const HOUSE_FIELDS = table({
 });
 // the entries of the lists in house.json: { key: kind }, with required keys marked by "!"
 export const FENCE_TYPES = ['wall', 'railing', 'gate', 'feature'];
+/** The side a roof falls to; "x" and "y" fall to both sides along that axis, from a ridge in the middle. */
+export const ROOF_FALLS = ['x-', 'x+', 'y-', 'y+', 'x', 'y'];
 const ENTRIES = table({
   fences: {
     name: 'text',
@@ -160,6 +179,22 @@ const ENTRIES = table({
     material: 'text',
     color: 'color',
     gateColor: 'color',
+    notes: 'text',
+  },
+  roofs: {
+    name: 'text',
+    'x0!': 'number',
+    'x1!': 'number',
+    'y0!': 'number',
+    'y1!': 'number',
+    'height!': 'size',
+    slope: 'number',
+    falls: ROOF_FALLS,
+    thickness: 'size',
+    open: 'bool',
+    material: 'text',
+    color: 'color',
+    lining: 'text',
     notes: 'text',
   },
   surroundings: {
@@ -194,6 +229,8 @@ const CAMERA = { 'from!': 'point3', 'to!': 'point3' };
 const RANGES = table({
   'lot.width': [0, 1000],
   'lot.depth': [0, 1000],
+  'lot.x': [-1000, 1000, true],
+  'lot.y': [-1000, 1000, true],
   'defaults.wallThickness': [0.05, 0.6],
   'defaults.ceilingHeight': [1.5, 20],
   'defaults.wetCeilingHeight': [1.5, 20],
@@ -325,7 +362,7 @@ export function checkHouse(h) {
     if (h[k] != null && typeof h[k] !== 'string') add('error', k, `${k} is text (got ${JSON.stringify(h[k])})`);
   if (typeof h.id === 'string' && !HOUSE_ID.test(h.id))
     add('error', 'id', `id ${JSON.stringify(h.id)}: lowercase letters, digits and hyphens (it names files)`);
-  for (const k of ['fences', 'surroundings', 'labels']) {
+  for (const k of ['fences', 'roofs', 'surroundings', 'labels']) {
     if (h[k] == null) continue;
     if (!Array.isArray(h[k])) {
       add('error', k, `${k} is a list`);
@@ -333,6 +370,16 @@ export function checkHouse(h) {
     }
     h[k].forEach((o, i) => checkEntry(`${k}.${i}`, o, ENTRIES[k]).forEach(([at, msg]) => add('error', at, msg)));
   }
+  (Array.isArray(h.roofs) ? h.roofs : []).forEach((o, i) => {
+    if (!isPlain(o)) return;
+    const at = `roofs.${i}`;
+    if ([o.x0, o.x1, o.y0, o.y1].every(isNum) && !(o.x1 - o.x0 >= 0.1 && o.y1 - o.y0 >= 0.1))
+      add('error', at, `${at} is a rectangle from x0, y0 to x1, y1, at least 10 cm each way`);
+    if (isNum(o.slope) && !(o.slope >= 0 && o.slope <= 300))
+      add('error', `${at}.slope`, `${at}.slope is in percent, from 0 to 300 (got ${o.slope})`);
+    if (isNum(o.slope) && o.slope > 0 && o.falls === undefined)
+      add('error', `${at}.falls`, `${at} has a slope: falls says to which side (${ROOF_FALLS.join(', ')})`);
+  });
   if (h.materials != null) {
     if (!isPlain(h.materials)) add('error', 'materials', 'materials is { key: { color, name, ... } }');
     else
@@ -405,6 +452,8 @@ const KIND = table({
   label: 'bool',
   ceilingHeight: 'positive',
   ceilingFinish: 'text',
+  vaulted: 'bool',
+  parapet: 'number',
   openTo: 'list',
   height: 'positive',
   color: 'color',
@@ -437,7 +486,7 @@ const COMMON = ['id', 'name', 'type', 'onPlan', 'photos', 'notes', 'order'];
 const PLACED = ['level', 'x', 'y', 'w', 'h', 'rot', 'floor', 'label'];
 /** Fields each kind of item may have. */
 export const FIELDS = table({
-  room: [...COMMON, ...PLACED, 'ceilingHeight', 'ceilingFinish', 'openTo'],
+  room: [...COMMON, ...PLACED, 'ceilingHeight', 'ceilingFinish', 'vaulted', 'parapet', 'openTo'],
   outdoor: [...COMMON, ...PLACED],
   object: [
     ...COMMON,
@@ -500,6 +549,7 @@ const ALIASES = table({
  */
 const ITEM_RANGES = table({
   ceilingHeight: { '*': [1.5, 20] },
+  parapet: { '*': [0, 10] },
   level: { '*': [-10, 100] },
   height: { door: [0.5, 10], object: [0.01, 50] },
   sill: { '*': [0, 20] },
@@ -1096,10 +1146,11 @@ function merge2d(g, keep, same) {
  * inside: { roomId: [along x, along y] between the inner faces }, occupied(x, y) }. `cover` is the share of the opening
  * that has a wall.
  * `op` is null or { kind: 'door'|'window', bot, top, glass, clere }.
+ * With `roofless` (the house drawn with its roof off, to look into the rooms) a room's own parapet counts only up to
+ * the house's: the taller volumes above the ceilings come off with the roof.
  */
-export function build(house, items, level = 0) {
+export function build(house, items, level = 0, { roofless = false } = {}) {
   const T = wallThickness(house),
-    parapet = parapetOf(house),
     byId = index(items);
   const here = item => onPlan(item) && levelOf(item, byId) === level;
   const rooms = items.filter(
@@ -1112,7 +1163,19 @@ export function build(house, items, level = 0) {
     kind = new Uint8Array(N),
     height = new Float32Array(N),
     op = new Int16Array(N).fill(-1);
-  const ceilings = rooms.map(r => ceilingOf(r, house));
+  const ceilings = rooms.map(r => ceilingOf(r, house)),
+    // where each room's outer walls end: its ceiling plus its parapet
+    tops = rooms.map(
+      (r, i) =>
+        ceilings[i] + (roofless ? Math.min(parapetOfRoom(r, house), parapetOf(house)) : parapetOfRoom(r, house)),
+    ),
+    own1 = rooms.map(r => typeof r.parapet === 'number');
+  // the wall between two rooms goes up to the higher ceiling; when one of them says its own parapet and they end at
+  // different heights, up to the higher of the two, since it shows above the lower roof
+  const between2 = (A, B) =>
+    (own1[A] || own1[B]) && Math.abs(tops[A] - tops[B]) > 1e-6
+      ? Math.max(tops[A], tops[B])
+      : Math.max(ceilings[A], ceilings[B]);
   const wallAt = (p, h) => {
     kind[p] = WALL;
     if (h > height[p]) height[p] = h;
@@ -1154,7 +1217,7 @@ export function build(house, items, level = 0) {
     const A = own[p],
       B = own[q];
     if (A === B || A < 0 || B < 0 || isOpen(A, B)) return;
-    const h = Math.max(ceilings[A], ceilings[B]);
+    const h = between2(A, B);
     for (let d = 0, k = p; d < half && d <= steps.back && own[k] === A; d++, k -= stride) wallAt(k, h);
     for (let d = 0, k = q; d < half && d <= steps.ahead && own[k] === B; d++, k += stride) wallAt(k, h);
   };
@@ -1173,17 +1236,21 @@ export function build(house, items, level = 0) {
   // only rooms it is open to) or outer. Along the free stretches of a shared side the wall stays centred on the edge:
   // half of it inside the room here, the other half outside in step 3.
   const SIDES = ['x-', 'y-', 'x+', 'y+'];
+  // side n of room i in cells: where it is, which way is out, and the cells it runs along
+  const span = (i, n) => {
+    const [i0, j0, i1, j1] = ext[i],
+      v = n % 2 === 0,
+      at = ext[i][n],
+      step = n < 2 ? -1 : 1;
+    return { v, at, step, from: v ? j0 : i0, to: v ? j1 : i1, off: at + step < 0 || at + step >= (v ? NX : NY) };
+  };
+  const flat = i => straight(rooms[i]) && ext[i][2] >= ext[i][0];
   const sides = rooms.map((r, i) => {
     const out = { 'x-': 'outer', 'y-': 'outer', 'x+': 'outer', 'y+': 'outer' };
-    if (!straight(r) || !(ext[i][2] >= ext[i][0])) return out;
-    const [i0, j0, i1, j1] = ext[i];
+    if (!flat(i)) return out;
     SIDES.forEach((side, n) => {
-      const v = side[0] === 'x',
-        at = n < 2 ? (v ? i0 : j0) : v ? i1 : j1,
-        step = n < 2 ? -1 : 1,
-        from = v ? j0 : i0,
-        to = v ? j1 : i1;
-      if (v ? at + step < 0 || at + step >= NX : at + step < 0 || at + step >= NY) return;
+      const { v, at, step, from, to, off } = span(i, n);
+      if (off) return;
       let wall = 0,
         opened = 0;
       for (let t = from; t <= to; t++) {
@@ -1193,18 +1260,48 @@ export function build(house, items, level = 0) {
         if (isOpen(i, own[q])) opened++;
         else wall++;
       }
-      if (wall >= 2) {
-        out[side] = 'shared';
-        const h = ceilings[i] + parapet;
-        for (let t = from; t <= to; t++) {
-          const p = v ? t * NX + at : at * NX + t,
-            q = v ? p + step : p + step * NX;
-          if (own[p] !== i || own[q] >= 0) continue;
-          for (let d = 0, k = p; d < half && own[k] === i; d++, k -= v ? step : step * NX) wallAt(k, h);
-        }
-      } else if (opened >= 2) out[side] = 'open';
+      if (wall >= 2) out[side] = 'shared';
+      else if (opened >= 2) out[side] = 'open';
     });
     return out;
+  });
+  // 2c. a wall goes on straight past the corner: an outer side on the line of a shared side of the room beside it
+  // (the same side at the same coordinate, the two rooms next to each other along it) keeps its wall centred on that
+  // line too, instead of stepping out by half a wall where the neighbour's wall ends
+  const beside = Math.round((2 * T) / S) + 1;
+  for (let again = true; again;) {
+    again = false;
+    rooms.forEach((r, i) => {
+      if (!flat(i)) return;
+      SIDES.forEach((side, n) => {
+        if (sides[i][side] !== 'outer') return;
+        const a = span(i, n);
+        if (a.off) return;
+        const on = rooms.some((o, k) => {
+          if (k === i || !flat(k) || sides[k][side] !== 'shared' || ext[k][n] !== a.at) return false;
+          const b = span(k, n);
+          return Math.max(a.from, b.from) - Math.min(a.to, b.to) - 1 <= beside;
+        });
+        if (on) {
+          sides[i][side] = 'shared';
+          again = true;
+        }
+      });
+    });
+  }
+  rooms.forEach((r, i) => {
+    if (!flat(i)) return;
+    SIDES.forEach((side, n) => {
+      if (sides[i][side] !== 'shared') return;
+      const { v, at, step, from, to } = span(i, n),
+        h = tops[i];
+      for (let t = from; t <= to; t++) {
+        const p = v ? t * NX + at : at * NX + t,
+          q = v ? p + step : p + step * NX;
+        if (own[p] !== i || own[q] >= 0) continue;
+        for (let d = 0, k = p; d < half && own[k] === i; d++, k -= v ? step : step * NX) wallAt(k, h);
+      }
+    });
   });
 
   // 3. free cells within a wall thickness of a room: between two rooms, an inner wall; otherwise an outer one
@@ -1216,7 +1313,7 @@ export function build(house, items, level = 0) {
       r,
       SIDES.map(side => (sides[i][side] === 'shared' ? half * S : T)),
       p => {
-        if (own[p] < 0 && ceilings[i] > near[p]) near[p] = ceilings[i];
+        if (own[p] < 0 && tops[i] > near[p]) near[p] = tops[i];
       },
     ),
   );
@@ -1259,11 +1356,11 @@ export function build(house, items, level = 0) {
     if (own[p] >= 0 || !near[p]) continue;
     const A = pairA[p],
       B = pairB[p];
-    if (A < 0) wallAt(p, near[p] + parapet);
+    if (A < 0) wallAt(p, near[p]);
     else if (A !== B && isOpen(A, B)) {
       own[p] = A;
       kind[p] = FLOOR;
-    } else wallAt(p, Math.max(ceilings[A], ceilings[B]));
+    } else wallAt(p, between2(A, B));
   }
 
   // 4. openings: each column across the line takes the run of wall cells nearest to it
@@ -1410,6 +1507,92 @@ export function build(house, items, level = 0) {
       return p >= 0 && kind[p] !== EMPTY;
     },
   };
+}
+
+// ---------- roofs ----------
+
+/**
+ * The pitches of a roof of house.json (`roofs`): each a rectangle of the plan whose underside is z0 high at the low
+ * end of its `axis` (0: x, 1: y) and z1 high at the other end. A roof with no slope is one level pitch; one that
+ * falls to a side is one pitch, `height` at that side; one that falls along an axis ("x", "y") is two, from a ridge in
+ * the middle down to `height` on both sides.
+ */
+export function roofPitches(roof) {
+  const { x0, x1, y0, y1 } = roof,
+    h = Number(roof.height) || 0,
+    falls = ROOF_FALLS.includes(roof.falls) ? roof.falls : null,
+    k = falls ? Math.max(0, Number(roof.slope) || 0) / 100 : 0,
+    axis = falls && falls[0] === 'y' ? 1 : 0,
+    [a, b] = axis ? [y0, y1] : [x0, x1];
+  const pitch = (a0, a1, z0, z1) => ({
+    x0: axis ? x0 : a0,
+    x1: axis ? x1 : a1,
+    y0: axis ? a0 : y0,
+    y1: axis ? a1 : y1,
+    axis,
+    z0: r6(z0),
+    z1: r6(z1),
+  });
+  if (!k) return [pitch(a, b, h, h)];
+  if (falls.length === 1) {
+    const m = (a + b) / 2,
+      top = h + k * (m - a);
+    return [pitch(a, m, h, top), pitch(m, b, top, h)];
+  }
+  const rise = k * (b - a);
+  return [falls[1] === '-' ? pitch(a, b, h, h + rise) : pitch(a, b, h + rise, h)];
+}
+/** The height of the underside of a pitch over a point of the plan. */
+export const pitchAt = (p, x, y) => {
+  const [a, b, t] = p.axis ? [p.y0, p.y1, y] : [p.x0, p.x1, x];
+  return p.z0 + ((p.z1 - p.z0) * (t - a)) / (b - a);
+};
+/**
+ * A wall under a roof goes up to it. For a wall seen from above ({ x0, x1, y0, y1 }) that ends `top` high: the
+ * stretches of it under a pitch that is higher, each with the height of the pitch at its two ends (as roofPitches).
+ * Where the pitch comes down through the top of the wall, only the stretch where it is above; where two roofs are
+ * one over the other, the wall stops at the first.
+ */
+export function wallsUnderRoof(pitches, w, top) {
+  const out = [],
+    eps = 0.005;
+  for (const p of pitches) {
+    const x0 = Math.max(w.x0, p.x0),
+      x1 = Math.min(w.x1, p.x1),
+      y0 = Math.max(w.y0, p.y0),
+      y1 = Math.min(w.y1, p.y1);
+    if (x1 - x0 < eps || y1 - y0 < eps) continue;
+    let [a, b] = p.axis ? [y0, y1] : [x0, x1],
+      za = pitchAt(p, a, a),
+      zb = pitchAt(p, b, b);
+    if (za <= top + eps && zb <= top + eps) continue;
+    if (za < top) {
+      a += ((top - za) / (zb - za)) * (b - a);
+      za = top;
+    } else if (zb < top) {
+      b -= ((top - zb) / (za - zb)) * (b - a);
+      zb = top;
+    }
+    const piece = {
+        x0: p.axis ? x0 : r6(a),
+        x1: p.axis ? x1 : r6(b),
+        y0: p.axis ? r6(a) : y0,
+        y1: p.axis ? r6(b) : y1,
+        axis: p.axis,
+        z0: r6(za),
+        z1: r6(zb),
+      },
+      cx = (piece.x0 + piece.x1) / 2,
+      cy = (piece.y0 + piece.y1) / 2,
+      mine = pitchAt(p, cx, cy);
+    const lower = pitches.some(q => {
+      if (q === p || !(cx > q.x0 && cx < q.x1 && cy > q.y0 && cy < q.y1)) return false;
+      const z = pitchAt(q, cx, cy);
+      return z > top + eps && z < mine - eps;
+    });
+    if (!lower) out.push(piece);
+  }
+  return out;
 }
 
 /** One build per level, lowest first. */
@@ -1574,7 +1757,8 @@ export function proposeAlignment(items, { tol = 0.25, house = null, keep = null 
     skipped = [],
     lines = [];
   const idx = { 'x-': 0, 'y-': 1, 'x+': 2, 'y+': 3 };
-  const outside = b => lot && (b[0] < -0.01 || b[1] < -0.01 || b[2] > lot.width + 0.01 || b[3] > lot.depth + 0.01);
+  const [LX0, LY0, LX1, LY1] = lotBox(house);
+  const outside = b => lot && (b[0] < LX0 - 0.01 || b[1] < LY0 - 0.01 || b[2] > LX1 + 0.01 || b[3] > LY1 + 0.01);
   for (const ks of groups.values()) {
     const es = ks.map(k => {
       const [id, side] = k.split('|'),
@@ -1657,6 +1841,7 @@ export function validate(house, items) {
   const add = (level, id, msg, code = 'other', data = {}) => out.push({ level, id, code, msg, ...data });
   const T = wallThickness(house),
     lot = (house && house.lot) || {},
+    [LX0, LY0, LX1, LY1] = lotBox(house),
     materials = (house && house.materials) || null;
   for (const p of checkHouse(house || {})) add(p.level, null, 'house.json: ' + p.msg, 'house', { path: p.path });
   for (const k of ['wall', 'ceiling', 'beam'])
@@ -1697,7 +1882,7 @@ export function validate(house, items) {
         `${r3(c - a)} × ${r3(e - b)} m: bigger than the lot (${lot.width} × ${lot.depth} m). Sizes are in metres`,
         'bigger-than-lot',
       );
-    else if (isRoom(r) && lot.width > 0 && (a < -0.01 || b < -0.01 || c > lot.width + 0.01 || e > lot.depth + 0.01))
+    else if (isRoom(r) && lot.width > 0 && (a < LX0 - 0.01 || b < LY0 - 0.01 || c > LX1 + 0.01 || e > LY1 + 0.01))
       add('warning', r.id, 'room goes outside the lot', 'outside-lot');
     if (materials && (isRoom(r) || isOutdoor(r) || r.floor) && !Object.hasOwn(materials, floorOf(r, house)))
       add('warning', r.id, `floor "${floorOf(r, house)}" is not in the house materials`, 'material');
@@ -2127,7 +2312,7 @@ export function validate(house, items) {
       };
       for (const r of b.rooms) {
         const [x0, y0, x1, y1] = box(r);
-        if (x0 < -0.01 || y0 < -0.01 || x1 > lot.width + 0.01 || y1 > lot.depth + 0.01) continue; // already said
+        if (x0 < LX0 - 0.01 || y0 < LY0 - 0.01 || x1 > LX1 + 0.01 || y1 > LY1 + 0.01) continue; // already said
         const past = [];
         const look = (side, beyond, pts) => {
           if (beyond > 0.01 && pts.some(([x, y]) => kindAt(x, y) === WALL)) past.push(`${side} ${cm(beyond)} cm`);
@@ -2136,23 +2321,23 @@ export function validate(house, items) {
           xs = [0.25, 0.5, 0.75].map(t => x0 + t * (x1 - x0));
         look(
           'x-',
-          T - x0,
-          ys.map(y => [(x0 - T) / 2, y]),
+          LX0 + T - x0,
+          ys.map(y => [(LX0 + x0 - T) / 2, y]),
         );
         look(
           'x+',
-          x1 + T - lot.width,
-          ys.map(y => [(lot.width + x1 + T) / 2, y]),
+          x1 + T - LX1,
+          ys.map(y => [(LX1 + x1 + T) / 2, y]),
         );
         look(
           'y-',
-          T - y0,
-          xs.map(x => [x, (y0 - T) / 2]),
+          LY0 + T - y0,
+          xs.map(x => [x, (LY0 + y0 - T) / 2]),
         );
         look(
           'y+',
-          y1 + T - lot.depth,
-          xs.map(x => [x, (lot.depth + y1 + T) / 2]),
+          y1 + T - LY1,
+          xs.map(x => [x, (LY1 + y1 + T) / 2]),
         );
         if (past.length)
           add(
@@ -2307,7 +2492,11 @@ export function summaryData(house, items, scenario = null) {
     scenario: scenario
       ? { id: scenario.id ?? null, name: scenario.name || scenario.id || null, version: scenario.version || 0 }
       : null,
-    lot: { width: lot.width ?? null, depth: lot.depth ?? null },
+    lot: {
+      width: lot.width ?? null,
+      depth: lot.depth ?? null,
+      ...(lot.x || lot.y ? { x: lot.x || 0, y: lot.y || 0 } : {}),
+    },
     wallThickness: wallThickness(house),
     levels: builds.map(b => b.level),
     notes: builds.filter(b => b.g.coarse).map(b => coarseNote(b, builds.length > 1)),
@@ -2483,8 +2672,8 @@ export function headingOnPlan(h, [x0, y0], [x1, y1]) {
 export function mapLinks(h, x, y, toward = null) {
   const p = toGeo(h, x, y);
   if (!p) return null;
-  const lot = h.lot || {},
-    heading = headingOnPlan(h, [x, y], toward || [(lot.width || 0) / 2, (lot.depth || 0) / 2]),
+  const [lx0, ly0, lx1, ly1] = lotBox(h),
+    heading = headingOnPlan(h, [x, y], toward || [(lx0 + lx1) / 2, (ly0 + ly1) / 2]),
     at = `${p.lat},${p.lon}`;
   return {
     ...p,

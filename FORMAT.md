@@ -63,6 +63,8 @@ A history file is `<date>-<time>[-v<version>][-<origin>].json`: the version and 
 | `floor` | key in `materials`. Without it, the default for the type (`defaults.floors`) |
 | `ceilingHeight` | in metres (rooms). Without it, `defaults.ceilingHeight`, or `defaults.wetCeilingHeight` for bathrooms and service rooms |
 | `ceilingFinish` | material of a lining under the ceiling (e.g. wood) |
+| `parapet` | how far this room's outer walls rise above its ceiling, in metres (0 to 10). Without it, `defaults.parapet`. A taller volume of the house (a box over the entrance, the walls around the water tanks) is a room with a higher parapet; the wall between two rooms that end at different heights goes up to the higher one. The 3D view shows it with the roof on (Front, or inside a room); with the roof off a wall ends at `defaults.parapet` at most, so the rooms stay in sight |
+| `vaulted` | `true`: no flat ceiling of its own. The roof over it (`roofs` in house.json) is its ceiling: a porch or a living room open to the rafters |
 | `openTo` | list of ids: no wall between this room and those (both ways; the CLI writes both sides) |
 | `label` | `false` hides the name in 3D |
 | `height`, `color` | `object` only: its height and colour. Without `kind` or `model`, a box |
@@ -92,7 +94,7 @@ A history file is `<date>-<time>[-v<version>][-<origin>].json`: the version and 
 
 **Areas** (`area`, `summary`, the plan header): *rooms* is the room rectangles, an overlap counted once; *usable* is their floor without the walls (per room in `summary`); *built* is floor plus walls; *rooms + garage* adds the garages to *rooms*.
 
-**Walls** are worked out from the rooms of each level: where two rooms touch, one wall of `defaults.wallThickness` centred on the shared line; where a room meets the outside, a wall that thickness outside its edge. A side that touches another room anywhere along it is a shared side, and its wall stays on the line for the whole side, also where the other room stops: a straight wall, as built, not one with a half-wall step. So a room's *inside* (wall face to wall face, what a tape measures; `summary` shows it) is its rectangle less half a wall on each shared side. Two rooms closer than two wall thicknesses get one wall filling the gap. An outdoor area drawn up to the outer face of the wall (a wall's thickness beyond the room's edge) meets it without a gap.
+**Walls** are worked out from the rooms of each level: where two rooms touch, one wall of `defaults.wallThickness` centred on the shared line; where a room meets the outside, a wall that thickness outside its edge. A side that touches another room anywhere along it is a shared side, and its wall stays on the line for the whole side, also where the other room stops: a straight wall, as built, not one with a half-wall step. The wall goes on straight past the corner too: an outer side on the same line as a shared side of the room next to it (the same side at the same coordinate) keeps its wall centred on that line. So a room's *inside* (wall face to wall face, what a tape measures; `summary` shows it) is its rectangle less half a wall on each shared side. Two rooms closer than two wall thicknesses get one wall filling the gap. An outdoor area drawn up to the outer face of the wall (a wall's thickness beyond the room's edge) meets it without a gap.
 
 ### Door
 
@@ -133,11 +135,12 @@ A door has no `h`: the wall gives the depth of the opening. An older file with `
 | `id`, `name` | the id matches the config |
 | `locale` | language of the pages: `en` or `pt-BR` |
 | `defaultScenario` | usually `current` |
-| `lot` | `{ width, depth, notes }`, in metres (up to 1000) |
+| `lot` | `{ width, depth, x, y, notes }`, in metres (up to 1000). The lot's corner is the plan's 0, 0; `x` and `y` say where it is when the plan was started somewhere else (`y: -1.4`: the lot line is 1.4 m before the plan's 0). The lot drawn on the plan, the checks against the lot line and the views follow them |
 | `defaults` | `{ ceilingHeight, wetCeilingHeight, wallThickness, parapet, wall, ceiling, beam, floors: { <type>: <material> } }`. `wallThickness` is in metres, 0.05 to 0.6 (0.15 if absent); `parapet` is how far an outer wall rises above the ceiling, 0 to 5 (0.5 if absent); ceiling heights go from 1.5 to 20. `wall`, `ceiling` and `beam` are material keys |
 | `materials` | `{ key: { color: "#rrggbb", name, source: "photos it came from", glossy: true, pattern: "relief" } }`. `pattern: "relief"` is the drawn 3D cladding |
 | `surroundings` | rectangles on the ground: `{ id, name, x0, x1, y0, y1, level, color, material, photos, notes }` (ground, streets, sidewalks, lawn). One with an `id` takes photos (`link <id> <photo>`, the views from outside) and in 3D a tap on it shows them |
-| `fences` | segments: `{ name, from: [x,y], to: [x,y], type, height, thickness, curb, material, color, notes }` |
+| `fences` | segments in any direction: `{ name, from: [x,y], to: [x,y], type, height, thickness, curb, material, color, notes }` |
+| `roofs` | rectangles over the house, drawn in the 3D view with the roof on: `{ name, x0, x1, y0, y1, height, slope, falls, thickness, open, material, color, lining, notes }` (below) |
 | `baseImage` | `{ file, x, y, width, height, opacity, angle, notes }`: the editor background, in metres, turned by `angle` degrees around its centre; `file` is a path inside the house folder and `opacity` goes from 0 to 1. `base <image>` copies the file into `base/` and fills this in |
 | `references` | `areas: { source, usable, built }` and `outlines: [{ name, points: [[x,y]...] }` or `{ name, rect: [x0,y0,x1,y1], thin }]` |
 | `labels` | texts on the editor: `{ text, x, y, angle, style: "street" }` |
@@ -151,13 +154,27 @@ Fence types:
 | type | meaning |
 |---|---|
 | `wall` | 2.6 m masonry |
-| `railing` | bars on a low base `curb` m high (0.25 if absent); `curb: 0` leaves the base out, for a gate of bars |
+| `railing` | bars up to `height` (1.92 m if absent) on a low base `curb` m high (0.25 if absent); `curb: 0` leaves the base out, for a gate of bars |
 | `gate` | a 2.3 m sheet (`gateColor`) with wall above it up to `wallHeight` |
 | `feature` | `height` and `material` of your choice, drawn even where the house touches it |
 
 A fence disappears by itself where the house touches its line, because the house wall does the job.
 
-The CLI changes these with `house-set`, `material`, `fence-add`, `fence-remove` and `base`, and refuses a result with a new error (`validate` lists the ones already there): an unknown key in `lot`, `defaults` or `baseImage`, a value out of its range. In `house-set`, a number in the path is a position in a list (`surroundings.2.color=#777777`), `path+=value` adds to a list and `surroundings.2=` removes that entry.
+**Roofs.** Each entry of `roofs` is a rectangle of the plan, eaves included, with the `height` of its underside at the low edge:
+
+| field | meaning |
+|---|---|
+| `x0`, `x1`, `y0`, `y1` | the rectangle it covers, in metres |
+| `height` | the underside at its lowest edge (everywhere, when it has no slope), in metres above the ground floor |
+| `slope`, `falls` | the slope in percent (35 = 35 cm up per metre) and the side the water runs to: `x-`, `x+`, `y-` or `y+` for one pitch, low on that side; `x` or `y` for two pitches along that axis, from a ridge in the middle down to both sides. Without them the roof is level: a slab, a canopy over a door |
+| `thickness` | of the roof itself, above `height` (0.12 if absent). A thick level one is a fascia or a beam |
+| `open` | `true`: the walls under it stay as they are (a canopy, the brim around a volume). Without it, every wall under the roof goes up to meet it, so a gable or the high wall of a single pitch needs no drawing; above an open side of a room (a window with `open`) what goes up is glass |
+| `material`, `color` | a key of `materials`, or a colour (a tile red if neither) |
+| `lining` | a material for the underside (a wooden lining), seen from inside a `vaulted` room |
+
+`house-set roofs+='{"name":"Main roof","x0":0,"x1":9,"y0":2,"y1":12,"height":2.9,"slope":30,"falls":"x"}'` adds one, `house-set roofs.0.slope=35` changes it and `house-set roofs.0=` takes it away. The views without the roof (*No roof*, *Low walls*, *From above*) leave the roofs out, and so does a view of only some of the levels.
+
+The CLI changes these with `house-set`, `material`, `fence-add`, `fence-remove` and `base`, and refuses a result with a new error (`validate` lists the ones already there): an unknown key in `lot`, `defaults` or `baseImage`, a value out of its range, a roof with a slope and no `falls`. In `house-set`, a number in the path is a position in a list (`surroundings.2.color=#777777`), `path+=value` adds to a list and `surroundings.2=` removes that entry.
 
 ## 3D models (`models/`)
 

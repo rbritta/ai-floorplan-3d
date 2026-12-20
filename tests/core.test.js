@@ -31,6 +31,10 @@ import {
   toGeo,
   mapLinks,
   headingOnPlan,
+  roofPitches,
+  pitchAt,
+  wallsUnderRoof,
+  lotBox,
 } from '../src/core.js';
 
 const house = JSON.parse(fs.readFileSync(new URL('./fixtures/small-house/house.json', import.meta.url)));
@@ -505,4 +509,101 @@ test('a door in a wall two walls thick is not a wall running into it', () => {
     { id: 'd', name: 'd', type: 'door', x: 3, y: 5, w: 1.2, rot: 0 },
   ];
   assert.ok(codes(plan).includes('d door-across-wall'));
+});
+
+test('a wall goes on straight past the corner: the outer side of the next room on the line stays on it', () => {
+  const lot = { lot: { width: 20, depth: 20 }, defaults: { wallThickness: 0.15 } };
+  // a and b share the line x=5; c, behind a, ends on the same line with nothing beyond it
+  const plan = [room('a', 1, 1, 5, 5), room('b', 5, 1, 9, 5), room('c', 1, 5, 5, 9)],
+    b = build(lot, plan, 0);
+  assert.equal(b.sides.c['x+'], 'shared');
+  assert.deepEqual(b.inside.c, [3.925, 3.925], 'half a wall less on x+ (the line) and on y- (shared with a)');
+  // the wall of c is the 15 cm around the line, like the one between a and b: no step of half a wall at y=5
+  for (const y of [2, 4, 6, 8]) {
+    assert.ok(wallsAt(b, 4.96, y).length, `wall inside the line at y=${y}`);
+    assert.ok(wallsAt(b, 5.04, y).length, `wall outside the line at y=${y}`);
+  }
+  assert.equal(wallsAt(b, 5.12, 7).length, 0, 'nothing past the 15 cm beside c');
+  // a room on the same line but away from them keeps an outer wall of its own
+  const far = build(lot, [...plan, room('d', 1, 12, 5, 15)], 0);
+  assert.equal(far.sides.d['x+'], 'outer');
+  // and a line no room shares stays outer for all
+  assert.equal(build(lot, [room('a', 1, 1, 5, 5), room('c', 1, 5, 5, 9)], 0).sides.c['x+'], 'outer');
+});
+
+test('a parapet per room: its outer walls end higher, and so does the wall it shares with a lower room', () => {
+  const lot = { lot: { width: 20, depth: 20 }, defaults: { wallThickness: 0.15, ceilingHeight: 3, parapet: 0.5 } };
+  const top = (b, x, y) => Math.max(...wallsAt(b, x, y).map(w => w.h));
+  const plain = build(lot, [room('a', 1, 1, 5, 5), room('b', 5, 1, 9, 5)], 0);
+  assert.equal(top(plain, 0.95, 3), 3.5, 'ceiling plus the parapet of the house');
+  assert.equal(top(plain, 5, 3), 3, 'between two rooms: up to the ceiling');
+  const tall = build(lot, [room('a', 1, 1, 5, 5, { parapet: 2 }), room('b', 5, 1, 9, 5)], 0);
+  assert.equal(top(tall, 0.95, 3), 5, "a's own parapet");
+  assert.equal(top(tall, 9.05, 3), 3.5, "b keeps the house's");
+  assert.equal(top(tall, 5, 3), 5, 'the wall between them shows above the lower roof');
+  // the same parapet on both sides is one volume: the wall inside it stops at the ceiling
+  const both = build(lot, [room('a', 1, 1, 5, 5, { parapet: 2 }), room('b', 5, 1, 9, 5, { parapet: 2 })], 0);
+  assert.equal(top(both, 5, 3), 3);
+  // with the roof off, the taller volume comes off with it: no wall ends above the house's parapet
+  const off = build(lot, [room('a', 1, 1, 5, 5, { parapet: 2 }), room('b', 5, 1, 9, 5, { parapet: 0.2 })], 0, {
+    roofless: true,
+  });
+  assert.equal(top(off, 0.95, 3), 3.5);
+  assert.equal(top(off, 9.05, 3), 3.2, 'a lower parapet stays lower');
+  assert.deepEqual(
+    checkItem(room('x', 0, 0, 3, 3, { parapet: 12, vaulted: true })).map(p => p.msg),
+    ['parapet is in metres, from 0 to 10 (got 12): 0.12?'],
+  );
+});
+
+test('roofs: one pitch, two from a ridge, a level slab; the walls under one go up to it', () => {
+  const shed = { x0: 0, x1: 6, y0: 0, y1: 10, height: 3, slope: 35, falls: 'y+' };
+  assert.deepEqual(roofPitches(shed), [{ x0: 0, x1: 6, y0: 0, y1: 10, axis: 1, z0: 6.5, z1: 3 }]);
+  assert.equal(pitchAt(roofPitches(shed)[0], 3, 10), 3, 'low where it falls to');
+  assert.equal(pitchAt(roofPitches(shed)[0], 3, 0), 6.5, '35 cm up per metre');
+  const gable = roofPitches({ x0: 0, x1: 8, y0: 0, y1: 10, height: 3, slope: 25, falls: 'x' });
+  assert.deepEqual(
+    gable.map(p => [p.x0, p.x1, p.z0, p.z1]),
+    [
+      [0, 4, 3, 4],
+      [4, 8, 4, 3],
+    ],
+    'a ridge in the middle, 1 m up',
+  );
+  assert.deepEqual(roofPitches({ x0: 0, x1: 2, y0: 0, y1: 3, height: 2.5 })[0].z1, 2.5, 'no slope: level');
+  // a wall along the slope goes up to the pitch; one that already ends above it stays
+  const pitches = roofPitches(shed);
+  assert.deepEqual(wallsUnderRoof(pitches, { x0: 0, x1: 0.15, y0: 0, y1: 10 }, 3.5), [
+    { x0: 0, x1: 0.15, y0: 0, y1: 8.571429, axis: 1, z0: 6.5, z1: 3.5 },
+  ]);
+  assert.deepEqual(wallsUnderRoof(pitches, { x0: 0, x1: 6, y0: 9.85, y1: 10 }, 3.5), [], 'the low wall ends above it');
+  assert.deepEqual(wallsUnderRoof(pitches, { x0: 7, x1: 8, y0: 0, y1: 1 }, 3), [], 'not under the roof');
+  // a canopy under the main roof stops the wall first
+  const canopy = roofPitches({ x0: 0, x1: 6, y0: 0, y1: 2, height: 4 });
+  assert.deepEqual(
+    wallsUnderRoof([...pitches, ...canopy], { x0: 2, x1: 3, y0: 0.5, y1: 0.65 }, 3).map(q => [q.z0, q.z1]),
+    [[4, 4]],
+  );
+  // house.json: a rectangle, a slope with the side it falls to
+  const said = roofs => checkHouse({ ...house, roofs }).map(p => p.msg);
+  assert.deepEqual(said([shed, { ...shed, falls: 'x', open: true, lining: 'wood', name: 'Main' }]), []);
+  assert.match(said([{ ...shed, falls: undefined }])[0], /roofs.0 has a slope: falls says to which side/);
+  assert.match(said([{ ...shed, x1: 0 }])[0], /roofs.0 is a rectangle/);
+  assert.match(said([{ ...shed, falls: 'north' }])[0], /one of x-, x\+, y-, y\+, x, y/);
+  assert.match(said([{ x0: 0, x1: 1, y0: 0, y1: 1 }])[0], /roofs.0 needs height/);
+});
+
+test('a lot whose corner is not the plan’s 0, 0: the checks against the lot line follow it', () => {
+  assert.deepEqual(lotBox({ lot: { width: 15, depth: 25 } }), [0, 0, 15, 25]);
+  assert.deepEqual(lotBox({ lot: { width: 15, depth: 25, y: -1.4 } }), [0, -1.4, 15, 23.6]);
+  const at = (lot, r) =>
+    validate({ lot, defaults: { wallThickness: 0.15 } }, [r])
+      .map(p => p.code)
+      .filter(c => /lot/.test(c));
+  const back = room('a', 1, 20, 5, 24.5);
+  assert.deepEqual(at({ width: 15, depth: 25 }, back), []);
+  assert.deepEqual(at({ width: 15, depth: 25, y: -1.4 }, back), ['outside-lot'], 'the lot ends at 23.6');
+  assert.deepEqual(at({ width: 15, depth: 25, y: -1.4 }, room('a', 1, 20, 5, 23.5)), ['past-lot'], 'its wall does');
+  assert.deepEqual(at({ width: 15, depth: 25, y: -1.4 }, room('a', 1, -1, 5, 3)), [], 'in front of the plan’s 0');
+  assert.match(checkHouse({ ...house, lot: { width: 15, depth: 25, y: 'front' } })[0].msg, /lot.y must be a number/);
 });

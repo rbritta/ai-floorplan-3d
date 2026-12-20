@@ -10,8 +10,8 @@
   "notes": "An example on a corner lot: the front street at the top, the side street on the right."
  },
  "defaults": {
-  "ceilingHeight": 2.8,
-  "wetCeilingHeight": 2.6,
+  "ceilingHeight": 3,
+  "wetCeilingHeight": 3,
   "wall": "wall",
   "ceiling": "ceiling",
   "beam": "beam",
@@ -78,6 +78,14 @@
   "relief": {
    "pattern": "relief",
    "name": "3D cladding"
+  },
+  "roofTile": {
+   "color": "#b0603f",
+   "name": "Clay roof tile"
+  },
+  "metalRoof": {
+   "color": "#c3c7cb",
+   "name": "Metal roofing"
   }
  },
  "surroundings": [
@@ -104,8 +112,8 @@
    "name": "Front street",
    "x0": -40,
    "x1": 55,
-   "y0": -10.65,
-   "y1": -2.85,
+   "y0": -10.8,
+   "y1": -3,
    "level": -0.01,
    "color": "#5f5a55"
   },
@@ -124,7 +132,7 @@
    "name": "Front sidewalk",
    "x0": -40,
    "x1": 18,
-   "y0": -2.85,
+   "y0": -3,
    "y1": 0,
    "level": 0,
    "color": "#cfcac0"
@@ -134,80 +142,13 @@
    "name": "Side sidewalk",
    "x0": 15,
    "x1": 18,
-   "y0": -2.85,
+   "y0": -3,
    "y1": 65,
    "level": 0,
    "color": "#cfcac0"
   }
  ],
  "fences": [
-  {
-   "name": "Front railing",
-   "from": [
-    0,
-    0
-   ],
-   "to": [
-    15,
-    0
-   ],
-   "type": "railing"
-  },
-  {
-   "name": "Feature wall",
-   "from": [
-    13.4,
-    5.4
-   ],
-   "to": [
-    15,
-    5.4
-   ],
-   "type": "feature",
-   "height": 3.8,
-   "thickness": 0.2,
-   "material": "relief"
-  },
-  {
-   "name": "Side wall",
-   "from": [
-    15,
-    5.4
-   ],
-   "to": [
-    15,
-    14
-   ],
-   "type": "wall",
-   "height": 2.2,
-   "color": "#b9bab6"
-  },
-  {
-   "name": "Garage gate",
-   "from": [
-    15,
-    16.45
-   ],
-   "to": [
-    15,
-    20.45
-   ],
-   "type": "gate"
-  },
-  {
-   "name": "Side wall (back)",
-   "from": [
-    15,
-    20.45
-   ],
-   "to": [
-    15,
-    25.01
-   ],
-   "type": "wall",
-   "height": 2.2,
-   "color": "#b9bab6"
-  },
   {
    "name": "Back wall",
    "from": [
@@ -221,6 +162,170 @@
    "type": "wall"
   },
   {
+   "name": "Front railing",
+   "from": [
+    0,
+    0
+   ],
+   "to": [
+    13.2,
+    0
+   ],
+   "type": "railing",
+   "height": 2.3
+  },
+  {
+   "name": "Corner railing (chamfer)",
+   "from": [
+    13.2,
+    0
+   ],
+   "to": [
+    15,
+    1.8
+   ],
+   "type": "railing",
+   "height": 2.3
+  },
+  {
+   "name": "Corner railing",
+   "from": [
+    15,
+    1.8
+   ],
+   "to": [
+    15,
+    5.08
+   ],
+   "type": "railing",
+   "height": 2.3
+  },
+  {
+   "name": "Front gate",
+   "from": [
+    15,
+    5.12
+   ],
+   "to": [
+    15,
+    6.2
+   ],
+   "type": "railing",
+   "height": 2.3,
+   "curb": 0
+  },
+  {
+   "name": "Corner railing (after the gate)",
+   "from": [
+    15,
+    6.24
+   ],
+   "to": [
+    15,
+    8.85
+   ],
+   "type": "railing",
+   "height": 2.3
+  },
+  {
+   "name": "Feature wall",
+   "from": [
+    12,
+    7.18
+   ],
+   "to": [
+    15,
+    8.9
+   ],
+   "type": "feature",
+   "height": 5,
+   "thickness": 0.15,
+   "material": "relief"
+  },
+  {
+   "name": "Side wall",
+   "from": [
+    15,
+    8.9
+   ],
+   "to": [
+    15,
+    12.275
+   ],
+   "type": "wall",
+   "height": 2.3,
+   "color": "#b9bab6"
+  },
+  {
+   "name": "Garden recess (front side)",
+   "from": [
+    15,
+    12.275
+   ],
+   "to": [
+    14.275,
+    12.275
+   ],
+   "type": "wall",
+   "height": 2.3,
+   "color": "#b9bab6"
+  },
+  {
+   "name": "Garden recess (back)",
+   "from": [
+    14.275,
+    12.275
+   ],
+   "to": [
+    14.275,
+    15.7
+   ],
+   "type": "wall",
+   "height": 2.3,
+   "color": "#b9bab6"
+  },
+  {
+   "name": "Garden recess (gate side)",
+   "from": [
+    14.275,
+    15.7
+   ],
+   "to": [
+    15,
+    15.7
+   ],
+   "type": "wall",
+   "height": 2.3,
+   "color": "#b9bab6"
+  },
+  {
+   "name": "Garage gate",
+   "from": [
+    15,
+    15.7
+   ],
+   "to": [
+    15,
+    20
+   ],
+   "type": "gate",
+   "wallHeight": 2.5
+  },
+  {
+   "name": "Side wall (back)",
+   "from": [
+    15,
+    20
+   ],
+   "to": [
+    15,
+    25
+   ],
+   "type": "wall",
+   "height": 2.5,
+   "color": "#b9bab6"
+  },
+  {
    "name": "Left wall",
    "from": [
     0,
@@ -228,102 +333,200 @@
    ],
    "to": [
     0,
-    25.01
-   ],
-   "type": "wall"
-  },
-  {
-   "name": "Garden recess (front side)",
-   "from": [
-    15,
-    14
-   ],
-   "to": [
-    14.4,
-    14
+    25
    ],
    "type": "wall",
-   "height": 2.2,
-   "color": "#b9bab6"
+   "height": 2.3
+  }
+ ],
+ "roofs": [
+  {
+   "name": "Main bedroom roof",
+   "x0": 0,
+   "x1": 6.6,
+   "y0": 2.2,
+   "y1": 7.3,
+   "height": 3.15,
+   "slope": 35,
+   "falls": "y-",
+   "material": "roofTile"
   },
   {
-   "name": "Garden recess (back)",
-   "from": [
-    14.4,
-    14
-   ],
-   "to": [
-    14.4,
-    16
-   ],
-   "type": "wall",
-   "height": 2.2,
-   "color": "#b9bab6"
+   "name": "Terrace roof",
+   "x0": 0,
+   "x1": 7.55,
+   "y0": 15.7,
+   "y1": 25,
+   "height": 3.5,
+   "slope": 35,
+   "falls": "y+",
+   "material": "roofTile",
+   "lining": "beam"
   },
   {
-   "name": "Garden recess (gate side)",
-   "from": [
-    14.4,
-    16
-   ],
-   "to": [
-    15,
-    16
-   ],
-   "type": "wall",
-   "height": 2.2,
-   "color": "#b9bab6"
+   "name": "Terrace roof (past the kitchen wall)",
+   "x0": 0,
+   "x1": 7.55,
+   "y0": 14.8,
+   "y1": 15.7,
+   "height": 6.755,
+   "slope": 35,
+   "falls": "y+",
+   "open": true,
+   "material": "roofTile",
+   "lining": "beam"
   },
   {
-   "name": "Side wall (before the gate)",
-   "from": [
-    15,
-    16
-   ],
-   "to": [
-    15,
-    16.45
-   ],
-   "type": "wall",
-   "height": 2.2,
-   "color": "#b9bab6"
+   "name": "Entrance box",
+   "x0": 6.6,
+   "x1": 12,
+   "y0": 3,
+   "y1": 7.3,
+   "height": 5.02,
+   "thickness": 0.15,
+   "material": "wall"
   },
   {
-   "name": "Corner railing",
-   "from": [
-    15,
-    0
-   ],
-   "to": [
-    15,
-    4.3
-   ],
-   "type": "railing"
+   "name": "Entrance box (brim)",
+   "x0": 5.8,
+   "x1": 12.8,
+   "y0": 2.2,
+   "y1": 7.95,
+   "height": 5.02,
+   "thickness": 0.85,
+   "open": true,
+   "material": "wall"
   },
   {
-   "name": "Front gate",
-   "from": [
-    15,
-    4.35
-   ],
-   "to": [
-    15,
-    5.27
-   ],
-   "type": "railing",
-   "curb": 0
+   "name": "Entrance box (back, on the slab)",
+   "x0": 7.925,
+   "x1": 12,
+   "y0": 7.15,
+   "y1": 7.3,
+   "height": 3.2,
+   "thickness": 1.82,
+   "open": true,
+   "material": "wall"
   },
   {
-   "name": "Corner railing (after the gate)",
-   "from": [
-    15,
-    5.32
-   ],
-   "to": [
-    15,
-    5.4
-   ],
-   "type": "railing"
+   "name": "Canopy by the bedrooms",
+   "x0": 11.2,
+   "x1": 12.75,
+   "y0": 12.2,
+   "y1": 16.68,
+   "height": 3.2,
+   "thickness": 0.15,
+   "open": true,
+   "material": "wall"
+  },
+  {
+   "name": "Canopy by the bathroom",
+   "x0": 12,
+   "x1": 12.75,
+   "y0": 10.27,
+   "y1": 12.2,
+   "height": 3.2,
+   "thickness": 0.15,
+   "open": true,
+   "material": "wall"
+  },
+  {
+   "name": "Canopy by the garage",
+   "x0": 9.5,
+   "x1": 11.2,
+   "y0": 15.85,
+   "y1": 16.68,
+   "height": 3.2,
+   "thickness": 0.15,
+   "open": true,
+   "material": "wall"
+  },
+  {
+   "name": "Canopy over the gate",
+   "x0": 13.85,
+   "x1": 15,
+   "y0": 15.7,
+   "y1": 20,
+   "height": 2.3,
+   "thickness": 0.2,
+   "open": true,
+   "material": "wall"
+  },
+  {
+   "name": "Canopy over the drying yard",
+   "x0": 1.15,
+   "x1": 1.95,
+   "y0": 7.3,
+   "y1": 12.05,
+   "height": 3.2,
+   "thickness": 0.15,
+   "open": true,
+   "material": "wall"
+  },
+  {
+   "name": "Metal roof (living room)",
+   "x0": 2.1,
+   "x1": 6.6,
+   "y0": 7.3,
+   "y1": 11.3,
+   "height": 3.45,
+   "slope": 15,
+   "falls": "y-",
+   "thickness": 0.05,
+   "open": true,
+   "material": "metalRoof"
+  },
+  {
+   "name": "Metal roof (hall and bedroom 2)",
+   "x0": 6.6,
+   "x1": 11.85,
+   "y0": 7.3,
+   "y1": 10.3,
+   "height": 3.45,
+   "slope": 15,
+   "falls": "y-",
+   "thickness": 0.05,
+   "open": true,
+   "material": "metalRoof"
+  },
+  {
+   "name": "Metal roof (kitchen)",
+   "x0": 2.1,
+   "x1": 6.6,
+   "y0": 11.45,
+   "y1": 15.7,
+   "height": 3.97,
+   "slope": 15,
+   "falls": "y-",
+   "thickness": 0.05,
+   "open": true,
+   "material": "metalRoof"
+  },
+  {
+   "name": "Metal roof (laundry)",
+   "x0": 0.2,
+   "x1": 2.1,
+   "y0": 12.2,
+   "y1": 15.7,
+   "height": 4.08,
+   "slope": 15,
+   "falls": "y-",
+   "thickness": 0.05,
+   "open": true,
+   "material": "metalRoof"
+  },
+  {
+   "name": "Metal roof (water tank volume)",
+   "x0": 6.75,
+   "x1": 11.05,
+   "y0": 10.45,
+   "y1": 15.7,
+   "height": 3.73,
+   "slope": 15,
+   "falls": "y+",
+   "thickness": 0.05,
+   "open": true,
+   "material": "metalRoof"
   }
  ],
  "labels": [
@@ -349,7 +552,8 @@
  "references": {
   "areas": {
    "source": "design",
-   "built": 240
+   "usable": 180,
+   "built": 203
   }
  },
  "layers": {

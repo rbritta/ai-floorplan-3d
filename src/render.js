@@ -105,7 +105,8 @@ export const ready = (p, page) =>
   ]);
 
 /**
- * Picture of the 3D view (open, top, front, low) or of the 2D plan. `inside` walks into a room.
+ * Picture of the 3D view (open, top, front, low) or of the 2D plan. `inside` walks into a room; `camera`
+ * ({ from, to }, each [x, y, height] of the plan) looks from one point at another.
  * Starts a temporary server just for this. Returns the file path.
  */
 export async function render({
@@ -114,6 +115,7 @@ export async function render({
   view = 'open',
   inside = null,
   from = null,
+  camera = null,
   highlight = null,
   level = null,
   sceneOnly = false,
@@ -132,6 +134,11 @@ export async function render({
   if (!['3d', 'plan'].includes(page)) throw fail('--page: 3d or plan');
   if (from != null && !CORNERS.includes(from)) throw fail(`--from: ${CORNERS.join(', ')}`);
   if (from != null && !inside) throw fail('--from goes with --inside');
+  if (camera && (inside || page !== '3d'))
+    throw fail('--camera looks at the 3D view from outside: not with --inside or --page plan');
+  const xyz = v => Array.isArray(v) && v.length === 3 && v.every(Number.isFinite);
+  if (camera && !(xyz(camera.from) && xyz(camera.to) && camera.from.some((v, i) => v !== camera.to[i])))
+    throw fail('--camera is "x,y,height x,y,height": the point it looks from and the point it looks at, in metres');
   return withPage({ house, config, phone, size }, async (p, base, H) => {
     const sid = scenario || H.defaultScenario(),
       c = H.scenario(sid);
@@ -176,12 +183,18 @@ export async function render({
     await p.goto(`${base}${page === 'plan' ? 'plan' : '3d'}.html?${q}`);
     await ready(p, page);
     if (highlight) await p.evaluate(d => window.floorplan3d.select(d), highlight);
+    // [x, y, height] on the plan is [x, height, y] on the page
+    if (camera)
+      await p.evaluate(
+        ([f, t]) => window.floorplan3d.pos([f[0], f[2], f[1]], [t[0], t[2], t[1]]),
+        [camera.from, camera.to],
+      );
     if (inside) {
       await p.evaluate(([d, f]) => window.floorplan3d.enter(d, f), [inside, from || 'x-y-']);
       await p.waitForTimeout(400);
     }
     await p.waitForTimeout(page === 'plan' ? 300 : 700);
-    const name = `${house}-${sid}-${page === 'plan' ? 'plan' : inside ? `inside-${inside}${from && from !== 'x-y-' ? '-from-' + from : ''}` : view}${level != null ? '-level' + level : ''}${only ? '-only-' + only.replace(/,/g, '-') : hide ? '-hide-' + hide.replace(/,/g, '-') : ''}${night ? '-night' : ''}${phone ? '-phone' : ''}.jpg`;
+    const name = `${house}-${sid}-${page === 'plan' ? 'plan' : inside ? `inside-${inside}${from && from !== 'x-y-' ? '-from-' + from : ''}` : view}${camera ? '-camera' : ''}${level != null ? '-level' + level : ''}${only ? '-only-' + only.replace(/,/g, '-') : hide ? '-hide-' + hide.replace(/,/g, '-') : ''}${night ? '-night' : ''}${phone ? '-phone' : ''}.jpg`;
     const f = path.resolve(out || defaultOut(H.folder, name));
     fs.mkdirSync(path.dirname(f), { recursive: true });
     // an image for a model to look at: no on-screen help in it

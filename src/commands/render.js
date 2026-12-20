@@ -25,15 +25,18 @@ export default [
     name: 'render',
     group: 'See (JPEG image)',
     usage:
-      'render [--view open|top|front|low] [--inside ID [--from x-y-]] [--highlight ID] [--level M] [--hide L,L | --only L,L] [--night] [--scene-only] [--page plan] [--phone] [--out file.jpg]',
+      'render [--view open|top|front|low] [--camera "x,y,h x,y,h"] [--inside ID [--from x-y-]] [--highlight ID] [--level M] [--hide L,L | --only L,L] [--night] [--scene-only] [--page plan] [--phone] [--out file.jpg]',
     help: 'picture of the 3D view or of the plan (renders/ in the house folder unless --out)',
     more:
       `--inside walks into a room and looks across it from a corner: --from ${CORNERS.join(', ')} (x-y- by default sees the x+ and y+ walls).\n` +
+      '--camera looks from one point at another, each x,y,height in metres: where a photo of the house was taken from\n' +
+      'and what it shows (--camera "19,-5,1.6 9,4,2.5" is someone on the far sidewalk looking at the front).\n' +
       '--hide and --only take layers (furniture, garden, cameras, lights...: furniture lists them); --night turns the lights on (3D).',
     options: {
       view: 'text',
       inside: 'text',
       from: 'text',
+      camera: 'text',
       highlight: 'text',
       level: 'number',
       'scene-only': 'bool',
@@ -51,10 +54,21 @@ export default [
       for (const k of ['inside', 'highlight']) if (o[k]) need(c, o[k]);
       if (o.level != null && !levels(c.items).includes(o.level))
         throw fail(`no level ${o.level}; levels: ${levels(c.items).join(', ')}`, 404);
+      let camera = null;
+      if (o.camera != null) {
+        const n = String(o.camera)
+          .split(/[\s,;>]+/)
+          .filter(Boolean)
+          .map(Number);
+        if (n.length !== 6 || !n.every(Number.isFinite))
+          throw fail('--camera is "x,y,height x,y,height": the point it looks from and the point it looks at');
+        camera = { from: n.slice(0, 3), to: n.slice(3) };
+      }
       const f = await render(ctx, {
         view: o.view || 'open',
         inside: o.inside,
         from: o.from,
+        camera,
         highlight: o.highlight,
         level: o.level ?? null,
         sceneOnly: !!o['scene-only'],

@@ -33,6 +33,7 @@ import {
   esc,
   turnObjects,
   fieldsOf,
+  lotBox,
 } from './core.js';
 import { furnitureParts, heightOf, KINDS, layerOf, partsBox, turnOf, variantsOf } from './furniture.js';
 import { layersMenu, layerInfo, overlaySwitch } from './layers.js';
@@ -87,16 +88,17 @@ const BASE = {};
 
 // ---------- background: aerial photo, grid, lot, streets ----------
 function background() {
-  const L = LOT;
+  // the grid is on the whole metres of the plan, inside the lot, wherever the lot's corner is (lot.x, lot.y)
+  const [X0, Y0, X1, Y1] = lotBox(house);
   let g = '',
     t = '';
-  for (let x = 0; x <= L.width; x++) {
-    g += `<line x1="${x * U}" y1="0" x2="${x * U}" y2="${L.depth * U}" class="${x % 5 ? 'g1' : 'g5'}"/>`;
-    t += `<text x="${x * U}" y="-30" class="ax">${x}</text>`;
+  for (let x = Math.ceil(X0 - 1e-9); x <= X1 + 1e-9; x++) {
+    g += `<line x1="${x * U}" y1="${Y0 * U}" x2="${x * U}" y2="${Y1 * U}" class="${x % 5 ? 'g1' : 'g5'}"/>`;
+    t += `<text x="${x * U}" y="${Y0 * U - 30}" class="ax">${x}</text>`;
   }
-  for (let y = 0; y <= L.depth; y++) {
-    g += `<line x1="0" y1="${y * U}" x2="${L.width * U}" y2="${y * U}" class="${y % 5 ? 'g1' : 'g5'}"/>`;
-    t += `<text x="-28" y="${y * U + 14}" class="ax ay">${y}</text>`;
+  for (let y = Math.ceil(Y0 - 1e-9); y <= Y1 + 1e-9; y++) {
+    g += `<line x1="${X0 * U}" y1="${y * U}" x2="${X1 * U}" y2="${y * U}" class="${y % 5 ? 'g1' : 'g5'}"/>`;
+    t += `<text x="${X0 * U - 28}" y="${y * U + 14}" class="ax ay">${y}</text>`;
   }
   const im = H.baseImage,
     ref = H.references || {};
@@ -127,7 +129,7 @@ function background() {
     ? `<g transform="translate(${n(H.north.x) * U} ${n(H.north.y) * U}) rotate(${n(H.north.angle)})"><path d="M0 -100 L40 50 L0 25 L-40 50Z" class="north"/><text y="110" class="ax">N</text></g>`
     : '';
   $('#base').innerHTML =
-    `${img}<g id="grid">${g}${t}</g><g id="outline">${ct}</g><rect x="0" y="0" width="${L.width * U}" height="${L.depth * U}" class="lot"/>${lab}${no}`;
+    `${img}<g id="grid">${g}${t}</g><g id="outline">${ct}</g><rect x="${X0 * U}" y="${Y0 * U}" width="${(X1 - X0) * U}" height="${(Y1 - Y0) * U}" class="lot"/>${lab}${no}`;
   $('#b-ct').hidden = !ct;
   $('#op').parentElement.hidden = !img;
 }
@@ -750,9 +752,10 @@ async function write(ids) {
 
 // ---------- actions ----------
 function middle() {
+  const [X0, Y0, X1, Y1] = lotBox(house);
   return {
-    x: r3(Math.min(LOT.width, Math.max(0, vb.x + vb.w / 2))),
-    y: r3(Math.min(LOT.depth, Math.max(0, vb.y + vb.h / 2))),
+    x: r3(Math.min(X1, Math.max(X0, vb.x + vb.w / 2))),
+    y: r3(Math.min(Y1, Math.max(Y0, vb.y + vb.h / 2))),
   };
 }
 function maxOrder() {
@@ -885,7 +888,8 @@ function putOnOff(id) {
   push(id, r);
   if (!onP(r)) {
     const c = middle();
-    if (!(r.x >= 0 && r.x <= LOT.width && r.y >= 0 && r.y <= LOT.depth)) {
+    const [X0, Y0, X1, Y1] = lotBox(house);
+    if (!(r.x >= X0 && r.x <= X1 && r.y >= Y0 && r.y <= Y1)) {
       r.x = c.x;
       r.y = c.y;
     }
@@ -1520,7 +1524,8 @@ async function boot() {
   document.title = T.titlePlan + ' · ' + (house.name || 'ai-floorplan-3d');
   $('#title').textContent = house.name || T.titlePlan;
   const m = 4.5;
-  FIT = { x: -m, y: -m, w: LOT.width + 2 * m, h: LOT.depth + 2 * m };
+  const [OX, OY] = lotBox(house);
+  FIT = { x: OX - m, y: OY - m, w: LOT.width + 2 * m, h: LOT.depth + 2 * m };
   vb = { ...FIT };
   $('#wrap').style.aspectRatio = `${FIT.w}/${FIT.h}`;
   document.body.classList.toggle('ro', readOnly);

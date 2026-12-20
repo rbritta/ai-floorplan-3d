@@ -20,14 +20,15 @@ Each feature has a fixed number. A new feature goes at the end of its group with
 | F1.10 | Aerial photo or scanned plan as background, to scale; placed from two known spots | `base`, `base --points` | ✅ |
 | F1.11 | Reference outlines (roof seen from above, area on the deed) | `references` | ✅ |
 | F1.12 | Levels: rooms on several floors, each with its own walls | `level`, level selector, `--level` | ✅ |
-| F1.13 | Wall thickness and parapet height for the house or a scenario | `defaults.wallThickness`, `defaults.parapet` | ✅ |
+| F1.13 | Wall thickness and parapet height for the house or a scenario; a parapet per room, for the taller volumes of a house | `defaults.wallThickness`, `defaults.parapet`, `room.parapet` | ✅ |
 | F1.14 | Doors and windows follow the room side they are on when it moves | `edge`, `set`, `align`, editor | ✅ |
 | F1.15 | A door added without `rot` takes it from the nearest wall (and says when no wall is near) | `add door` | ✅ |
-| F1.16 | Straight walls: a side shared with another room keeps its wall on the line for its whole length; the inside measure of each room | `core.build`, `summary`, `edge --inside` | ✅ |
+| F1.16 | Straight walls: a side shared with another room keeps its wall on the line for its whole length, and so does the outer side of the next room on the same line; the inside measure of each room | `core.build`, `summary`, `edge --inside` | ✅ |
 | F1.17 | A room from its edges, as `summary` gives them: `x0`, `x1`, `y0`, `y1` instead of centre and size | `add`, `set` | ✅ |
 | F1.18 | Which room a door opens into, and where its hinge is; a door added where two storeys meet asks for its level | `summary`, `add door` | ✅ |
 | F1.19 | Groups of objects that move and turn as one (a bar and its stools, a bed and its nightstands): dragging one drags the group, Alt drags only it | `group`, `ungroup`, `move <group>`, `turn`, editor | ✅ |
 | F1.20 | Turn an object or a group a quarter turn: places, fronts and targets turn about the group's centre | `turn`, editor (R, *Turn group 90°*) | ✅ |
+| F1.21 | A lot whose corner is not the plan's 0, 0 (a plan started from the house, with the lot line before it) | `lot.x`, `lot.y` | ✅ |
 
 ## F2 Measuring and checking
 
@@ -58,10 +59,10 @@ Each feature has a fixed number. A new feature goes at the end of its group with
 | F3.1 | Walls, floors, ceilings, ceiling finishes, ceiling height per room | 3d.html | ✅ |
 | F3.2 | Named materials with colours taken from the photos | `materials` in house.json | ✅ |
 | F3.3 | Surroundings: ground, streets, sidewalks | `surroundings` in house.json | ✅ |
-| F3.4 | Walls, railings, gates and feature walls around the lot; hidden where the house touches them | `fences` in house.json | ✅ |
+| F3.4 | Walls, railings, gates and feature walls around the lot, in any direction (a chamfered corner, a slanted wall); hidden where the house touches them | `fences` in house.json | ✅ |
 | F3.5 | Light and shadows sized to the lot (a fixed light, not the sun of the place: `north` does not move it) | automatic | ✅ |
 | F3.6 | Views (no roof, low walls, from above, front) and walking into a room; a view picked by hand keeps the camera where it is (from above looks down on the same spot) | 3d.html (*View*), `?view=` | ✅ |
-| F3.7 | Roof | — | 📋 |
+| F3.7 | Roofs: rectangles with a height, a slope in percent and the side they fall to (one pitch, two from a ridge, or level: a slab, a canopy); the walls under one go up to meet it, with glass above an open side; a room open to the roof (`vaulted`) and a lining under it. Hips and valleys are not drawn | `roofs` in house.json, `room.vaulted` | ✅ |
 | F3.8 | Furniture as glTF models: `model-add` brings a .glb or .gltf (file or address) in, normalised to metres and front +z, with its licence; `place` uses its real size; the 3D view fits it into the object's box | `models`, `model-add`, `model-remove`, `object.model` | ✅ |
 | F3.9 | Furniture from the photos: the agent identifies the piece, picks a kind or preset and sizes it from the room. Drawn kinds (F3.12) or glTF models (F3.8); a model of the very piece from its photos is not done yet | RECIPES.md, `place` | 🔶 |
 | F3.10 | First-person walk | — | 📋 |
@@ -113,7 +114,7 @@ Each feature has a fixed number. A new feature goes at the end of its group with
 
 | # | Feature | Where | State |
 |---|---|---|---|
-| F6.1 | JPEG render of the 3D view or the plan, without opening a browser | `render` | ✅ |
+| F6.1 | JPEG render of the 3D view or the plan, without opening a browser; from any point looking at any other, to stand where a photo was taken | `render`, `render --camera` | ✅ |
 | F6.2 | 3D from inside (from two opposite corners) and from above next to the room's photos | `compare`, `render --inside --from` | ✅ |
 | F6.3 | Render at phone size | `render --phone` | ✅ |
 | F6.4 | Contact sheets in pages, small enough for a model to read | `sheet --page`, `--per-page` | ✅ |

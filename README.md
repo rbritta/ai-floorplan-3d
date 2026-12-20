@@ -14,9 +14,9 @@ It has no AI model of its own: the agent you already use (Claude Code, Codex, Cu
 
 ## What is in it
 
-- **A house format.** `house.json` holds the lot, materials, fences, surroundings and an aerial photo to trace over. A scenario holds the items: rooms, doors, windows and objects, each a rectangle in metres, on one or more levels. Walls are not drawn: they come from where rooms meet, with the thickness you set, so moving a room moves its walls. Every field is in [FORMAT.md](FORMAT.md).
+- **A house format.** `house.json` holds the lot, materials, fences, roofs, surroundings and an aerial photo to trace over. A scenario holds the items: rooms, doors, windows and objects, each a rectangle in metres, on one or more levels. Walls are not drawn: they come from where rooms meet, with the thickness you set, so moving a room moves its walls. Every field is in [FORMAT.md](FORMAT.md).
 - **A plan editor** (`plan.html`): drag rooms, doors and windows over the aerial photo, with a grid, snapping, the walls as the 3D view builds them, and the areas as you go: rooms, usable floor and built area.
-- **A 3D view** (`3d.html`): walls with their door and window openings, floors, ceilings, fences and the street around. Tap a room to walk in and see its photos beside it.
+- **A 3D view** (`3d.html`): walls with their door and window openings, floors, ceilings, roofs, fences and the street around. Tap a room to walk in and see its photos beside it.
 - **A CLI** with everything the pages do, plus what an agent needs: validation, wall alignment, scenarios with history, a photo catalog, frames from a video and rendered images to look at.
 - **Exports:** the plan as SVG or DXF, the 3D model as glTF, and the pages as a static site for any web host, read-only.
 - **A local server** for several houses, with live updates: a change from the CLI shows up in every open tab, and two people changing the same thing get a conflict message instead of one silently losing their work (only with the server: a static site keeps its edits in each visitor's browser).
@@ -39,23 +39,23 @@ npm test
 
 ```
 Example house · scenario As it is v1 · lot 15 × 25 m · walls 15 cm
-areas: rooms 231.98 m², usable 219.78, built 242.45, rooms + garage 276.21 (reference: built 240.0)
+areas: rooms 193.52 m², usable 181.21, built 202.58, rooms + garage 233.61 (reference: usable 180.0, built 203.0)
 rooms:
-  office "Office" living: x 8.5–13.4, y 2.05–5.4 (4.9 × 3.35 m), L-shaped: cut by powder, net 15.52 m² (usable 14.87) floor tile ceiling 5.4
-  powder "Powder room" bathroom: x 7–8.95, y 2.05–4.05 (1.95 × 2.0 m), 3.9 m² (usable 3.47, inside 1.8 × 1.93) floor tile ceiling 2.6
+  office "Office" living: x 7.925–11.85, y 3.15–6.725 (3.93 × 3.58 m), L-shaped: cut by powder, net 13.2 m² (usable 12.62) floor tile ceiling 3.85
+  powder "Powder room" bathroom: x 6.675–8.325, y 3.15–5.225 (1.65 × 2.08 m), 3.42 m² (usable 3.0, inside 1.5 × 2.0) floor tile ceiling 3
   … 14 more
 outdoor:
-  garage "Garage" garage: x 7.6–14.85, y 15.4–21.5 (7.25 × 6.1 m), L-shaped: cut by wall-garden, net 44.02 m² floor concrete
-  … 7 more
+  garage "Garage" garage: x 6.75–14.85, y 15.85–20.8 (8.1 × 4.95 m), L-shaped: cut by pool-lawn, net 37.94 m² floor concrete
+  … 8 more
 objects:
   pool-pump "Pool pump" object: x 13.95–14.65, y 23.95–24.6 (0.7 × 0.65 m), 0.46 m² height 0.8
   … 116 more
 doors:
-  d-entry "Front door" pivot 1.0 m on line x=13.4 from 4.2 to 5.2 between office and outside, opens into office (pivot at y=4.95)
-  … 16 more
+  d-entry "Front door" pivot 1.5 m on line x=11.85 from 5.1 to 6.6 between office and outside, opens into office (pivot at y=6.225)
+  … 17 more
 windows:
-  w-office "Office glass front" in office wall x+ 2.1 m center y=3.1 sill 0 top 2.5
-  … 9 more
+  w-office "Office glass front" in office wall x+ 1.35 m center y=3.825 sill 0.2 top 3.7
+  … 12 more
 ```
 
 *rooms* is the room rectangles; *usable*, their floor without the walls; *built*, floor and walls; *rooms + garage* adds the garages. *inside* is what a tape measure reads from wall face to wall face ([how walls are placed](FORMAT.md#rooms-outdoor-areas-and-objects); `edge <room> <side> <metres> --inside` takes a tape measure as it is). `validate` finds what a person would see on site: walls drawn twice a few centimetres apart, a door off its wall or wider than it, a room with no way in from outside, an outer wall past the lot line. A wall typed 10 cm off is the kind of thing it catches:
@@ -63,12 +63,13 @@ windows:
 ```
 $ node bin/cli.js validate
 no problems
-$ node bin/cli.js edge utility-bath y- 23.3
-edge y- of utility-bath at 23.3 (carried d-utility-bath) · version 2
+$ node bin/cli.js edge bathroom y- 10.475
+edge y- of bathroom at 10.475 (carried d-bath-2) · version 2
 $ node bin/cli.js validate
-warning terrace            10 cm between its y+ (23.2) and the y- of utility-bath (23.3): touch them (one shared wall) or leave a wall's thickness (15 cm) between them (align fixes it)
+warning bedroom-2          10 cm between its y+ (10.375) and the y- of bathroom (10.475): touch them (one shared wall) or leave a wall's thickness (15 cm) between them (align fixes it)
+warning bathroom           edge y- (10.475) is 10 cm from edge y- of bathroom-wc (10.375): on site this is probably one wall line (align fixes it)
 $ node bin/cli.js align --apply
-line 23.2: utility-bath y- 23.3
+line 10.375: bathroom y- 10.475
 aligned · version 3
 $ node bin/cli.js validate
 no problems
@@ -122,7 +123,7 @@ Use it when an AI agent should build or change the plan of a real house from pho
 
 To capture a house in minutes with a phone, a LiDAR scanner app such as [magicplan](https://www.magicplan.app) or Apple's RoomPlan measures better than photos do; this tool is for the record an agent keeps and checks afterwards, and for houses you can only see in photos.
 
-Use something else to design: [Sweet Home 3D](https://www.sweethome3d.com) for furnishing and interior views by hand, SketchUp or Blender for modelling shapes freely, a BIM tool (Revit, ArchiCAD, FreeCAD) for construction documents. Here walls come from rectangles at 0° or 90°, every wall has one thickness (outer and inner alike), there is no roof or stairs yet, and the DXF and glTF exports are for taking the plan to those tools, not for building from it.
+Use something else to design: [Sweet Home 3D](https://www.sweethome3d.com) for furnishing and interior views by hand, SketchUp or Blender for modelling shapes freely, a BIM tool (Revit, ArchiCAD, FreeCAD) for construction documents. Here walls come from rectangles at 0° or 90°, every wall has one thickness (outer and inner alike), a roof is a rectangle of one or two pitches (no hips or valleys), there are no stairs yet, and the DXF and glTF exports are for taking the plan to those tools, not for building from it.
 
 ## Behind a proxy
 
