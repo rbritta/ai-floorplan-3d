@@ -22,7 +22,10 @@ import {
   esc,
   isInnerPath,
   lotBox,
+  holes,
 } from './core.js';
+import { heightOf, layerOf, turnOf } from './furniture.js';
+import { doorShape, labelSvg, pieceSvg, placeLabels } from './drawing.js';
 import { ROOT, fail, insideFolder } from './house.js';
 import { readCatalog } from './photos.js';
 import { readModels } from './models.js';
@@ -40,7 +43,6 @@ const onLevel = (items, level) => {
   return items.filter(r => onPlan(r) && levelOf(r, byId) === level);
 };
 
-/** The plan of one level as an SVG drawing, 100 units per metre, y growing towards the back as on the editor. */
 /**
  * The measure written on a room: what a tape reads inside it (wall face to wall face), as on an architect's plan,
  * with its usable floor; the rectangle where there is no single inside measure (an L, a turned room, an area outside).
@@ -50,6 +52,13 @@ function measure(b, r, w, h, by) {
   return m ? `${fmt(m[0])}${by}${fmt(m[1])} (${fmt(b.usable[r.id])} m²)` : `${fmt(w)}${by}${fmt(h)}`;
 }
 
+/** The layers whose objects take room on the floor: a camera or a lamp over a room is not part of its drawing. */
+const DRAWN = ['furniture', 'garden', 'structure', 'climate', 'plumbing'];
+
+/**
+ * The plan of one level as an SVG drawing, 100 units per metre, y growing towards the back as on the editor: rooms,
+ * furniture from above, walls, doors, windows and the names of the rooms with their measures.
+ */
 export function toSvg(house, items, { level = null } = {}) {
   const lv = pickLevel(items, level),
     here = onLevel(items, lv),
@@ -72,38 +81,26 @@ export function toSvg(house, items, { level = null } = {}) {
     parts.push(
       rect(f.x0, f.y0, f.x1, f.y1, `fill="${TYPES[b.rooms[f.o].type].color}" fill-opacity="0.18" stroke="none"`),
     );
-  for (const r of here.filter(isObject)) {
-    const [x0, y0, x1, y1] = box(r);
+  // the lowest first: a rug goes under the sofa
+  const top = r => (Number(r.z) || 0) + heightOf(r);
+  parts.push('<g id="furniture" fill-opacity="0.45" stroke="#57606a" stroke-opacity="0.7" stroke-width="1.5">');
+  for (const r of here.filter(r => isObject(r) && DRAWN.includes(layerOf(r))).sort((p, q) => top(p) - top(q))) {
+    const turn = turnOf(r);
     parts.push(
-      rect(
-        x0,
-        y0,
-        x1,
-        y1,
-        `fill="${r.color && /^#[0-9a-f]{3,6}$/i.test(r.color) ? r.color : '#e3b341'}" fill-opacity="0.5" stroke="#555" stroke-width="2"`,
-      ),
+      `<g${turn ? ` transform="rotate(${r3(turn)} ${r3(r.x * U)} ${r3(r.y * U)})"` : ''}><title>${esc(r.name)}</title>${pieceSvg(r, U)}</g>`,
     );
   }
+  parts.push('</g>');
   for (const w of b.walls) {
     if (w.op && w.op.kind === 'door') continue;
     parts.push(rect(w.x0, w.y0, w.x1, w.y1, `fill="${w.op ? '#9cc7de' : '#30363d'}" stroke="none"`));
   }
   for (const d of here.filter(isDoor)) {
-    const l = doorLine(d),
-      v = l.o === 'v',
-      side = d.side === -1 ? -1 : 1,
-      hinge = d.flip ? l.b : l.a,
-      other = d.flip ? l.a : l.b,
-      leaf = side * (l.b - l.a);
-    if (d.opens === 'none' || d.opens === 'slide') continue;
-    const P = (along, across) => (v ? [(l.c + across) * U, along * U] : [along * U, (l.c + across) * U]);
-    const [hx, hy] = P(hinge, 0),
-      [tx, ty] = P(hinge, -leaf),
-      [ox, oy] = P(other, 0);
-    const sweep = (v ? 1 : 0) ^ (d.flip ? 1 : 0) ^ (side < 0 ? 1 : 0);
-    parts.push(
-      `<path d="M${r3(hx)} ${r3(hy)}L${r3(tx)} ${r3(ty)}A${r3(Math.abs(leaf) * U)} ${r3(Math.abs(leaf) * U)} 0 0 ${sweep} ${r3(ox)} ${r3(oy)}" fill="none" stroke="#b08800" stroke-width="2"/>`,
-    );
+    const { leaf, arc } = doorShape(d, U);
+    if (leaf)
+      parts.push(
+        `<g transform="translate(${r3(d.x * U)} ${r3(d.y * U)}) rotate(${r3(Number(d.rot) || 0)})" fill="none" stroke="#b08800" stroke-width="3"><path d="${leaf}"/>${arc ? `<path d="${arc}" stroke-width="2" stroke-dasharray="8 5"/>` : ''}</g>`,
+      );
   }
   for (const j of here.filter(isWindow)) {
     const l = windowLine(j, byId[j.room]);
@@ -113,13 +110,29 @@ export function toSvg(house, items, { level = null } = {}) {
       `<line x1="${r3(x1 * U)}" y1="${r3(y1 * U)}" x2="${r3(x2 * U)}" y2="${r3(y2 * U)}" stroke="#1f6feb" stroke-width="5"/>`,
     );
   }
-  for (const r of here.filter(r => isRoom(r) || isOutdoor(r))) {
-    const [x0, y0, x1, y1] = box(r),
-      fs1 = Math.max(18, Math.min(40, Math.min(x1 - x0, y1 - y0) * 12));
-    parts.push(
-      `<text x="${r3(((x0 + x1) / 2) * U)}" y="${r3(((y0 + y1) / 2) * U)}" font-size="${r3(fs1)}" text-anchor="middle" fill="#1f2328">${esc(r.name)}<tspan x="${r3(((x0 + x1) / 2) * U)}" dy="${r3(fs1 * 1.1)}" font-size="${r3(fs1 * 0.75)}" fill="#59636e">${measure(b, r, x1 - x0, y1 - y0, ' × ')}</tspan></text>`,
-    );
-  }
+  const names = placeLabels(
+    here
+      .filter(r => isRoom(r) || isOutdoor(r))
+      .map(r => {
+        const [x0, y0, x1, y1] = box(r);
+        return {
+          id: r.id,
+          name: r.name,
+          sub: measure(b, r, x1 - x0, y1 - y0, ' × '),
+          box: [x0, y0, x1, y1],
+          cuts: holes(r, here).map(h => h.box),
+          area: true,
+        };
+      }),
+    { px: U, room: [36, 32, 28, 24, 21, 18], measures: true },
+  );
+  // the light edge that lifts a name off the furniture is a text of its own: not every program that opens an SVG
+  // knows paint-order, and there the edge would cover the letters
+  const text = names.map(l => labelSvg(l, U, 1, 'opacity="0.8"')).join('\n');
+  parts.push(
+    `<g text-anchor="middle" fill="#fff" stroke="#fff" stroke-width="7" stroke-opacity="0.8" stroke-linejoin="round">${text}</g>`,
+    `<g id="names" text-anchor="middle" fill="#1f2328">${text}</g>`,
+  );
   return (
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${vb.join(' ')}" width="${r3(vb[2] / 2)}" height="${r3(vb[3] / 2)}" font-family="system-ui, sans-serif">\n` +
     `<title>${esc(house.name || house.id)}${levels(items).length > 1 ? ` · level ${lv}` : ''}</title>\n` +
@@ -233,6 +246,8 @@ export function toDxf(house, items) {
   return out.join('\n') + '\n';
 }
 
+/** Files of src/ the pages load too: the server gives them out next to the pages, a static copy takes them along. */
+export const SHARED_FILES = ['core.js', 'furniture.js', 'drawing.js'];
 const APP_FILES = ['plan.html', '3d.html', 'plan.js', '3d.js', 'data.js', 'strings.js', 'layers.js', 'record.js'];
 // what a page of the copy says until its script runs, which it never does when opened from disk (file://)
 const NEEDS_HTTP =
@@ -284,8 +299,7 @@ export function staticCopy(H, dir, { photos = true, allPhotos = false, notes = f
   }
   for (const f of fs.readdirSync(path.join(ROOT, 'app', 'vendor')))
     copy(path.join(ROOT, 'app', 'vendor', f), 'vendor/' + f);
-  copy(path.join(ROOT, 'src', 'core.js'), 'core.js');
-  copy(path.join(ROOT, 'src', 'furniture.js'), 'furniture.js');
+  for (const f of SHARED_FILES) copy(path.join(ROOT, 'src', f), f);
   write('house.json', JSON.stringify(clean(H.house), null, 1) + '\n');
   const list = H.scenarios().filter(s => !s.error),
     shown = new Set(),

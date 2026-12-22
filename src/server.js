@@ -10,6 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { ROOT, open, readConfig, fail, ID, ITEM_ID, mergeItem, removeWithWindows, insideFolder } from './house.js';
 import { esc } from './core.js';
+import { SHARED_FILES } from './export.js';
 import { readCatalog } from './photos.js';
 import { readModels } from './models.js';
 import { addTake, listVideos, removeVideo, videoFile, videoQueue, sweep } from './videos.js';
@@ -38,7 +39,7 @@ function codeStamp() {
   const h = crypto.createHash('sha1');
   for (const dir of [APP, SRC])
     for (const f of fs.readdirSync(dir).sort())
-      if (/\.(js|html)$/.test(f) && (dir === APP || f === 'core.js' || f === 'furniture.js'))
+      if (/\.(js|html)$/.test(f) && (dir === APP || SHARED_FILES.includes(f)))
         h.update(f).update(fs.readFileSync(path.join(dir, f)));
   return h.digest('hex').slice(0, 12);
 }
@@ -328,7 +329,7 @@ export function createServer({ config = readConfig(), videos = false } = {}) {
           res.writeHead(303, { location: 'plan.html' });
           return res.end();
         }
-        if (rest === 'core.js' || rest === 'furniture.js') return file(res, path.join(SRC, rest));
+        if (SHARED_FILES.includes(rest)) return file(res, path.join(SRC, rest));
         if (FROM_APP.test(rest)) return file(res, path.join(APP, rest));
         if (rest === 'house.json') return reply(res, 200, H.house);
         if (rest === 'photos/photos.json') return reply(res, 200, readCatalog(H.folder));

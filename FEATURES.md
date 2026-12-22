@@ -51,6 +51,7 @@ Each feature has a fixed number. A new feature goes at the end of its group with
 | F2.15 | Doors at a corner, upper-floor doors to nothing, turned rooms, windows past the end of their wall or off it | `validate` | ✅ |
 | F2.17 | Areas more than 10% away from the reference (the deed, the listing) | `validate` (`reference-area`) | ✅ |
 | F2.18 | Furniture that does not fit: two pieces drawn into each other, a piece in a wall, a door that hits one or has no way past it, a window behind a tall piece | `validate` | ✅ |
+| F2.19 | Names on the plan that never cover each other: rooms first, a piece when its name fits on it (more of them as one zooms in), any other on hover | `plan.html` | ✅ |
 | F2.16 | Moving a shared wall by its inside measure moves the rooms on the other side of it too | `edge --inside` | ✅ |
 
 ## F3 3D
@@ -155,7 +156,7 @@ Each feature has a fixed number. A new feature goes at the end of its group with
 
 | # | Feature | Where | State |
 |---|---|---|---|
-| F9.1 | Plan as SVG, each room labelled with its inside measure and usable floor | `export --svg` | ✅ |
+| F9.1 | Plan as SVG: furniture drawn from above, every kind of door, each room labelled with its inside measure and usable floor | `export --svg` | ✅ |
 | F9.2 | Plan as DXF (R12, metres with `$INSUNITS`, one layer per kind, one level above the other, accents as `\U+XXXX`) | `export --dxf` | ✅ |
 | F9.3 | 3D model as glTF (.glb), with named nodes | `export --gltf` | ✅ |
 | F9.4 | Static site of the pages, read-only, with an editable copy in the visitor's browser; notes and photos not on show left out unless asked | `export --static [--with-notes] [--all-photos]` | ✅ |

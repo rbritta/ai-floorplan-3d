@@ -35,7 +35,8 @@ import {
   fieldsOf,
   lotBox,
 } from './core.js';
-import { furnitureParts, heightOf, KINDS, layerOf, partsBox, turnOf, variantsOf } from './furniture.js';
+import { heightOf, KINDS, layerOf, turnOf, variantsOf } from './furniture.js';
+import { doorShape, labelSvg, pieceSvg, placeLabels, roughWidth } from './drawing.js';
 import { layersMenu, layerInfo, overlaySwitch } from './layers.js';
 import { connect } from './data.js';
 import { pickLocale, stringsFor, applyStrings, fill } from './strings.js';
@@ -153,18 +154,9 @@ function zoomAt(px, py, f) {
 }
 
 // ---------- drawing ----------
-/** A piece of furniture seen from above: its parts, lowest first, so what stands on top covers what is under it. */
-function pieces(r, rot) {
-  // turned off the grid, the parts are drawn on the piece's own box and turn with the group around it
-  const ps = furnitureParts(r, partsBox(r, box(r))).sort((p, q) => p.z1 - q.z1);
-  return `<g transform="${turnOf(r) ? '' : `rotate(${-rot}) `}translate(${-n(r.x) * U} ${-n(r.y) * U})" class="fp">${ps
-    .map(p =>
-      p.shape === 'box' || p.axis === 'x' || p.axis === 'y'
-        ? `<rect x="${p.x0 * U}" y="${p.y0 * U}" width="${(p.x1 - p.x0) * U}" height="${(p.y1 - p.y0) * U}" style="fill:${esc(p.color)}"/>`
-        : `<ellipse cx="${((p.x0 + p.x1) / 2) * U}" cy="${((p.y0 + p.y1) / 2) * U}" rx="${((p.x1 - p.x0) / 2) * U}" ry="${((p.y1 - p.y0) / 2) * U}" style="fill:${esc(p.color)}"/>`,
-    )
-    .join('')}</g>`;
-}
+/** A piece of furniture in the group of its item, which is already turned: only one off the grid turns with it. */
+const pieces = (r, rot) =>
+  `<g transform="${turnOf(r) ? '' : `rotate(${-rot}) `}translate(${-n(r.x) * U} ${-n(r.y) * U})" class="fp">${pieceSvg(r, U)}</g>`;
 /** An overlay scenario: which items it added or changed, and the items of its base it took away. */
 let OV = null;
 function overlayMarks(c) {
@@ -187,7 +179,6 @@ function goneSvg() {
 }
 function roomSvg(r, s, k, hs) {
   const c = color(r),
-    fs = Math.max(0.24, Math.min(0.5, Math.min(r.w, r.h) * 0.2)) * U,
     rot = n(r.rot);
   let mk = '',
     ma = '';
@@ -232,49 +223,51 @@ function roomSvg(r, s, k, hs) {
       hd += `<rect data-h="${sx},${sy}" x="${sx * hw - q / 2}" y="${sy * hh - q / 2}" width="${q}" height="${q}" class="hd"/>`;
     hd += `<line x1="0" y1="${-hh}" x2="0" y2="${ry}" class="hl"/><circle data-h="rot" cx="0" cy="${ry}" r="${q * 0.65}" class="hd hr"/>`;
   }
-  return `<g class="room${isObject(r) ? ' obj' : ''}${s ? ' sel' : ''}${!s && mateOfSel(r) ? ' mate' : ''}${ovClass(r)}" data-id="${esc(r.id)}" transform="translate(${r.x * U} ${r.y * U}) rotate(${rot})">${mk}<rect x="${(-r.w / 2) * U}" y="${(-r.h / 2) * U}" width="${r.w * U}" height="${r.h * U}" style="fill:${c};stroke:${c}" class="rb"${ma}/>${isObject(r) && r.kind && r.kind !== 'box' ? pieces(r, rot) : ''}<g transform="rotate(${-rot})" class="rt"><text y="${-fs * 0.15}" style="font-size:${fs}px">${esc(r.name)}</text><text y="${fs * 0.95}" style="font-size:${fs * 0.78}px" class="dm">${f2(r.w)} × ${f2(r.h)}</text></g>${hd}</g>`;
+  return `<g class="room${isObject(r) ? ' obj' : ''}${s ? ' sel' : ''}${!s && mateOfSel(r) ? ' mate' : ''}${ovClass(r)}" data-id="${esc(r.id)}" transform="translate(${r.x * U} ${r.y * U}) rotate(${rot})">${mk}<rect x="${(-r.w / 2) * U}" y="${(-r.h / 2) * U}" width="${r.w * U}" height="${r.h * U}" style="fill:${c};stroke:${c}" class="rb"${ma}/>${isObject(r) && r.kind && r.kind !== 'box' ? pieces(r, rot) : ''}<title>${esc(r.name)} · ${f2(r.w)} × ${f2(r.h)}</title>${hd}</g>`;
+}
+const pen = document.createElement('canvas').getContext('2d'),
+  widths = new Map(); // text -> its width, 1 pixel high (a drag asks for the same names at every move)
+/** How wide a name is on the page, `size` pixels high. */
+function textWidth(t, size) {
+  if (!pen) return roughWidth(t, size);
+  if (!widths.has(t)) {
+    if (!widths.size) pen.font = `700 100px ${getComputedStyle(document.body).fontFamily}`;
+    widths.set(t, pen.measureText(t).width / 100);
+  }
+  return widths.get(t) * size;
+}
+/** The names of the rooms and of the pieces they fit on (drawing.js), over everything else: k pixels a metre. */
+function labelsSvg(area, all, S, k) {
+  const list = area.map(r => ({
+    id: r.id,
+    name: r.name,
+    sub: `${f2(r.w)} × ${f2(r.h)}`,
+    box: box(r),
+    cuts: isObject(r) ? [] : holes(r, all).map(h => h.box),
+    area: !isObject(r),
+    always: r === S,
+  }));
+  const u = U / k; // one pixel, in the drawing's units
+  return `<g class="rt" style="--halo:${r3(3 * u)}px">${placeLabels(list, { px: k, width: textWidth })
+    .map(l => labelSvg(l, U, u, 'class="dm"'))
+    .join('')}</g>`;
 }
 function doorSvg(r, s, k) {
   const w = r.w * U,
     hw = w / 2,
     l = r.side === -1 ? -1 : 1,
-    hx = r.flip ? hw : -hw,
     kind = r.opens || 'swing',
     rot = n(r.rot),
-    sw = !!r.flip !== l < 0 ? 0 : 1,
     t = Math.max(25, ((coarse ? 22 : 12) / k) * U);
   const thin = kind === 'slide' || kind === 'none' || kind === 'fold';
-  let g = '',
-    hit = thin
+  const hit = thin
       ? `<rect x="${-hw}" y="${-t}" width="${w}" height="${2 * t}" class="dh"/>`
-      : `<rect x="${-hw}" y="${l > 0 ? -w : -t / 2}" width="${w}" height="${w + t / 2}" class="dh"/>`;
-  if (kind === 'none') g = `<path d="M${-hw} ${-t}V${t}M${hw} ${-t}V${t}" class="dl"/>`;
-  else if (kind === 'fold') {
-    // the leaves half folded, stacked towards the low end (the high end with flip), on the side they open to
-    const nl = Math.max(2, Math.min(8, Math.round(Number(r.leaves) || 3))),
-      seg = (w * 0.6) / nl,
-      dep = Math.sqrt(Math.max(0, (w / nl) ** 2 - seg ** 2)) * 0.5,
-      d0 = r.flip ? hw : -hw,
-      dir = r.flip ? -1 : 1;
-    let p = `M${d0} 0`;
-    for (let i = 1; i <= nl; i++) p += `L${d0 + dir * seg * i} ${i % 2 ? -l * dep : 0}`;
-    g = `<path d="${p}" class="dl"/>`;
-  } else if (kind === 'slide' && Number(r.leaves) > 1) {
-    // the leaves closed, each on its own track
-    const nl = Math.min(8, Math.round(Number(r.leaves))),
-      seg = w / nl;
-    g = '';
-    for (let i = 0; i < nl; i++)
-      g += `<path d="M${-hw + seg * i} ${-l * (10 + 10 * (r.flip ? nl - 1 - i : i))}H${-hw + seg * (i + 1)}" class="dl"/>`;
-  } else if (kind === 'slide') {
-    const d = r.flip ? 1 : -1;
-    g = `<path d="M${-hw + d * w * 0.45} ${-l * 16}H${hw + d * w * 0.45}" class="dl"/>`;
-  } else if (kind === 'pivot') {
-    const pv = hx / 2,
-      a = w * 0.75;
-    g = `<path d="M${pv} ${-l * a}L${pv} ${l * w * 0.25}" class="dl"/><path d="M${pv} ${-l * a}A${a} ${a} 0 0 ${sw} ${-hx} 0" class="dl ar"/><circle cx="${pv}" cy="0" r="${Math.max(5, (4 / k) * U)}" fill="#f2cc60"/>`;
-  } else
-    g = `<path d="M${hx} 0L${hx} ${-l * w}" class="dl"/><path d="M${hx} ${-l * w}A${w} ${w} 0 0 ${sw} ${-hx} 0" class="dl ar"/>`;
+      : `<rect x="${-hw}" y="${l > 0 ? -w : -t / 2}" width="${w}" height="${w + t / 2}" class="dh"/>`,
+    { leaf, arc, pivot } = doorShape(r, U),
+    g =
+      `<path d="${leaf || `M${-hw} ${-t}V${t}M${hw} ${-t}V${t}`}" class="dl"/>` +
+      (arc ? `<path d="${arc}" class="dl ar"/>` : '') +
+      (pivot == null ? '' : `<circle cx="${pivot}" cy="0" r="${Math.max(5, (4 / k) * U)}" fill="#f2cc60"/>`);
   let hd = '';
   if (s) {
     const q = ((coarse ? 18 : 10) / k) * U,
@@ -338,6 +331,7 @@ function drawRooms() {
   for (const r of a) if (isObject(r) && r.target) h += viewSvg(r);
   for (const r of a) if (r !== S && isDoor(r)) h += doorSvg(r, false, k);
   for (const r of a) if (r !== S && isWindow(r)) h += winSvg(r, false, k);
+  h += labelsSvg(area, a, S, k);
   if (S && isDoor(S)) h += doorSvg(S, true, k);
   if (S && isWindow(S)) h += winSvg(S, true, k);
   $('#rooms').innerHTML = h;

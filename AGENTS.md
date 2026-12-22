@@ -45,13 +45,14 @@ Step-by-step recipes are in [RECIPES.md](RECIPES.md): checking against photos, s
 | `src/models.js` | 3D models: reads and writes .glb, packs a .gltf into one, normalises a model (metres, y up, front +z) and keeps `models/models.json`. Disk and network, Node only. |
 | `src/furniture.js` | Furniture kinds, presets and layers, and `furnitureParts`: the parts a piece is drawn with, inside its box. No disk and no DOM: the pages and the tests use it. |
 | `src/fit.js` | How the furniture fits, for `validate` and `place`: pieces drawn into each other or into a wall, in the way of a door, over a window. No disk and no DOM. |
+| `src/drawing.js` | What the plan editor and the SVG export draw alike: furniture from above, how a door opens, where the names go. No disk and no DOM; served to the pages like `core.js`. |
 | `src/core.js` | Geometry and rules, no disk and no DOM: item and house fields and their checks (`checkItem`, `checkHouse`), box, levels, walls (`build`), L shapes, areas, `validate`, `proposeAlignment`, `carryOpenings`, `summaryData` and `summary`. Runs in the browser and in Node. |
 | `src/house.js` | Disk: the config and which house a command uses (`pickHouse`), scenarios, `change()` (lock, version, history, note), copy, rename, remove, restore, house settings. Item operations, including the three-way merge of a browser save. |
 | `src/photos.js` | Photo catalog (with its own history), import (ffmpeg → JPEG + thumbnail), video frames. |
 | `src/image.js` | `withoutMetadata`: a JPEG, PNG or WebP without EXIF, XMP and text blocks (the aerial photo, on its way into `base/` and into a static copy). |
 | `src/render.js` | Images: `render` (3D/plan through Chrome), `sheet` (many photos in one image), the glTF export. |
 | `src/videos.js` | Videos of the 3D view: takes (camera path and actions) kept in `videos/`, played back frame by frame in Chrome into ffmpeg, the server's queue, 7 days kept. |
-| `src/export.js` | SVG and DXF of the plan, and the static copy of the pages. |
+| `src/export.js` | SVG and DXF of the plan, the static copy of the pages, and `SHARED_FILES`: the files of `src/` the pages load too. |
 | `src/server.js` | Local HTTP (127.0.0.1 and `allowedHosts`): pages, scenario API and live updates (SSE). |
 | `src/commands/*.js` | The CLI commands, one file per subject. |
 | `app/` | Pages: `plan.html/js` (2D editor), `3d.html/js` (Three.js r147 in `vendor/`), `data.js` (server, artifact or local), `layers.js` (the layers of both pages: a menu on the plan, a section of the 3D side panel), `record.js` (Record and its replay, the videos list), `strings.js` (every visible word, en and pt-BR). |

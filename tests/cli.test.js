@@ -236,7 +236,17 @@ test('export: SVG, DXF (not mirrored, with units, accents escaped) and a static 
   const i = d.findIndex((v, k) => v === 'DOORS' && d[k + 2] === '2' && d[k + 6] === '3');
   assert.ok(i > 0, 'entry door line');
   assert.equal(d[i + 4], '17');
-  for (const f of ['index.html', 'plan.html', '3d.html', 'core.js', 'static.json', 'house.json', 'vendor/three.min.js'])
+  for (const f of [
+    'index.html',
+    'plan.html',
+    '3d.html',
+    'core.js',
+    'furniture.js',
+    'drawing.js',
+    'static.json',
+    'house.json',
+    'vendor/three.min.js',
+  ])
     assert.ok(fs.existsSync(path.join(site, f)), f);
   // the copied pages say they are a copy, so they do not ask for a server first
   for (const f of ['plan.html', '3d.html'])

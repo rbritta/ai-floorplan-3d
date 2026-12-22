@@ -128,6 +128,12 @@
       .tools .sep {
         flex: 1;
       }
+      /* zoom out, zoom in and fit: on the right, and to the next line together */
+      .tools .zm {
+        margin-left: auto;
+        display: flex;
+        gap: 6px;
+      }
       .op {
         display: flex;
         flex-direction: row;
@@ -325,7 +331,7 @@
       .rt text {
         fill: #fff;
         text-anchor: middle;
-        stroke-width: 8px;
+        stroke-width: var(--halo, 8px);
       }
       .rt .dm {
         font-weight: 500;
@@ -802,10 +808,10 @@
             <option value="0.25">25 cm</option>
             <option value="0.5">50 cm</option>
           </select>
-          <span class="sep"></span>
-          <button id="b-zm" data-ta="zoomOut">−</button>
-          <button id="b-zp" data-ta="zoomIn">+</button>
-          <button id="b-fit" data-t="fit"></button>
+          <span class="zm"
+            ><button id="b-zm" data-ta="zoomOut">−</button><button id="b-zp" data-ta="zoomIn">+</button
+            ><button id="b-fit" data-t="fit"></button
+          ></span>
         </div>
         <div class="wrap" id="wrap">
           <svg id="svg" preserveAspectRatio="xMidYMid meet">

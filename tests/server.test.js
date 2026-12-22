@@ -58,6 +58,7 @@ test('serves the pages, the core and the house', async () => {
     'strings.js',
     'core.js',
     'furniture.js',
+    'drawing.js',
     'layers.js',
     'vendor/three.min.js',
   ]) {
