@@ -24,7 +24,15 @@ import {
   isRoom,
   isOpening,
   isArea,
+  isWall,
+  isFreeWindow,
   box,
+  innerBox,
+  outlineOf,
+  fromOutline,
+  openingPlace,
+  nearestDrawnWall,
+  wallPath,
   windowLine,
   r3,
   fmt,
@@ -36,7 +44,7 @@ import {
   lotBox,
 } from './core.js';
 import { heightOf, KINDS, layerOf, turnOf, variantsOf } from './furniture.js';
-import { doorShape, labelSvg, pieceSvg, placeLabels, roughWidth } from './drawing.js';
+import { doorShape, drawnWallPaths, labelSvg, outlinePath, pieceSvg, placeLabels, roughWidth } from './drawing.js';
 import { layersMenu, layerInfo, overlaySwitch } from './layers.js';
 import { connect } from './data.js';
 import { pickLocale, stringsFor, applyStrings, fill } from './strings.js';
@@ -170,13 +178,17 @@ const ovClass = r => (OV && OV.mark.has(r.id) ? ' ov-' + OV.mark.get(r.id) : '')
 function goneSvg() {
   if (!OV) return '';
   return OV.removed
-    .filter(r => (isRoom(r) || isObject(r)) && onP(r) && levelOf(r, R) === LEVEL && r.w > 0 && r.h > 0)
-    .map(
-      r =>
-        `<rect x="${(-r.w / 2) * U}" y="${(-r.h / 2) * U}" width="${r.w * U}" height="${r.h * U}" class="ov-gone" transform="translate(${r.x * U} ${r.y * U}) rotate(${n(r.rot)})"/>`,
+    .filter(r => (isRoom(r) || isObject(r) || isWall(r)) && onP(r) && levelOf(r, R) === LEVEL)
+    .map(r =>
+      isWall(r)
+        ? `<path d="M${wallPath(r)
+            .pts.map(p => p.map(v => r3(v * U)).join(' '))
+            .join('L')}" class="ov-gone"/>`
+        : `<rect x="${(-r.w / 2) * U}" y="${(-r.h / 2) * U}" width="${r.w * U}" height="${r.h * U}" class="ov-gone" transform="translate(${r.x * U} ${r.y * U}) rotate(${n(r.rot)})"/>`,
     )
     .join('');
 }
+const CORNERS = 60; // an outline with more points than this (a curve) has no corners to drag
 function roomSvg(r, s, k, hs) {
   const c = color(r),
     rot = n(r.rot);
@@ -196,7 +208,12 @@ function roomSvg(r, s, k, hs) {
       hw = (r.w / 2) * U,
       hh = (r.h / 2) * U;
     mk = `<mask id="${id}" maskUnits="userSpaceOnUse" x="${-hw - m}" y="${-hh - m}" width="${2 * hw + 2 * m}" height="${2 * hh + 2 * m}"><rect x="${-hw - m}" y="${-hh - m}" width="${2 * hw + 2 * m}" height="${2 * hh + 2 * m}" fill="#fff"/>${hs
-      .map(({ box: f }) => {
+      .map(({ box: f, points }) => {
+        if (points)
+          return `<path d="${outlinePath(
+            points.map(p => L(...p)),
+            1,
+          )}" fill="#000"/>`;
         const [a, b] = L(f[0], f[1]),
           [c2, d] = L(f[2], f[3]);
         return `<rect x="${Math.min(a, c2)}" y="${Math.min(b, d)}" width="${Math.abs(c2 - a)}" height="${Math.abs(d - b)}" fill="#000"/>`;
@@ -205,7 +222,15 @@ function roomSvg(r, s, k, hs) {
     ma = ` mask="url(#${id})"`;
   }
   let hd = '';
-  if (s && !readOnly) {
+  // the outline of a room that is not a rectangle, before its turn; its corners are what is dragged
+  const own = Array.isArray(r.points) ? outlineOf({ ...r, x: 0, y: 0, rot: 0 }) : null;
+  if (s && !readOnly && own) {
+    const q = ((coarse ? 18 : 10) / k) * U;
+    if (own.length <= CORNERS)
+      own.forEach(([x, y], i) => {
+        hd += `<rect data-h="p${i}" x="${x * U - q / 2}" y="${y * U - q / 2}" width="${q}" height="${q}" class="hd"/>`;
+      });
+  } else if (s && !readOnly) {
     const q = ((coarse ? 18 : 10) / k) * U,
       hw = (r.w / 2) * U,
       hh = (r.h / 2) * U,
@@ -223,7 +248,7 @@ function roomSvg(r, s, k, hs) {
       hd += `<rect data-h="${sx},${sy}" x="${sx * hw - q / 2}" y="${sy * hh - q / 2}" width="${q}" height="${q}" class="hd"/>`;
     hd += `<line x1="0" y1="${-hh}" x2="0" y2="${ry}" class="hl"/><circle data-h="rot" cx="0" cy="${ry}" r="${q * 0.65}" class="hd hr"/>`;
   }
-  return `<g class="room${isObject(r) ? ' obj' : ''}${s ? ' sel' : ''}${!s && mateOfSel(r) ? ' mate' : ''}${ovClass(r)}" data-id="${esc(r.id)}" transform="translate(${r.x * U} ${r.y * U}) rotate(${rot})">${mk}<rect x="${(-r.w / 2) * U}" y="${(-r.h / 2) * U}" width="${r.w * U}" height="${r.h * U}" style="fill:${c};stroke:${c}" class="rb"${ma}/>${isObject(r) && r.kind && r.kind !== 'box' ? pieces(r, rot) : ''}<title>${esc(r.name)} · ${f2(r.w)} × ${f2(r.h)}</title>${hd}</g>`;
+  return `<g class="room${isObject(r) ? ' obj' : ''}${s ? ' sel' : ''}${!s && mateOfSel(r) ? ' mate' : ''}${ovClass(r)}" data-id="${esc(r.id)}" transform="translate(${r.x * U} ${r.y * U}) rotate(${rot})">${mk}${own ? `<path d="${outlinePath(own, U)}"` : `<rect x="${(-r.w / 2) * U}" y="${(-r.h / 2) * U}" width="${r.w * U}" height="${r.h * U}"`} style="fill:${c};stroke:${c}" class="rb"${ma}/>${isObject(r) && r.kind && r.kind !== 'box' ? pieces(r, rot) : ''}<title>${esc(r.name)} · ${f2(r.w)} × ${f2(r.h)}</title>${hd}</g>`;
 }
 const pen = document.createElement('canvas').getContext('2d'),
   widths = new Map(); // text -> its width, 1 pixel high (a drag asks for the same names at every move)
@@ -242,7 +267,7 @@ function labelsSvg(area, all, S, k) {
     id: r.id,
     name: r.name,
     sub: `${f2(r.w)} × ${f2(r.h)}`,
-    box: box(r),
+    box: r.points || (!isObject(r) && n(r.rot) % 90) ? innerBox(r) : box(r),
     cuts: isObject(r) ? [] : holes(r, all).map(h => h.box),
     area: !isObject(r),
     always: r === S,
@@ -283,14 +308,45 @@ function doorSvg(r, s, k) {
   return `<g class="room door${s ? ' sel' : ''}${ovClass(r)}" data-id="${esc(r.id)}" transform="translate(${r.x * U} ${r.y * U}) rotate(${rot})">${hit}<line x1="${-hw}" y1="0" x2="${hw}" y2="0" class="dv"/>${g}${hd}</g>`;
 }
 function winSvg(j, s, k) {
-  const l = windowLine(j, R[j.room]);
-  if (!l) return '';
-  const [x1, y1, x2, y2] = l.o === 'v' ? [l.c, l.a, l.c, l.b] : [l.a, l.c, l.b, l.c];
+  const at = openingPlace(j, R[j.room]);
+  if (!at) return '';
+  const t = (at.rot * Math.PI) / 180,
+    [dx, dy] = [(Math.cos(t) * at.w) / 2, (Math.sin(t) * at.w) / 2],
+    [x1, y1, x2, y2] = [at.x - dx, at.y - dy, at.x + dx, at.y + dy].map(r3);
+  // one on no room is moved, turned and made wider like a door
+  let hd = '';
+  if (s && !readOnly && isFreeWindow(j)) {
+    const q = ((coarse ? 18 : 10) / k) * U,
+      hw = (at.w / 2) * U,
+      ry = ((coarse ? 40 : 28) / k) * U;
+    for (const sx of [-1, 1])
+      hd += `<rect data-h="${sx},0" x="${sx * (hw + q * 0.6) - q / 2}" y="${-q / 2}" width="${q}" height="${q}" class="hd"/>`;
+    hd = `<g transform="translate(${at.x * U} ${at.y * U}) rotate(${at.rot})">${hd}<line x1="0" y1="0" x2="0" y2="${ry}" class="hl"/><circle data-h="rot" cx="0" cy="${ry}" r="${q * 0.65}" class="hd hr"/></g>`;
+  }
   const fs = Math.max(18, (13 / k) * U),
     lab = s
       ? `<text x="${((x1 + x2) / 2) * U}" y="${((y1 + y2) / 2) * U - fs}" style="font-size:${fs}px">${esc(j.name)}</text>`
       : '';
-  return `<g class="room window${s ? ' sel' : ''}${ovClass(j)}" data-id="${esc(j.id)}"><line x1="${x1 * U}" y1="${y1 * U}" x2="${x2 * U}" y2="${y2 * U}" class="whit"/><line x1="${x1 * U}" y1="${y1 * U}" x2="${x2 * U}" y2="${y2 * U}" class="win"/><g class="rt">${lab}</g></g>`;
+  return `<g class="room window${s ? ' sel' : ''}${ovClass(j)}" data-id="${esc(j.id)}"><line x1="${x1 * U}" y1="${y1 * U}" x2="${x2 * U}" y2="${y2 * U}" class="whit"/><line x1="${x1 * U}" y1="${y1 * U}" x2="${x2 * U}" y2="${y2 * U}" class="win"/>${hd}<g class="rt">${lab}</g></g>`;
+}
+/** A drawn wall, to be picked and dragged: its outline; the one selected has a handle on each end and one that bends it. */
+function wallSvg(w, s, k) {
+  const it = lastBuild.drawn && lastBuild.drawn.walls.find(x => x.id === w.id);
+  if (!it) return '';
+  let hd = '';
+  if (s && !readOnly) {
+    const q = ((coarse ? 18 : 10) / k) * U,
+      { pts } = it.path,
+      n2 = pts.length >> 1,
+      mid = pts.length % 2 ? pts[n2] : [0, 1].map(i => (pts[n2 - 1][i] + pts[n2][i]) / 2);
+    for (const [h, p] of [
+      ['from', pts[0]],
+      ['to', pts[pts.length - 1]],
+    ])
+      hd += `<rect data-h="${h}" x="${p[0] * U - q / 2}" y="${p[1] * U - q / 2}" width="${q}" height="${q}" class="hd"/>`;
+    hd += `<circle data-h="arc" cx="${mid[0] * U}" cy="${mid[1] * U}" r="${q * 0.65}" class="hd hr"/>`;
+  }
+  return `<g class="room wall${s ? ' sel' : ''}${ovClass(w)}" data-id="${esc(w.id)}"><path d="${outlinePath(it.outline, U)}" class="wh"/><title>${esc(w.name || w.id)} · ${f2(it.path.length)} m</title>${hd}</g>`;
 }
 const onP = r => r.onPlan !== false;
 /** Items on the level being edited (windows go with their room). */
@@ -299,13 +355,18 @@ const plan = () => Object.values(R).filter(r => onP(r) && here(r));
 /** Walls of the level, as the 3D view builds them. */
 function wallsSvg(b) {
   if (!showWalls) return '';
-  return b.walls
-    .filter(w => !w.op || w.op.kind !== 'door')
-    .map(
-      w =>
-        `<rect x="${w.x0 * U}" y="${w.y0 * U}" width="${r3((w.x1 - w.x0) * U)}" height="${r3((w.y1 - w.y0) * U)}" class="wl${w.op ? ' wn' : ''}"/>`,
-    )
-    .join('');
+  const own = drawnWallPaths(b, U);
+  return (
+    (own.wall && `<path d="${own.wall}" class="wl"/>`) +
+    (own.window && `<path d="${own.window}" class="wl wn"/>`) +
+    b.walls
+      .filter(w => !w.op || w.op.kind !== 'door')
+      .map(
+        w =>
+          `<rect x="${w.x0 * U}" y="${w.y0 * U}" width="${r3((w.x1 - w.x0) * U)}" height="${r3((w.y1 - w.y0) * U)}" class="wl${w.op ? ' wn' : ''}"/>`,
+      )
+      .join('')
+  );
 }
 let lastBuild = null,
   lastKey = '',
@@ -315,10 +376,11 @@ function drawRooms() {
     a = plan()
       .filter(r => !(isObject(r) && LY.hidden(r)))
       .sort((p, q) => q.w * q.h - p.w * p.h);
-  const area = a.filter(r => !isOpening(r)),
+  const area = a.filter(r => !isOpening(r) && !isWall(r)),
     S = sel && R[sel] && onP(R[sel]) && here(R[sel]) ? R[sel] : null;
   // panning and zooming redraw too: the walls are built again only when something they depend on changed
-  const key = LEVEL + JSON.stringify(H.defaults || {}) + JSON.stringify(a.filter(r => isRoom(r) || isOpening(r)));
+  const key =
+    LEVEL + JSON.stringify(H.defaults || {}) + JSON.stringify(a.filter(r => isRoom(r) || isOpening(r) || isWall(r)));
   if (key !== lastKey) {
     lastBuild = build(H, Object.values(R), LEVEL);
     lastKey = key;
@@ -327,7 +389,9 @@ function drawRooms() {
   for (const r of area) if (r !== S) h += roomSvg(r, false, k, holes(r, a));
   h += wallsSvg(lastBuild);
   h += goneSvg();
-  if (S && !isOpening(S)) h += roomSvg(S, true, k, holes(S, a));
+  if (S && !isOpening(S) && !isWall(S)) h += roomSvg(S, true, k, holes(S, a));
+  for (const r of a) if (r !== S && isWall(r)) h += wallSvg(r, false, k);
+  if (S && isWall(S)) h += wallSvg(S, true, k);
   for (const r of a) if (isObject(r) && r.target) h += viewSvg(r);
   for (const r of a) if (r !== S && isDoor(r)) h += doorSvg(r, false, k);
   for (const r of a) if (r !== S && isWindow(r)) h += winSvg(r, false, k);
@@ -401,10 +465,13 @@ function list() {
   };
   const drow = r =>
     `<div class="row${r.id === sel ? ' on' : ''}" data-id="${esc(r.id)}"><i class="dot" style="background:${color(r)}"></i><span class="t">${esc(r.name)}<small>${esc(T.opens[r.opens] || T.opens.swing)} · ${f2(r.w)} m</small></span></div>`;
+  const lrow = r =>
+    `<div class="row${r.id === sel ? ' on' : ''}" data-id="${esc(r.id)}"><i class="dot" style="background:${color(r)}"></i><span class="t">${esc(r.name || r.id)}<small>${f2(wallPath(r).length)} m</small></span></div>`;
   const wrow = r =>
-    `<div class="row${r.id === sel ? ' on' : ''}" data-id="${esc(r.id)}"><i class="dot" style="background:${color(r)}"></i><span class="t">${esc(r.name)}<small>${esc((R[r.room] || {}).name || r.room)} · ${r.full ? esc(T.wholeWall) : f2(r.w || 1.2) + ' m'}</small></span></div>`;
-  const on = a.filter(r => onP(r) && !isOpening(r)),
+    `<div class="row${r.id === sel ? ' on' : ''}" data-id="${esc(r.id)}"><i class="dot" style="background:${color(r)}"></i><span class="t">${esc(r.name)}<small>${isFreeWindow(r) ? '' : `${esc((R[r.room] || {}).name || r.room)} · `}${r.full ? esc(T.wholeWall) : f2(r.w || 1.2) + ' m'}</small></span></div>`;
+  const on = a.filter(r => onP(r) && !isOpening(r) && !isWall(r)),
     off = a.filter(r => !onP(r) && !isOpening(r)),
+    wl = a.filter(r => isWall(r) && onP(r)),
     dr = a.filter(isDoor),
     wn = a.filter(isWindow);
   const none = `<p class="vz">${esc(T.none)}</p>`;
@@ -416,11 +483,17 @@ function list() {
   $('#n2').textContent = off.length;
   $('#n3').textContent = dr.length;
   $('#n4').textContent = wn.length;
+  // drawn walls have a list only where there are some
+  $('#l5').innerHTML = wl.map(lrow).join('');
+  $('#n5').textContent = wl.length;
+  $('#w5').hidden = !wl.length;
 }
 
 // ---------- item panel ----------
 const num = (k, l, v, st) =>
   `<label>${esc(l)}<input id="f-${k}" data-k="${k}" type="number" inputmode="decimal" step="${st || step}" value="${v == null ? '' : r3(v)}"></label>`;
+/** The fields of the ends of a wall: which end, and which of its two numbers. */
+const ENDS = { fromX: ['from', 0], fromY: ['from', 1], toX: ['to', 0], toY: ['to', 1] };
 const pick = (k, l, op, v) =>
   `<label>${esc(l)}<select id="f-${k}" data-k="${k}">${op.map(([a, b]) => `<option value="${esc(a)}"${a === v ? ' selected' : ''}>${esc(b)}</option>`).join('')}</select></label>`;
 const chk = (k, l, v) =>
@@ -444,7 +517,13 @@ function editor() {
   const bts = (extra = '') =>
     `<div class="bts">${extra}<button id="b-dup">${esc(T.duplicate)}</button>${isOpening(r) ? '' : `<button id="b-pl">${esc(onP(r) ? T.takeOffPlan : T.putOnPlan)}</button>`}<button id="b-del" class="dng">${esc(T.delete)}</button></div>`;
   let fields;
-  if (isDoor(r))
+  const ms = Object.entries(H.materials || {}).map(([k, m]) => [k, m.name || k]);
+  if (isWall(r)) {
+    const side = k => pick(k, T.wallSides[k], [['', T.none], ...ms], r[k] || '');
+    fields =
+      `<div class="fs">${num('fromX', T.startX, r.from[0])}${num('fromY', T.startY, r.from[1])}${num('toX', T.endX, r.to[0])}${num('toY', T.endY, r.to[1])}${num('thickness', T.thickness, r.thickness ?? wallThickness(H), 0.01)}${num('height', T.height, r.height)}${num('heightTo', T.heightTo, r.heightTo)}${num('arc', T.arc, r.arc, 5)}${side('left')}${side('right')}${num('level', T.level, r.level || 0, 0.1)}</div>` +
+      bts(`<button id="b-90">${esc(T.rotate90)}</button>`);
+  } else if (isDoor(r))
     fields =
       `<div class="fs">${pick(
         'opens',
@@ -460,17 +539,20 @@ function editor() {
       .filter(isRoom)
       .sort((p, q) => String(p.name || p.id).localeCompare(String(q.name || q.id)))
       .map(c => [c.id, c.name]);
+    const free = isFreeWindow(r),
+      where = free
+        ? num('x', 'X', r.x) + num('y', 'Y', r.y) + num('rot', T.rotation, r.rot || 0, 1)
+        : pick(
+            'wall',
+            T.wall,
+            WALLS.map(w => [w, T.walls[w]]),
+            r.wall || 'x+',
+          ) + num('center', T.center, r.center);
     fields =
-      `<div class="fs">${pick('room', T.room, rooms, r.room)}${pick(
-        'wall',
-        T.wall,
-        WALLS.map(w => [w, T.walls[w]]),
-        r.wall || 'x+',
-      )}${num('w', T.width, r.w ?? 1.2)}${num('center', T.center, r.center)}${num('sill', T.sill, r.sill ?? 0.9)}${num('top', T.topEdge, r.top ?? 2.2)}</div>
-    <div class="bts">${chk('full', T.fullWall, r.full)}${chk('open', T.noGlassBelow, r.open)}${r.open ? chk('glass', T.glassBelow, r.glass) : ''}</div>` +
+      `<div class="fs">${pick('room', T.room, [['', T.byItself], ...rooms], r.room || '')}${where}${num('w', T.width, r.w ?? 1.2)}${num('sill', T.sill, r.sill ?? 0.9)}${num('top', T.topEdge, r.top ?? 2.2)}${free ? num('level', T.level, r.level || 0, 0.1) : ''}</div>
+    <div class="bts">${free ? '' : chk('full', T.fullWall, r.full)}${chk('open', T.noGlassBelow, r.open)}${r.open ? chk('glass', T.glassBelow, r.glass) : ''}</div>` +
       bts();
   } else {
-    const ms = Object.entries(H.materials || {}).map(([k, m]) => [k, m.name || k]);
     fields =
       `<div class="fs">${pick(
         'type',
@@ -502,11 +584,12 @@ function editor() {
               : ''
           }`
         : '') +
+      (isRoom(r) && !r.points ? `<div class="bts">${chk('walls', T.drawnWalls, r.walls === 'drawn')}</div>` : '') +
       bts(
         `<button id="b-90">${esc(T.rotate90)}</button>${isObject(r) && r.group ? `<button id="b-g90">${esc(T.turnGroup)}</button>` : ''}`,
       );
   }
-  el.innerHTML = `<div class="edh"><i class="dot" style="background:${color(r)}"></i><input id="f-name" data-k="name" value="${esc(r.name)}" aria-label="${esc(T.name)}"></div>${fields}
+  el.innerHTML = `<div class="edh"><i class="dot" style="background:${color(r)}"></i><input id="f-name" data-k="name" value="${esc(r.name || '')}" placeholder="${esc(r.id)}" aria-label="${esc(T.name)}"></div>${fields}
   <div class="lbl" style="margin:14px 0 6px">${esc(T.photos)}${readOnly ? '' : `<button id="b-ph" class="lk">${esc(T.editPhotos)}</button>`}</div>
   <div class="ths">${(r.photos || []).map(th).join('') || `<span class="vz">${esc(T.none)}</span>`}</div>
   <label class="notes">${esc(T.notes)}<textarea id="f-notes" data-k="notes" rows="2">${esc(r.notes || '')}</textarea></label>`;
@@ -524,6 +607,13 @@ function edSync() {
     const i = $('#f-' + k);
     if (i && document.activeElement !== i && r[k] != null) i.value = r3(r[k]);
   }
+  if (isWall(r))
+    for (const [k, [end, n]] of Object.entries(ENDS)) {
+      const i = $('#f-' + k);
+      if (i && document.activeElement !== i) i.value = r3(r[end][n]);
+    }
+  const arc = isWall(r) && $('#f-arc');
+  if (arc && document.activeElement !== arc) arc.value = r.arc ?? '';
 }
 function renderAll() {
   drawRooms();
@@ -756,7 +846,7 @@ function maxOrder() {
   return Math.max(0, ...Object.values(R).map(r => r.order || 0));
 }
 // a readable id (room-3, door-2), as a person or an agent would write it: the first number free here
-const kindOf = t => (t === 'door' || t === 'window' || t === 'object' ? t : 'room');
+const kindOf = t => (['door', 'window', 'object', 'wall'].includes(t) ? t : 'room');
 // ids deleted on this page: not given to a new item (undo may bring the old one back, and in an overlay the base
 // still has it)
 const dropped = new Set();
@@ -798,9 +888,30 @@ const addDoor = () => {
   const c = middle();
   create({ name: T.door, type: 'door', opens: 'swing', x: c.x, y: c.y, w: 0.8, rot: 0, side: 1, flip: false });
 };
+const addWall = () => {
+  const c = middle();
+  create({ name: T.newWall, type: 'wall', from: [r3(c.x - 1.5), c.y], to: [r3(c.x + 1.5), c.y] });
+};
 function addWindow() {
-  const s = sel && R[sel],
-    c = s && isRoom(s) && here(s) ? s : plan().find(isRoom);
+  const s = sel && R[sel];
+  // on the drawn wall that is selected, or the first one of a level where all of them are drawn
+  const w =
+    s && isWall(s) && here(s)
+      ? s
+      : plan().some(r => isRoom(r) && !r.points && r.walls !== 'drawn')
+        ? null
+        : plan().find(isWall);
+  if (w && !(s && isRoom(s) && !r3(s.rot || 0) && !s.points && s.walls !== 'drawn')) {
+    const { pts, angle } = wallPath(w),
+      i = pts.length >> 1,
+      at = pts.length % 2 ? pts[i] : [0, 1].map(k => r3((pts[i - 1][k] + pts[i][k]) / 2));
+    return create({
+      name: T.types.window,
+      type: 'window',
+      ...{ x: r3(at[0]), y: r3(at[1]), rot: r3((angle[i] * 180) / Math.PI), w: 1.2, sill: 0.9, top: 2.2 },
+    });
+  }
+  const c = s && isRoom(s) && here(s) ? s : plan().find(isRoom);
   if (!c) return status(T.noRoomForWindow);
   create({ name: fill(T.windowOf, c.name), type: 'window', room: c.id, wall: 'x+', w: 1.2, sill: 0.9, top: 2.2 });
 }
@@ -840,8 +951,15 @@ const groupKey = v =>
     .slice(0, 32);
 function rotate90() {
   const r = R[sel];
-  if (!r || isWindow(r)) return;
+  if (!r || (isWindow(r) && !isFreeWindow(r))) return;
   push(sel, r);
+  if (isWall(r)) {
+    // around its middle
+    const [mx, my] = [0, 1].map(i => (r.from[i] + r.to[i]) / 2);
+    for (const e of ['from', 'to']) r[e] = [r3(mx - (r[e][1] - my)), r3(my + (r[e][0] - mx))];
+    save(sel);
+    return renderAll();
+  }
   // a piece drawn by kind turns its front with it, so it does not stand sideways in its box
   if (isObject(r) && r.kind && r.kind !== 'box') R[sel] = turnObjects([r], 1)[0];
   else r.rot = ((r.rot || 0) + 90) % 360;
@@ -866,8 +984,9 @@ function duplicate() {
   const r = R[sel];
   if (!r) return;
   const id = newId(r.type);
-  R[id] = { ...cp(r), id, name: r.name + T.copySuffix, photos: [], order: maxOrder() + 1 };
-  if (!isWindow(r)) {
+  R[id] = { ...cp(r), id, ...(r.name ? { name: r.name + T.copySuffix } : {}), photos: [], order: maxOrder() + 1 };
+  if (isWall(r)) for (const e of ['from', 'to']) R[id][e] = r[e].map(v => r3(v + 0.5));
+  else if (!isWindow(r) || isFreeWindow(r)) {
     R[id].x = r3(r.x + 0.5);
     R[id].y = r3(r.y + 0.5);
   }
@@ -880,7 +999,7 @@ function putOnOff(id) {
   const r = R[id];
   if (!r) return;
   push(id, r);
-  if (!onP(r)) {
+  if (!onP(r) && !isWall(r)) {
     const c = middle();
     const [X0, Y0, X1, Y1] = lotBox(house);
     if (!(r.x >= X0 && r.x <= X1 && r.y >= Y0 && r.y <= Y1)) {
@@ -923,7 +1042,7 @@ function remove() {
  */
 function snapPos(r, x, y) {
   const rot = (((r.rot || 0) % 180) + 180) % 180;
-  if (!isDoor(r) && (rot === 0 || rot === 90)) {
+  if (!isOpening(r) && (rot === 0 || rot === 90)) {
     const bw = rot ? r.h : r.w,
       bh = rot ? r.w : r.h;
     let sx = r3(snap(x - bw / 2, step) + bw / 2),
@@ -957,6 +1076,65 @@ function snapPos(r, x, y) {
   }
   return [r3(snap(x, step)), r3(snap(y, step))];
 }
+/**
+ * A door or a window dragged near a drawn wall stands on it and goes its way, whatever the angle; elsewhere it follows
+ * the grid.
+ */
+function putOpening(r, x, y) {
+  const w = nearestDrawnWall(plan(), { x, y, level: LEVEL });
+  if (!w || w.d > Math.max(0.15, Math.min(0.4, 14 / pxm()))) return ([r.x, r.y] = snapPos(r, x, y));
+  // along a straight wall it goes by the grid step from the wall's start
+  const it = R[w.wall];
+  let [px, py] = [w.x, w.y];
+  if (!it.arc) {
+    const l = Math.hypot(it.to[0] - it.from[0], it.to[1] - it.from[1]),
+      t = Math.min(l, snap(Math.hypot(px - it.from[0], py - it.from[1]), step)) / l;
+    [px, py] = [0, 1].map(i => it.from[i] + (it.to[i] - it.from[i]) * t);
+  }
+  [r.x, r.y] = [r3(px), r3(py)];
+  // which side it opens to stays the closest to what it was
+  const was = r.rot || 0,
+    off = Math.abs(((((was - w.rot) % 360) + 540) % 360) - 180);
+  r.rot = off > 90 ? w.rot + 180 : w.rot;
+}
+/** Where the end of a wall lands: on the end of another one close by, in line with its own other end, or on the grid. */
+function snapEnd(id, x, y, other, skip) {
+  const reach = Math.min(0.3, 10 / pxm());
+  let best = null,
+    least = reach;
+  for (const w of plan())
+    if (isWall(w) && w.id !== id)
+      for (const e of ['from', 'to']) {
+        if (skip.some(q => q.id === w.id && q.end === e)) continue;
+        const d = Math.hypot(w[e][0] - x, w[e][1] - y);
+        if (d < least) [best, least] = [w[e], d];
+      }
+  if (best) return [...best];
+  return [x, y].map((v, i) => r3(Math.abs(v - other[i]) < reach / 2 ? other[i] : snap(v, step)));
+}
+/** The ends of other walls that stand on a point: a corner is dragged with all of them. */
+const joinedTo = (id, p) =>
+  plan()
+    .filter(w => isWall(w) && w.id !== id)
+    .flatMap(w =>
+      ['from', 'to'].filter(e => Math.hypot(w[e][0] - p[0], w[e][1] - p[1]) < 0.006).map(end => ({ id: w.id, end })),
+    );
+/** The doors and windows that stand on a drawn wall. */
+const openingsOn = id =>
+  plan().filter(
+    o => (isDoor(o) || isFreeWindow(o)) && (lastBuild[isDoor(o) ? 'doors' : 'windows'][o.id]?.drawn || []).includes(id),
+  );
+/** A wall moved by dx, dy, with the corners it makes (`joined`) and what stands on it, all as they were in `before`. */
+function moveWall(r, o, joined, before, dx, dy) {
+  const by = p => [r3(p[0] + dx), r3(p[1] + dy)];
+  r.from = by(o.from);
+  r.to = by(o.to);
+  for (const m of before) {
+    if (!R[m.id]) continue;
+    if (isWall(m)) for (const j of joined) j.id === m.id && (R[m.id][j.end] = by(m[j.end]));
+    else [R[m.id].x, R[m.id].y] = by([m.x, m.y]);
+  }
+}
 function resize(r, d, p) {
   const o = d.o,
     t = ((o.rot || 0) * Math.PI) / 180,
@@ -979,7 +1157,7 @@ function resize(r, d, p) {
     cy = ay + (d.sy * h) / 2;
   }
   r.w = r3(w);
-  r.h = r3(h);
+  if (h != null) r.h = r3(h);
   r.x = r3(o.x + cx * cs - cy * sn);
   r.y = r3(o.y + cx * sn + cy * cs);
 }
@@ -1004,7 +1182,15 @@ svg.addEventListener('pointerdown', e => {
       sel = id;
       renderAll();
     }
-    if (readOnly || isWindow(r)) drag = { t: 'none' };
+    if (readOnly || (isWindow(r) && !isFreeWindow(r))) drag = { t: 'none' };
+    else if (isWall(r)) {
+      const end = hEl && hEl.dataset.h;
+      // a corner goes with every wall that makes it; Alt takes only this one
+      const joined = e.altKey || end === 'arc' ? [] : (end ? [end] : ['from', 'to']).flatMap(k => joinedTo(id, r[k]));
+      drag = { t: end === 'arc' ? 'bend' : end ? 'end' : 'wall', id, end, joined, dx: p.x, dy: p.y };
+      drag.mates = [...new Set(joined.map(j => j.id))].map(k => cp(R[k]));
+      if (!end) drag.mates.push(...openingsOn(id).map(cp));
+    } else if (hEl && hEl.dataset.h[0] === 'p') drag = { t: 'pt', id, i: Number(hEl.dataset.h.slice(1)) };
     else if (hEl && hEl.dataset.h === 'rot') drag = { t: 'rot', id };
     else if (hEl) {
       const [sx, sy] = hEl.dataset.h.split(',').map(Number),
@@ -1042,8 +1228,37 @@ svg.addEventListener('pointermove', e => {
   if (!r) return;
   const p = P(e);
   drag.moved = true;
-  if (drag.t === 'mv') {
-    [r.x, r.y] = snapPos(r, p.x - drag.dx, p.y - drag.dy);
+  if (drag.t === 'wall') {
+    // its start stays on the grid it was on: what moves is a whole number of steps
+    moveWall(r, drag.o, drag.joined, drag.mates, snap(p.x - drag.dx, step), snap(p.y - drag.dy, step));
+  } else if (drag.t === 'end') {
+    const at = snapEnd(r.id, p.x, p.y, r[drag.end === 'from' ? 'to' : 'from'], drag.joined);
+    if (
+      Math.hypot(at[0] - r[drag.end === 'from' ? 'to' : 'from'][0], at[1] - r[drag.end === 'from' ? 'to' : 'from'][1]) <
+      0.05
+    )
+      return;
+    r[drag.end] = at;
+    for (const j of drag.joined) if (R[j.id]) R[j.id][j.end] = [...at];
+  } else if (drag.t === 'bend') {
+    // how far the middle is from the straight line, to the left of the wall, makes the curve
+    const [ax, ay] = r.from,
+      [bx, by] = r.to,
+      l = Math.hypot(bx - ax, by - ay),
+      off = ((p.x - (ax + bx) / 2) * (by - ay) - (p.y - (ay + by) / 2) * (bx - ax)) / l,
+      arc = Math.round((4 * Math.atan((2 * off) / l) * 180) / Math.PI);
+    if (Math.abs(off) < Math.min(0.1, 6 / pxm())) delete r.arc;
+    else r.arc = Math.max(-350, Math.min(350, arc));
+  } else if (drag.t === 'pt') {
+    const pts = outlineOf(drag.o);
+    pts[drag.i] = [snap(p.x, step), snap(p.y, step)];
+    const next = fromOutline(pts);
+    if (next.w < 0.1 || next.h < 0.1) return;
+    Object.assign(r, next);
+    delete r.rot;
+  } else if (drag.t === 'mv') {
+    if (isOpening(r)) putOpening(r, p.x - drag.dx, p.y - drag.dy);
+    else [r.x, r.y] = snapPos(r, p.x - drag.dx, p.y - drag.dy);
     for (const m of drag.mates || [])
       if (R[m.id]) {
         R[m.id].x = r3(m.x + r.x - drag.o.x);
@@ -1121,6 +1336,7 @@ $('#b-undo').onclick = undo;
 $('#b-room').onclick = addRoom;
 $('#b-door').onclick = addDoor;
 $('#b-window').onclick = addWindow;
+$('#b-wall').onclick = addWall;
 $('#b-copy').onclick = async () => {
   const txt = JSON.stringify(
     Object.values(R).sort((p, q) => (p.order || 0) - (q.order || 0)),
@@ -1213,7 +1429,7 @@ const choose = e => {
   renderAll();
   if (innerWidth <= 880) $('#ed').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
 };
-for (const l of ['#l1', '#l2', '#l3', '#l4']) $(l).addEventListener('click', choose);
+for (const l of ['#l1', '#l2', '#l3', '#l4', '#l5']) $(l).addEventListener('click', choose);
 
 const ed = $('#ed');
 ed.addEventListener('focusin', e => {
@@ -1229,12 +1445,18 @@ ed.addEventListener('input', e => {
   else if (k === 'group') return;
   else {
     const t = String(e.target.value).replace(',', '.');
-    if (t === '' && !['x', 'y', 'w', 'h'].includes(k)) {
+    if (t === '' && !['x', 'y', 'w', 'h', ...Object.keys(ENDS)].includes(k)) {
       delete r[k];
     } else {
       const v = parseFloat(t);
       if (isNaN(v)) return;
-      r[k] = k === 'w' || k === 'h' ? Math.max(0.3, v) : k === 'rot' ? ((v % 360) + 360) % 360 : v;
+      if (ENDS[k]) {
+        const [end, i] = ENDS[k],
+          to = [...r[end]];
+        to[i] = v;
+        // both ends on one point would leave no wall
+        if (Math.hypot(...[0, 1].map(n => to[n] - r[end === 'from' ? 'to' : 'from'][n])) > 0.01) r[end] = to;
+      } else r[k] = k === 'w' || k === 'h' ? Math.max(0.3, v) : k === 'rot' ? ((v % 360) + 360) % 360 : v;
     }
   }
   if (editCarry && editSnap && k !== 'level') carry(editSnap, r, editCarry);
@@ -1258,6 +1480,14 @@ function applyField(t) {
     const has = new Set(fieldsOf(r.type));
     if (has.size) for (const f of Object.keys(r)) if (!has.has(f)) delete r[f];
   }
+  // a window with no room stands where it was; one given a room goes on its wall
+  if (k === 'room' && isWindow(r)) {
+    const at = openingPlace(editSnap || {}, R[(editSnap || {}).room]);
+    if (!t.value) {
+      for (const f of ['wall', 'center', 'full']) delete r[f];
+      if (at) Object.assign(r, { x: r3(at.x), y: r3(at.y), rot: at.rot, w: r3(at.w) }, LEVEL ? { level: LEVEL } : {});
+    } else for (const f of ['x', 'y', 'rot', 'level']) delete r[f];
+  }
   // a model chosen here brings its real size (across × deep × height), turned to the piece's front
   if (k === 'model' && r.model && house._models && house._models[r.model]) {
     const [a, d, hh] = house._models[r.model].size,
@@ -1273,7 +1503,7 @@ function applyField(t) {
     else delete r.group;
   }
   if (t.type === 'checkbox') {
-    if (t.checked) r[k] = true;
+    if (t.checked) r[k] = k === 'walls' ? 'drawn' : true;
     else delete r[k];
   }
   if (k === 'level' && !r.level) delete r.level;
@@ -1409,7 +1639,18 @@ document.addEventListener('keydown', e => {
   if (!r) return;
   const st = step * (e.shiftKey ? 10 : 1),
     mv = { ArrowLeft: [-st, 0], ArrowRight: [st, 0], ArrowUp: [0, -st], ArrowDown: [0, st] }[e.key];
-  if (mv && isWindow(r)) {
+  if (mv && isWall(r) && onP(r)) {
+    e.preventDefault();
+    const o = cp(r),
+      joined = ['from', 'to'].flatMap(k => joinedTo(r.id, r[k])),
+      mates = [...[...new Set(joined.map(j => j.id))].map(k => R[k]), ...openingsOn(r.id)].map(cp),
+      group = push(sel, r);
+    moveWall(r, o, joined, mates, ...mv);
+    save(sel);
+    keepCarried(mates, group);
+    drawRooms();
+    edSync();
+  } else if (mv && isWindow(r) && !isFreeWindow(r)) {
     const l = windowLine(r, R[r.room]);
     if (!l || r.full) return;
     e.preventDefault();

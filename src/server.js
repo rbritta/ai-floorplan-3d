@@ -47,7 +47,7 @@ const FROM_APP =
   /^(plan\.html|3d\.html|plan\.js|3d\.js|data\.js|strings\.js|layers\.js|record\.js|vendor\/[A-Za-z0-9_.-]+\.(js|txt))$/;
 // house folders that may be served: images and models, any file name without control characters
 // eslint-disable-next-line no-control-regex -- the control characters are what it refuses
-const FROM_HOUSE = /^(photos|base|models)\/[^\0-\x1f\\]+\.(jpg|jpeg|png|webp|glb)$/i;
+const FROM_HOUSE = /^(photos|base|models|textures)\/[^\0-\x1f\\]+\.(jpg|jpeg|png|webp|glb)$/i;
 const LOOPBACK = new Set(['localhost', '127.0.0.1', '::1']);
 
 /** Host name of a Host header, without the port; IPv6 without brackets. */

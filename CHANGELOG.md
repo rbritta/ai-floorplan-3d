@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Drawn walls: a `wall` runs from one point to another at any angle, straight or curved (`arc`), with its own thickness, height (sloping with `heightTo`), a finish on each side and a skirting. Rooms, outdoor areas and objects take an outline of any shape (`points`), and doors and windows stand on those walls at whatever angle they have. The plan editor draws and drags them (*+ Wall*, the corners, the bend), the 3D page and the exports show them.
+- Finishes with a picture: a material with `image` and `size` covers floors, walls and pieces at its real scale.
+- Fixed: with many processes writing the same house at once, a write could be lost. A process that found the lock of one that had just finished could take it from the next one for a moment.
+
 ## [0.2.0] - 2026-12-22
 
 A furnished house: objects drawn as furniture and glTF models, layers, lights and a night view, roofs and taller volumes, renovations kept as overlays on the house as it is, videos recorded on the 3D page, a plan with names that can be read, and a `validate` that checks the furniture too.

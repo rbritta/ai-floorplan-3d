@@ -14,7 +14,16 @@ import {
   isObject,
   isDoor,
   isWindow,
+  isWall,
   onPlan,
+  cellFaces,
+  gapCells,
+  wallPath,
+  wallThickness,
+  innerBox,
+  insideOf,
+  openingPlace,
+  outlineOf,
   floorOf,
   ceilingOf,
   doorHeight,
@@ -148,10 +157,77 @@ const mat = (c, o = {}) => {
 /** Finish material by its key in house.json (`materials`). */
 const finish = k => {
   const m = MAT[k] || { color: '#cccccc' };
+  if (m.image) return pictured(m);
   return m.pattern === 'relief'
     ? relief()
     : mat(m.color || '#cccccc', m.glossy ? { roughness: 0.15, metalness: 0.1 } : {});
 };
+const pictures = new Map();
+/**
+ * A finish with a picture (a photo of a tile, of a wood floor), repeated over the surface: until it loads, and when it
+ * does not, the material's colour. What wears it is mapped in metres (see metres), so the picture has its real size.
+ */
+function pictured(m) {
+  const k = JSON.stringify([m.image, m.size, m.angle, m.offset, m.color, m.glossy]);
+  if (pictures.has(k)) return pictures.get(k);
+  const out = new THREE.MeshStandardMaterial({
+    color: m.color || '#cccccc',
+    ...(m.glossy ? { roughness: 0.15, metalness: 0.1 } : { roughness: 0.85 }),
+  });
+  out.userData.metres = true;
+  pictures.set(k, out);
+  loadingModels++;
+  const done = () => {
+    loadingModels--;
+    redraw();
+  };
+  new THREE.TextureLoader().load(
+    m.image.split('/').map(encodeURIComponent).join('/'),
+    t => {
+      const [w, h] = m.size || [1, t.image.height / t.image.width || 1],
+        a = (-(m.angle || 0) * Math.PI) / 180,
+        [ox, oy] = m.offset || [0, 0];
+      t.encoding = THREE.sRGBEncoding;
+      t.wrapS = t.wrapT = THREE.RepeatWrapping;
+      t.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+      t.repeat.set(1 / w, 1 / h);
+      t.rotation = a;
+      t.offset.set(-(Math.cos(a) * ox + Math.sin(a) * oy) / w, -(Math.cos(a) * oy - Math.sin(a) * ox) / h);
+      out.map = t;
+      out.color.set('#ffffff');
+      out.needsUpdate = true;
+      done();
+    },
+    undefined,
+    () => {
+      console.warn(`${m.image} did not load`);
+      done();
+    },
+  );
+  return out;
+}
+/**
+ * Maps a mesh in metres when its finish has a picture: seen from in front, a wall's starts at the ground and runs to
+ * the right; a floor's lies along the plan, so it goes on from one piece of floor to the next.
+ */
+function metres(b) {
+  if (!b.material.userData.metres) return b;
+  const at = b.geometry.attributes.position,
+    n = b.geometry.attributes.normal,
+    uv = new Float32Array(at.count * 2),
+    p = b.position;
+  for (let i = 0; i < at.count; i++) {
+    const x = at.getX(i) + p.x,
+      y = at.getY(i) + p.y,
+      z = at.getZ(i) + p.z,
+      [nx, ny, nz] = [n.getX(i), n.getY(i), n.getZ(i)];
+    if (Math.abs(ny) > 0.7) uv.set([x, -z], i * 2);
+    else if (Math.abs(nx) > Math.abs(nz)) uv.set([nx > 0 ? -z : z, y], i * 2);
+    else uv.set([nz > 0 ? x : -x, y], i * 2);
+  }
+  b.geometry.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  return b;
+}
 // what the next cubes are, for the node names of the glTF export
 let part = 'part';
 function cube(x0, x1, y0, y1, z0, z1, m, sh = true) {
@@ -166,7 +242,7 @@ function cube(x0, x1, y0, y1, z0, z1, m, sh = true) {
     b.castShadow = true;
     b.receiveShadow = true;
   }
-  G.add(b);
+  G.add(metres(b));
   return b;
 }
 /**
@@ -190,7 +266,7 @@ function wedge(x0, x1, y0, y1, axis, b0, b1, t0, t1, m) {
   b.position.set((x0 + x1) / 2, 0, (y0 + y1) / 2);
   b.castShadow = true;
   b.receiveShadow = true;
-  G.add(b);
+  G.add(metres(b));
   return b;
 }
 /** A piece of ground of any shape: its corners on the plan ([x, y]), from z0 to z1 high. */
@@ -200,7 +276,8 @@ function patch(points, z0, z1, m) {
     b = new THREE.Mesh(g, m);
   b.name = part;
   b.position.y = z1;
-  G.add(b);
+  b.receiveShadow = true;
+  G.add(metres(b));
   return b;
 }
 /** A block along a line of the plan in any direction, `t` thick, from z0 to z1 high (a stretch of fence). */
@@ -213,9 +290,79 @@ function bar(x0, y0, x1, y1, t, z0, z1, m) {
   b.rotation.y = -Math.atan2(y1 - y0, x1 - x0);
   b.castShadow = true;
   b.receiveShadow = true;
-  G.add(b);
+  G.add(metres(b));
   return b;
 }
+/**
+ * Faces gathered by material, for the walls that are drawn: `add(material, corners [[x, y, height]], uv)`, then
+ * `done(z, id)` puts them in the scene as one mesh per material, z high.
+ */
+function sheets() {
+  const by = new Map();
+  return {
+    add(m, corners, uv) {
+      if (!by.has(m)) by.set(m, { at: [], uv: [], idx: [] });
+      const s = by.get(m),
+        n = s.at.length / 3;
+      corners.forEach(([x, y, h], i) => {
+        s.at.push(x, h, y);
+        s.uv.push(...uv[i]);
+      });
+      for (let i = 1; i + 1 < corners.length; i++) s.idx.push(n, n + i, n + i + 1);
+    },
+    done(z, id, shadow = true) {
+      for (const [m, s] of by) {
+        const g = new THREE.BufferGeometry();
+        g.setAttribute('position', new THREE.Float32BufferAttribute(s.at, 3));
+        g.setAttribute('uv', new THREE.Float32BufferAttribute(s.uv, 2));
+        g.setIndex(s.idx);
+        g.computeVertexNormals();
+        const b = new THREE.Mesh(g, m);
+        b.name = part;
+        b.position.y = z;
+        b.castShadow = shadow;
+        b.receiveShadow = true;
+        if (id) tag(b, id);
+        G.add(b);
+      }
+    },
+  };
+}
+/**
+ * The drawn walls of a level (type "wall"), up to `most` high: each side with its finish, which goes round the ends
+ * and into the openings up to the middle of the wall; the skirting boards; and the glass of the windows drawn with no
+ * model.
+ */
+function drawnWalls(b, z, most, wm) {
+  if (!b.drawn) return;
+  for (const w of b.drawn.walls) {
+    const it = w.item,
+      out = sheets(),
+      side = s => (it[s] ? finish(it[s]) : wm),
+      by = { left: side('left'), right: side('right') },
+      top = it.topFinish ? finish(it.topFinish) : null;
+    part = 'wall';
+    cellFaces(w.halves(), { length: w.path.length, capped: w.capped, most }, (what, corners, uv, s) =>
+      out.add((what === 'top' && top) || by[s], corners, uv),
+    );
+    for (const k of w.skirting) {
+      const m = k.material ? finish(k.material) : by[k.side];
+      cellFaces(k.cells, { length: w.path.length, most }, (_, corners, uv) => out.add(m, corners, uv));
+    }
+    out.done(z, w.id);
+  }
+  b.openings.forEach((o, k) => {
+    if (!o.glass || o.bot >= most || (R[o.id].model && !wantModel(R[o.id].model).failed)) return;
+    const out = sheets();
+    part = `${o.id} glass`;
+    for (const w of b.drawn.walls)
+      cellFaces(gapCells(w.cells, k), { most }, (what, corners, uv) => {
+        if (what === 'left' || what === 'right') out.add(GLASS(), corners, uv);
+      });
+    out.done(z, null, false);
+  });
+}
+const GLASS = () => mat('#9cc7de', { transparent: true, opacity: 0.35, roughness: 0.05, metalness: 0.2 });
 // lights of the night view, filled while building
 let lamps = [];
 // what the loop draws next: `redraw()` asks for frames after anything that changes the picture
@@ -415,32 +562,70 @@ function wantModel(key) {
   return e;
 }
 const FACE_Y = { 'y+': 0, 'x+': Math.PI / 2, 'y-': Math.PI, 'x-': -Math.PI / 2 };
-/** A model in the object's box: as big as fits (its proportions kept), on its floor plus z, its front to facing. */
+/**
+ * A model in a box w × d × h with its foot at (x, y) of the plan, z high: as big as fits, its proportions kept, or
+ * with `stretch` filling the box whatever they are; `mirror` swaps its left and right. The group, or null when the
+ * model has no size.
+ */
+function putModel(src, { x, y, z, w, d, h, turn = 0, stretch, mirror, name }) {
+  const inner = src.clone(true),
+    bb = new THREE.Box3().setFromObject(inner),
+    sz = bb.getSize(new THREE.Vector3()),
+    dims = [sz.x, sz.y, sz.z];
+  if (!(stretch ? Math.max(...dims) > 0 : Math.min(...dims) > 0)) return null;
+  inner.position.set(-(bb.min.x + bb.max.x) / 2, -bb.min.y, -(bb.min.z + bb.max.z) / 2);
+  const o = new THREE.Group(),
+    one = Math.min(w / sz.x, d / sz.z, h / sz.y),
+    // a flat model (a picture on a wall) has no thickness to stretch
+    fit = (to, size) => (size > 1e-6 ? to / size : 1),
+    k = stretch ? [fit(w, sz.x), fit(h, sz.y), d ? fit(d, sz.z) : (fit(w, sz.x) + fit(h, sz.y)) / 2] : [one, one, one];
+  o.add(inner);
+  o.scale.set(mirror ? -k[0] : k[0], k[1], k[2]);
+  o.rotation.y = turn;
+  o.position.set(x, z, y);
+  o.name = name;
+  o.traverse(m => {
+    if (m.isMesh) m.userData.shared = true; // its geometry belongs to the loaded model: not disposed on a rebuild
+  });
+  G.add(o);
+  return o;
+}
+/** A model in the object's box, on its floor plus z, its front to facing. */
 function placeModel(r, src, z) {
   const [x0, y0, x1, y1] = partsBox(r, box(r)),
     f = r.facing || 'y+',
     side = f[0] === 'x',
-    across = side ? y1 - y0 : x1 - x0,
-    deep = side ? x1 - x0 : y1 - y0;
-  const inner = src.clone(true),
-    bb = new THREE.Box3().setFromObject(inner),
-    sz = bb.getSize(new THREE.Vector3());
-  if (!(sz.x > 0 && sz.y > 0 && sz.z > 0)) return false;
-  inner.position.set(-(bb.min.x + bb.max.x) / 2, -bb.min.y, -(bb.min.z + bb.max.z) / 2);
-  const o = new THREE.Group();
-  o.add(inner);
-  o.scale.setScalar(Math.min(across / sz.x, deep / sz.z, heightOf(r) / sz.y));
-  o.rotation.y = (FACE_Y[f] || 0) - (turnOf(r) * Math.PI) / 180;
-  o.position.set((x0 + x1) / 2, z + (Number(r.z) || 0), (y0 + y1) / 2);
-  o.name = `${r.id} model ${r.model}`;
-  o.traverse(m => {
-    if (m.isMesh) {
-      m.userData.id = r.id;
-      m.userData.shared = true; // its geometry belongs to the loaded model: not disposed on a rebuild
-    }
+    o = putModel(src, {
+      x: (x0 + x1) / 2,
+      y: (y0 + y1) / 2,
+      z: z + (Number(r.z) || 0),
+      w: side ? y1 - y0 : x1 - x0,
+      d: side ? x1 - x0 : y1 - y0,
+      h: heightOf(r),
+      turn: (FACE_Y[f] || 0) - (turnOf(r) * Math.PI) / 180,
+      stretch: r.stretch,
+      mirror: r.mirror,
+      name: `${r.id} model ${r.model}`,
+    });
+  o?.traverse(m => {
+    if (m.isMesh) m.userData.id = r.id;
   });
-  G.add(o);
-  return true;
+  return !!o;
+}
+/** The model of a door or a window, filling its opening; false while it loads and when it has none. */
+function openingModel(r, room, z, bot, top) {
+  const e = r.model ? wantModel(r.model) : null,
+    at = e && e.scene && openingPlace(r, room);
+  return (
+    !!at &&
+    !!putModel(e.scene, {
+      ...{ x: at.x, y: at.y, z: z + bot, w: at.w, d: r.depth, h: top - bot },
+      turn: (-at.rot * Math.PI) / 180,
+      stretch: true,
+      mirror: r.mirror,
+      name: `${r.id} leaf model ${r.model}`,
+    })
+  );
 }
 const tag = (m, id) => {
   if (!m) return;
@@ -487,7 +672,7 @@ function build() {
     if (b && s.id) b.userData.id = s.id;
   }
   const wm = finish(d.wall || 'wall'),
-    glass = mat('#9cc7de', { transparent: true, opacity: 0.35, roughness: 0.05, metalness: 0.2 }),
+    glass = GLASS(),
     beam = finish(d.beam || 'beam');
   let ground = null;
   shown.forEach((lv, li) => {
@@ -504,14 +689,25 @@ function build() {
       .filter(r => isOutdoor(r) && here(r))
       .sort((p, q) => area(q) - area(p))
       .forEach((r, k) => {
-        const [a, bb, c, e] = box(r);
-        grounds.push({ x0: a, x1: c, y0: bb, y1: e, top: 0.025 + k * 0.004 });
-        tag(cube(a, c, z, z + 0.025 + k * 0.004, bb, e, finish(floorOf(r, H))), r.id);
+        const [a, bb, c, e] = box(r),
+          // the floor of a room with drawn walls is 1 cm high: an area that reaches it stays under it
+          under = b.shapes.some(s => {
+            const q = box(b.rooms[s.o]);
+            return q[0] < c && q[2] > a && q[1] < e && q[3] > bb;
+          }),
+          top = under ? Math.min(0.008, 0.002 + k * 0.001) : 0.025 + k * 0.004;
+        grounds.push({ r, top });
+        const m = finish(floorOf(r, H));
+        tag(r.points || r.rot % 90 ? patch(outlineOf(r), z, z + top, m) : cube(a, c, z, z + top, bb, e, m), r.id);
       });
     // the top of what a piece stands on: a room's floor, else the outdoor area on top, else the ground
     const inside = (q, x, y) => x >= q.x0 && x <= q.x1 && y >= q.y0 && y <= q.y1;
     const floorAt = (x, y) =>
-      b.floors.some(q => inside(q, x, y)) ? 0.06 : (grounds.findLast(q => inside(q, x, y)) || { top: 0 }).top;
+      b.floors.some(q => inside(q, x, y))
+        ? 0.06
+        : b.shapes.some(q => insideOf(b.rooms[q.o], x, y))
+          ? 0.01
+          : (grounds.findLast(q => insideOf(q.r, x, y)) || { top: 0 }).top;
     // floors and ceilings, already cut for L shapes; door thresholds included
     for (const q of b.floors) {
       part = 'floor';
@@ -527,13 +723,30 @@ function build() {
           cube(q.x0, q.x1, z + CH[q.o] - 0.03, z + CH[q.o], q.y0, q.y1, finish(r.ceilingFinish), false);
       }
     }
+    // the same for the rooms with drawn walls, whatever their outline: the smaller one, last, sits on top
+    b.shapes.forEach((q, k) => {
+      const r = b.rooms[q.o],
+        up = q.under ? 0.01 : 0.01 + Math.min(k, 30) * 0.0003;
+      part = 'floor';
+      tag(patch(q.points, z > 0 ? z - 0.12 : z, z + up, finish(floorOf(r, H))), r.id);
+      if (!roof || q.under || (r.vaulted && roofs.length)) return;
+      part = `${r.id} ceiling`;
+      patch(q.points, z + CH[q.o], z + CH[q.o] + 0.12, finish(d.ceiling || 'ceiling'));
+      if (r.ceilingFinish) patch(q.points, z + CH[q.o] - 0.03, z + CH[q.o], finish(r.ceilingFinish));
+    });
     // objects: a plain block, or the parts of a piece of furniture (src/furniture.js)
     for (const r of all.filter(r => isObject(r) && here(r) && !LY.hidden(r))) {
       part = 'object';
       const z = lv + floorAt(r.x, r.y);
       if (r.model) {
         const e = wantModel(r.model);
-        if (e.scene && placeModel(r, e.scene, z)) continue;
+        if (e.scene && placeModel(r, e.scene, z)) {
+          // a lamp drawn by a model shines where its kind has the light
+          if (LY.night && r.kind)
+            for (const p of furnitureParts(r, partsBox(r, box(r))))
+              if (p.glow && lamps.length < 400) lamps.push({ r, p, z });
+          continue;
+        }
       }
       const t = turnOf(r);
       if (!r.kind || r.kind === 'box') {
@@ -564,7 +777,15 @@ function build() {
       else if (r.target) aim(r, made, z);
     }
     // door leaves
-    for (const dr of all.filter(r => isDoor(r) && here(r))) leaf(dr, doorHeight(dr), z);
+    for (const dr of all.filter(r => isDoor(r) && here(r))) {
+      // on a drawn wall a door stands on the floor of its rooms, 1 cm high; elsewhere floors are 6 cm high
+      const foot = b.doors[dr.id] && b.doors[dr.id].drawn ? 0.01 : 0.06;
+      if (!openingModel(dr, null, z, foot, doorHeight(dr))) leaf(dr, doorHeight(dr), z);
+    }
+    const most = capped ? 1.1 : Infinity;
+    for (const op of b.ops)
+      if (op.kind === 'window' && op.bot < most) openingModel(R[op.id], byId[R[op.id].room], z, op.bot, op.top);
+    drawnWalls(b, z, most, wm);
     // walls: whole, or around a door or window opening
     for (const w of b.walls) {
       part = w.op ? `wall at ${w.op.id}` : 'wall';
@@ -590,7 +811,8 @@ function build() {
         piece(op.top, Math.min(op.top + 0.2, h), beam);
         piece(op.top + 0.2, h, glass);
       } else piece(Math.min(op.top, h), h);
-      if (op.glass && !capped) piece(op.bot, Math.min(op.top, h), glass);
+      const framed = R[op.id].model && !wantModel(R[op.id].model).failed;
+      if (op.glass && !capped && !framed) piece(op.bot, Math.min(op.top, h), glass);
       // an open side closed with glass: frames every 1.5 m under the beam (on the same grid on every piece of it)
       if (op.clere && op.glass && !capped) {
         const alongX = w.x1 - w.x0 >= w.y1 - w.y0,
@@ -892,7 +1114,9 @@ function labels(L, byId) {
     const s = document.createElement('span');
     s.textContent = r.name;
     LB.append(s);
-    return { r, s, v: new THREE.Vector3(r.x, levelOf(r, byId) + 0.3, r.y) };
+    // the middle of the room, or of the widest part of it when it has another shape
+    const [x0, y0, x1, y1] = innerBox(r);
+    return { r, s, v: new THREE.Vector3((x0 + x1) / 2, levelOf(r, byId) + 0.3, (y0 + y1) / 2) };
   });
 }
 function placeLabels() {
@@ -987,6 +1211,11 @@ const PLACES = [
   ],
   GLANCES = [-0.25, 0, 0.25].flatMap(pitch => [-0.5, -0.25, 0, 0.25, 0.5].map(yaw => [yaw, pitch])),
   UP = new THREE.Vector3(0, 1, 0);
+/** Whether a mesh is of a door leaf, or of the model of a door or a window. */
+function isLeaf(o) {
+  for (let q = o; q && q !== G; q = q.parent) if (/ leaf\b/.test(q.name)) return true;
+  return false;
+}
 /**
  * Walks into a room and looks across it from one corner: `from` is 'x-y-' (the default), 'x+y-', 'x-y+' or 'x+y+'.
  * From x-y- the walls x+ and y+ are in view; from x+y+, the other two.
@@ -1002,7 +1231,7 @@ function enter(id, from = 'x-y-') {
   const lv = buildLevel(H, Object.values(R).filter(onPlan), z),
     pieces = lv ? lv.floors.filter(q => lv.rooms[q.o] && lv.rooms[q.o].id === id) : [],
     big = pieces.sort((p, q) => (q.x1 - q.x0) * (q.y1 - q.y0) - (p.x1 - p.x0) * (p.y1 - p.y0))[0];
-  const [a, b, c, e] = big ? [big.x0, big.y0, big.x1, big.y1] : box(r);
+  const [a, b, c, e] = big ? [big.x0, big.y0, big.x1, big.y1] : innerBox(r);
   view = 'inside';
   inside = id;
   viewPicker();
@@ -1022,7 +1251,7 @@ function enter(id, from = 'x-y-') {
     if (!o.isMesh || o.material.transparent) return;
     solids.push(o);
     const it = R[o.userData.id];
-    if (it ? !isRoom(it) && !isOutdoor(it) : / leaf\b/.test(o.name || o.parent.name)) things.push(o);
+    if (it ? !isRoom(it) && !isOutdoor(it) && !isWall(it) : isLeaf(o)) things.push(o);
   });
   const bodies = things.map(o => new THREE.Box3().setFromObject(o));
   let best = null;
@@ -1100,6 +1329,27 @@ function outsidePanel(s, pn) {
       lightbox();
     });
 }
+/** The colour of a finish, or a piece of its picture, as a CSS background. */
+const swatch = m =>
+  m.image
+    ? `background:url('${esc(m.image.split('/').map(encodeURIComponent).join('/'))}') center/cover`
+    : `background:${m.pattern === 'relief' ? '#a39b8f' : COLOR.test(m.color || '') ? m.color : '#ccc'}`;
+/** What the panel says of a room, an area or a piece: its size, its floor and its ceiling. */
+function areaFacts(r) {
+  const [a, b, c, e] = box(r),
+    m = MAT[floorOf(r, H)] || {};
+  return `${f2(c - a)} × ${f2(e - b)} m · ${esc(m.name || floorOf(r, H))}${m.source ? ` (${esc(m.source)})` : ''}${isRoom(r) ? ` · ${esc(T.ceiling)} ${f2(ceilingOf(r, H))} m` : ''}`;
+}
+/** And of a drawn wall: its length, height, thickness and the finish of each side. */
+function wallFacts(r) {
+  const up = r.height || (H.defaults || {}).ceilingHeight || 2.8,
+    of = k => esc((MAT[k] || {}).name || k);
+  return [
+    `${f2(wallPath(r).length)} × ${f2(up)}${r.heightTo ? `–${f2(r.heightTo)}` : ''} m`,
+    `${esc(T.thickness.toLowerCase())} ${f2(r.thickness || wallThickness(H))} m`,
+    ...['left', 'right'].filter(k => r[k]).map(k => `${esc(T.wallSides[k].toLowerCase())}: ${of(r[k])}`),
+  ].join(' · ');
+}
 function panel() {
   const r = sel && R[sel],
     pn = $('#pn');
@@ -1107,29 +1357,24 @@ function panel() {
   if (out) return outsidePanel(out, pn);
   const used = new Set(
     Object.values(R)
-      .filter(x => onPlan(x) && (isRoom(x) || isOutdoor(x)))
-      .map(x => floorOf(x, H)),
+      .filter(onPlan)
+      .flatMap(x => (isRoom(x) || isOutdoor(x) ? [floorOf(x, H)] : isWall(x) ? [x.left, x.right] : [])),
   );
   if (!r) {
     pn.innerHTML = `<h2>${esc(house.name || T.theHouse)}</h2><p class="mu">${esc(T.tapRoom)}</p><div id="lyr-slot"></div><div id="vid-slot"></div><div class="grow"></div>
     <details class="sec foot" id="from"><summary>${esc(T.whereFrom)}</summary><div class="sb"><ul><li>${esc(T.fromPlan)}</li><li>${esc(T.fromRoom)}</li><li>${esc(T.fromHouse)}</li></ul>
     <div class="lg">${[...used]
       .filter(k => MAT[k])
-      .map(
-        k =>
-          `<span><i style="background:${MAT[k].pattern === 'relief' ? '#a39b8f' : COLOR.test(MAT[k].color || '') ? MAT[k].color : '#ccc'}"></i>${esc(MAT[k].name || k)}</span>`,
-      )
+      .map(k => `<span><i style="${swatch(MAT[k])}"></i>${esc(MAT[k].name || k)}</span>`)
       .join('')}</div></div></details>`;
     keepOpen($('#from'), 'from', false);
     $('#lyr-slot').replaceWith(lyBox);
     if (VL) $('#vid-slot').replaceWith(VL.el);
     return;
   }
-  const [a, b, c, e] = box(r),
-    ps = r.photos || [],
-    m = MAT[floorOf(r, H)] || {};
+  const ps = r.photos || [];
   const win = Object.values(R).filter(j => isWindow(j) && j.room === r.id);
-  pn.innerHTML = `<h2>${esc(r.name)}</h2><p class="mu">${f2(c - a)} × ${f2(e - b)} m · ${esc(m.name || floorOf(r, H))}${m.source ? ` (${esc(m.source)})` : ''}${isRoom(r) ? ` · ${esc(T.ceiling)} ${f2(ceilingOf(r, H))} m` : ''}</p>
+  pn.innerHTML = `<h2>${esc(r.name || T.types[r.type] || r.id)}</h2><p class="mu">${isWall(r) ? wallFacts(r) : areaFacts(r)}</p>
   <div class="bts">${isRoom(r) ? `<button class="pri" id="b-in">${esc(T.walkIn)}</button>` : ''}<button id="b-out">${esc(T.outside)}</button>${isOutdoor(r) ? streetViewButton() : ''}</div>
   ${
     variantsOf(r).length

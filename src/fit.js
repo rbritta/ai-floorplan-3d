@@ -9,17 +9,19 @@ import {
   buildLevels,
   ceilingOf,
   doorHeight,
-  doorLine,
   index,
   isDoor,
+  isDrawn,
+  isFreeWindow,
   isObject,
   isRoom,
+  isWall,
   isWindow,
   levelOf,
   onPlan,
+  openingPlace,
   r3,
   wallThickness,
-  windowLine,
   fmt,
 } from './core.js';
 import { FURNITURE, furnitureParts, heightOf, kindOf, partsBox, turnOf } from './furniture.js';
@@ -161,11 +163,16 @@ function leafAt(l, deg) {
   };
 }
 
-/** The stretch of a door's line a part stands in front of, between `near` and `far` from the line; null for none. */
-function shadow(r, line, near, far) {
-  const v = line.o === 'v';
+/**
+ * The stretch of an opening a part stands in front of, between `near` and `far` from its line, measured along it from
+ * its middle; null for none. Across, above 0 is the side to the right of someone going the way of its rot.
+ */
+function shadow(r, at, near, far) {
+  const a = (at.rot * Math.PI) / 180,
+    cos = Math.cos(a),
+    sin = Math.sin(a);
   // the part's outline cut to the band in front of the wall
-  let pts = corners(r).map(([x, y]) => (v ? [y, x - line.c] : [x, y - line.c]));
+  let pts = corners(r).map(([x, y]) => [(x - at.x) * cos + (y - at.y) * sin, -(x - at.x) * sin + (y - at.y) * cos]);
   for (const inside of [p => p[1] - near, p => far - p[1]]) {
     const cut = [];
     for (let i = 0; i < pts.length; i++) {
@@ -179,20 +186,51 @@ function shadow(r, line, near, far) {
     pts = cut;
   }
   if (!pts.length) return null;
-  const at = pts.map(p => p[0]),
-    lo = Math.max(line.a, Math.min(...at)),
-    hi = Math.min(line.b, Math.max(...at));
+  const along = pts.map(p => p[0]),
+    lo = Math.max(-at.w / 2, Math.min(...along)),
+    hi = Math.min(at.w / 2, Math.max(...along));
   return hi - lo > 0.01 ? [lo, hi] : null;
 }
-/** The widest free stretch of a line, with the taken ones out of it. */
-function widest(line, taken) {
+/** How much of an opening (openingPlace) the box of an item stands in front of, up to `reach` from its line, in metres. */
+export function inFrontOf(item, at, reach) {
+  const s = shadow(rect(...box(item)), at, -reach, reach);
+  return s ? s[1] - s[0] : 0;
+}
+/** The widest free stretch of an opening `w` wide, with the taken ones out of it. */
+function widest(w, taken) {
   let free = 0,
-    at = line.a;
+    at = -w / 2;
   for (const [lo, hi] of [...taken].sort((p, q) => p[0] - q[0])) {
     free = Math.max(free, lo - at);
     at = Math.max(at, hi);
   }
-  return Math.max(free, line.b - at);
+  return Math.max(free, w / 2 - at);
+}
+/** A cell of a drawn wall as a rectangle that goes the way of the wall there. */
+function cellRect(c) {
+  let way = [1, 0],
+    long = 0;
+  c.pts.forEach((p, i) => {
+    const q = c.pts[(i + 1) % c.pts.length],
+      l = Math.hypot(q[0] - p[0], q[1] - p[1]);
+    if ((c.tags[i] === 'left' || c.tags[i] === 'right') && l > long) {
+      long = l;
+      way = [(q[0] - p[0]) / l, (q[1] - p[1]) / l];
+    }
+  });
+  const v = [-way[1], way[0]],
+    a = c.pts.map(p => p[0] * way[0] + p[1] * way[1]),
+    b = c.pts.map(p => p[0] * v[0] + p[1] * v[1]),
+    mid = l => (Math.min(...l) + Math.max(...l)) / 2,
+    half = l => (Math.max(...l) - Math.min(...l)) / 2;
+  return {
+    x: mid(a) * way[0] + mid(b) * v[0],
+    y: mid(a) * way[1] + mid(b) * v[1],
+    u: way,
+    v,
+    hu: half(a),
+    hv: half(b),
+  };
 }
 
 /**
@@ -203,7 +241,7 @@ function widest(line, taken) {
 export function fitProblems(house, items) {
   const out = [],
     list = items.filter(
-      r => r && r.id != null && TYPES[r.type] && (isWindow(r) || [r.x, r.y, r.w].every(Number.isFinite)),
+      r => r && r.id != null && TYPES[r.type] && (isWindow(r) || isWall(r) || [r.x, r.y, r.w].every(Number.isFinite)),
     ),
     idx = index(list),
     builds = buildLevels(house, list),
@@ -240,6 +278,10 @@ export function fitProblems(house, items) {
       if (w.x0 >= x1 || w.x1 <= x0 || w.y0 >= y1 || w.y1 <= y0) continue;
       most = Math.max(most, into(p.whole, rect(w.x0, w.y0, w.x1, w.y1)));
     }
+    for (const w of b && b.drawn ? b.drawn.walls : [])
+      for (const c of w.cells)
+        if (c.spans.some(s => Math.max(...s.hi) > p.z0 + 0.01 && Math.min(...s.lo) < p.z1 - 0.01))
+          most = Math.max(most, into(p.whole, cellRect(c)));
     if (most > TOUCH)
       add(p.id, 'object-in-wall', `${cm(most)} cm into a wall: place puts it against the wall's face`, {
         dist: r3(most),
@@ -250,7 +292,7 @@ export function fitProblems(house, items) {
     if (!isDoor(d) || !onPlan(d) || !(d.w > 0)) continue;
     const level = levelOf(d, idx),
       top = doorHeight(d) - 0.05,
-      line = doorLine(d),
+      at = openingPlace(d),
       reach = d.w + T + STEP_OUT,
       near = standing.filter(
         p =>
@@ -281,10 +323,10 @@ export function fitProblems(house, items) {
     for (const side of [-1, 1]) {
       const [from, to] = side < 0 ? [-T / 2 - STEP_OUT, -T / 2] : [T / 2, T / 2 + STEP_OUT],
         by = near
-          .map(p => ({ id: p.id, at: low(p).flatMap(a => [shadow(a.r, line, from, to)].filter(Boolean)) }))
+          .map(p => ({ id: p.id, at: low(p).flatMap(a => [shadow(a.r, at, from, to)].filter(Boolean)) }))
           .filter(p => p.at.length),
         free = widest(
-          line,
+          d.w,
           by.flatMap(p => p.at),
         );
       if (free < need - 0.005 && (!worst || free < worst.free)) worst = { free, by: by.map(p => p.id) };
@@ -299,22 +341,32 @@ export function fitProblems(house, items) {
   }
 
   for (const j of list) {
-    const room = isWindow(j) && onPlan(j) ? idx[j.room] : null;
-    if (!room || !isRoom(room)) continue;
-    const line = windowLine(j, room),
-      ceiling = ceilingOf(room, house),
+    if (!isWindow(j) || !onPlan(j)) continue;
+    const free = isFreeWindow(j),
+      room = free ? null : idx[j.room];
+    if (!free && (!room || !isRoom(room))) continue;
+    const at = openingPlace(j, room),
+      ceiling = room ? ceilingOf(room, house) : (house.defaults || {}).ceilingHeight || 2.8,
       sill = j.sill ?? 0.9,
       t = j.top ?? 2.2,
-      top = t < 0 ? ceiling + t : t,
-      far = (j.wall || 'x+')[1] === '+';
-    if (!line || !(top > sill) || !(line.b > line.a)) continue;
+      top = t < 0 ? ceiling + t : t;
+    if (!at || !(top > sill) || !(at.w > 0)) continue;
+    // the side the room is on; a window by itself may be covered from either
+    const wall = j.wall || 'x+',
+      sides = free ? [-1, 1] : [(wall[1] === '+') === (wall[0] === 'y') ? -1 : 1],
+      half = free || isDrawn(room) ? T / 2 : 0;
     for (const p of solids) {
       // glass lets the light in, and a shower is a tray and a pipe
-      if (p.level !== levelOf(room, idx) || ['glass', 'shower'].includes(p.kind)) continue;
-      const s = shadow(p.whole, line, far ? -0.3 : -0.01, far ? 0.01 : 0.3),
-        up = Math.min(p.z1, top) - Math.max(p.z0, sill);
-      if (!s || up <= 0) continue;
-      const share = ((s[1] - s[0]) * up) / ((line.b - line.a) * (top - sill));
+      if (p.level !== levelOf(j, idx) || ['glass', 'shower'].includes(p.kind)) continue;
+      const up = Math.min(p.z1, top) - Math.max(p.z0, sill);
+      if (up <= 0) continue;
+      const wide = Math.max(
+          ...sides.map(k => {
+            const s = shadow(p.whole, at, k < 0 ? -0.3 - half : -0.01, k < 0 ? 0.01 : 0.3 + half);
+            return s ? s[1] - s[0] : 0;
+          }),
+        ),
+        share = (wide * up) / (at.w * (top - sill));
       if (share >= 0.5)
         add(p.id, 'window-covered', `it stands in front of ${Math.round(share * 100)}% of window ${j.id}`, {
           other: j.id,

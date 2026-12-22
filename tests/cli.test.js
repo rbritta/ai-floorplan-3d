@@ -954,6 +954,46 @@ test('a lock with this process number that this process does not hold is left ov
   assert.ok(Date.now() - t0 < 2000);
 });
 
+test('a lock whose holder just finished is not taken from the next one, not even for a moment', () => {
+  const f = path.join(tmp, 'counter.json'),
+    lock = f + '.lock',
+    GONE = 999999991,
+    NEXT = 999999992,
+    holder = (pid, token) => JSON.stringify({ pid, host: os.hostname(), token, at: 0 });
+  fs.writeFileSync(lock, holder(GONE, 'first'));
+  const { kill } = process,
+    { renameSync, rmSync } = fs,
+    touched = [];
+  let asked = 0;
+  // the lock is read while the first process has it; by the time that process is looked for, it has finished and
+  // gone, and the next one holds the lock
+  process.kill = pid => {
+    if (pid === GONE) {
+      fs.writeFileSync(lock, holder(NEXT, 'second'));
+      throw Object.assign(new Error('gone'), { code: 'ESRCH' });
+    }
+    if (++asked === 3) rmSync(lock); // the next one finishes too
+    return true;
+  };
+  const held = () => fs.existsSync(lock) && JSON.parse(fs.readFileSync(lock, 'utf8')).token === 'second';
+  fs.renameSync = (a, b) => (a === lock && held() && touched.push('moved'), renameSync(a, b));
+  fs.rmSync = (a, o) => (a === lock && held() && touched.push('removed'), rmSync(a, o));
+  try {
+    assert.equal(
+      withLock(f, () => asked),
+      3,
+    );
+  } finally {
+    process.kill = kill;
+    Object.assign(fs, { renameSync, rmSync });
+  }
+  assert.deepEqual(touched, []);
+  assert.deepEqual(
+    fs.readdirSync(tmp).filter(x => x.startsWith('counter.json.')),
+    [],
+  );
+});
+
 test('furniture lists kinds and presets; place puts a piece against a wall, facing into the room', async () => {
   const d = copyOf('furnish');
   const list = await jsonIn(d, 'furniture');
@@ -1218,8 +1258,9 @@ test('the small print of add, set, place and import: what is refused says what t
     runIn(d, 'add', 'window', 'wx', 'room=living', 'wall=x-', 'x0=1', 'x1=2', 'y0=3', 'y1=4'),
     /a window is told along its wall/,
   );
-  // a door stands on a wall along x or along y; a count is a whole number; an angle is not centimetres
-  await assert.rejects(runIn(d, 'set', 'd-bedroom', 'rot=45'), /a door's rot is 0 .* or 90/);
+  // a door turned 45° needs a drawn wall that goes that way; a count is a whole number; an angle is not centimetres
+  const turned = await jsonIn(d, 'set', 'd-bedroom', 'rot=45');
+  assert.match(JSON.stringify(turned.problems), /turned 45°, it needs a drawn wall/);
   await runIn(d, 'set', 'd-bedroom', 'rot=180');
   await runIn(d, 'place', 'wr', 'wardrobe', 'room=bedroom', 'wall=x+');
   await assert.rejects(runIn(d, 'set', 'wr', 'opens=slide', 'leaves=2.5'), /leaves is a whole number/);

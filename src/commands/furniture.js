@@ -23,11 +23,13 @@ import {
   holes,
   isDoor,
   onPlan,
-  doorLine,
+  openingPlace,
   doorHeight,
+  isFreeWindow,
+  sideLine,
 } from '../core.js';
 import { FURNITURE, PRESETS, LAYERS, KINDS, FACINGS, layerOf, heightOf, turnOf } from '../furniture.js';
-import { overlapsOf } from '../fit.js';
+import { inFrontOf, overlapsOf } from '../fit.js';
 import { pairs } from './plan.js';
 import { readModels } from '../models.js';
 
@@ -104,9 +106,16 @@ function coversWindows(house, items, room, wall, me) {
     out = [];
   if (/rug$/.test(me.kind) || me.kind === 'curtain') return out;
   for (const w of items) {
-    if (!isWindow(w) || w.room !== room.id || (w.wall || 'x+') !== wall) continue;
+    if (!isWindow(w)) continue;
+    const free = isFreeWindow(w);
+    if (!free && (w.room !== room.id || (w.wall || 'x+') !== wall)) continue;
     const l = windowLine(w, room);
     if (!l) continue;
+    if (free) {
+      // one placed by itself counts when it stands on that side of the room
+      const side = sideLine(room, wall);
+      if (l.o !== side.o || Math.abs(l.c - side.c) > 0.3 || levelOf(w) !== levelOf(room)) continue;
+    }
     const sill = w.sill ?? 0.9,
       top = (w.top ?? 2.2) < 0 ? ceilingOf(room, house) + w.top : (w.top ?? 2.2);
     if (Math.min(b, l.b) - Math.max(a, l.a) > 0.02 && Math.min(z1, top) > Math.max(z0, sill)) out.push(w.id);
@@ -121,15 +130,12 @@ function coversWindows(house, items, room, wall, me) {
 function blocksDoors(house, items, me) {
   if (/rug$/.test(me.kind) || me.kind === 'curtain') return [];
   const idx = index(items),
-    [x0, y0, x1, y1] = box(me),
     z0 = Number(me.z) || 0,
     reach = wallThickness(house) / 2 + 0.3;
   return items
     .filter(d => {
       if (!isDoor(d) || !onPlan(d) || !(d.w > 0) || levelOf(d, idx) !== levelOf(me, idx)) return false;
-      const l = doorLine(d),
-        [a, b, c0, c1] = l.o === 'v' ? [y0, y1, x0, x1] : [x0, x1, y0, y1];
-      return Math.min(b, l.b) - Math.max(a, l.a) > 0.05 && c1 > l.c - reach && c0 < l.c + reach && z0 < doorHeight(d);
+      return z0 < doorHeight(d) && inFrontOf(me, openingPlace(d), reach) > 0.05;
     })
     .map(d => d.id);
 }

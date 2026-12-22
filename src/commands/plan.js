@@ -5,6 +5,7 @@ import { byId, need, putItem, removeWithWindows, setFields, openBetween, fail } 
 import {
   TYPES,
   parseValue,
+  checkValue,
   build,
   holes,
   WALLS,
@@ -32,23 +33,37 @@ import {
   beside,
   fieldHint,
   ITEM_ID,
+  isWall,
+  isDrawn,
+  isFreeWindow,
+  isOutdoor,
+  onPlan,
+  outlineOf,
+  fromOutline,
+  pointsText,
+  nearestDrawnWall,
+  wallPath,
 } from '../core.js';
+import { buildWalls, goodWall, inPolygon } from '../walls.js';
 import { layerOf } from '../furniture.js';
 import { fitProblems } from '../fit.js';
 import { targets, groupsOf } from './groups.js';
 import { readModels } from '../models.js';
 
 const EDGE_KEYS = ['x0', 'y0', 'x1', 'y1'];
-/** A floor= must be one of the materials the scenario sees (the house's and its own). */
+/** A floor= (or the side of a drawn wall) must be one of the materials the scenario sees (the house's and its own). */
 function knownFloor(fields, h) {
-  if (!('floor' in fields) || fields.floor === undefined) return;
   const mats = h.materials || {};
-  if (!Object.hasOwn(mats, fields.floor))
-    throw fail(
-      `no material "${fields.floor}"${fieldHint(String(fields.floor), Object.keys(mats))}: material <key> creates one; keys: ${Object.keys(mats).join(', ')}`,
-    );
+  for (const k of ['floor', 'left', 'right', 'topFinish'])
+    if (fields[k] !== undefined && !Object.hasOwn(mats, fields[k]))
+      throw fail(
+        `no material "${fields[k]}"${fieldHint(String(fields[k]), Object.keys(mats))}: material <key> creates one; keys: ${Object.keys(mats).join(', ')}`,
+      );
 }
-/** field=value words as an object. x0 y0 x1 y1 (the edges, as summary shows them) are numbers. */
+/**
+ * field=value words as an object. x0 y0 x1 y1 (the edges, as summary shows them) are numbers; outline, the corners of
+ * a room of any shape on the plan.
+ */
 export const pairs = list =>
   Object.fromEntries(
     list.map(p => {
@@ -61,6 +76,11 @@ export const pairs = list =>
         if (!Number.isFinite(n)) throw fail(`${k} is a coordinate in metres (got "${v}")`);
         return [k, n];
       }
+      if (k === 'outline') {
+        const pts = v === '' ? undefined : pointsText(v);
+        if (pts === null) throw fail(`outline is the corners on the plan: outline="0,0 4,0 4,3 0,3" (got "${v}")`);
+        return [k, pts];
+      }
       return [k, parseValue(k, v)];
     }),
   );
@@ -69,10 +89,22 @@ export const pairs = list =>
  * 90°). Edges not given keep the item's own; a new item needs all four.
  */
 export function fromEdges(fields, item = null, type = item && item.type) {
+  if ('outline' in fields) {
+    const { outline, ...rest } = fields;
+    if (!TYPES[type] || !(TYPES[type].room || TYPES[type].outdoor))
+      throw fail('outline is for rooms and outdoor areas');
+    if (['x', 'y', 'w', 'h', 'points', ...EDGE_KEYS].some(k => k in rest))
+      throw fail('give the outline or the centre and size, not both');
+    if (!outline) return { ...rest, points: undefined };
+    const p = checkValue('points', outline);
+    if (p) throw fail(p.replace('points', 'outline'));
+    return { rot: 0, ...rest, ...fromOutline(outline) };
+  }
   if (!EDGE_KEYS.some(k => k in fields)) return fields;
   // a door has no box of its own (the wall gives its depth) and a window is told along its wall
   if (type === 'door') throw fail('a door is its centre on the wall and its width (x= y= w=), not edges');
   if (type === 'window') throw fail('a window is told along its wall (center= w=), not by edges');
+  if (type === 'wall') throw fail('a wall goes from one point to another (from=0,0 to=4,0), it has no edges');
   if (['x', 'y', 'w', 'h'].some(k => k in fields))
     throw fail('give the edges (x0 y0 x1 y1) or the centre and size (x y w h), not both');
   // the rotation given in the same command counts: w and h swap by where the item ends up, not where it was
@@ -92,6 +124,8 @@ export function fromEdges(fields, item = null, type = item && item.type) {
 const itemLine = r => {
   // a file edited by hand may hold an item without its id or type: the list still shows it, validate says what it lacks
   const id = String(r.id ?? '(no id)');
+  if (isWall(r) && goodWall(r))
+    return `${id.padEnd(18)} wall        ${r.from.join(',')} to ${r.to.join(',')} (${fmt(wallPath(r).length)} m)${r.name ? `  ${r.name}` : ''}${r.onPlan === false ? '  [off the plan]' : ''}`;
   if (!isArea(r) || !Number.isFinite(r.x))
     return `${id.padEnd(18)} ${String(r.type).padEnd(11)} ${r.name}${r.onPlan === false ? '  [off the plan]' : ''}`;
   const [a, b, c, e] = box(r);
@@ -111,13 +145,15 @@ const itemLine = r => {
   return `${id.padEnd(18)} ${r.type.padEnd(11)} x ${r3(a)}–${r3(c)} y ${r3(b)}–${r3(e)} (${fmt(c - a)} × ${fmt(e - b)})  ${r.name}${what}`;
 };
 /**
- * Rotation of a door at (x, y): 90 when the nearest room edge on its level runs along y, otherwise 0; with the
- * distance to that edge. { rot, d }, or null with no room on its level.
+ * Rotation of a door at (x, y): 90 when the nearest room edge on its level runs along y, otherwise 0, or the way the
+ * nearest drawn wall goes; with the distance to that line. { rot, d }, or null with no wall on its level.
  */
 function nearestWall(items, { x, y, level = 0 }) {
   const byId = index(items);
-  let best = null;
-  for (const r of items.filter(r => isRoom(r) && [0, 90].includes(rot180(r)) && levelOf(r, byId) === (level || 0))) {
+  let best = nearestDrawnWall(items, { x, y, level });
+  for (const r of items.filter(
+    r => isRoom(r) && !isDrawn(r) && [0, 90].includes(rot180(r)) && levelOf(r, byId) === (level || 0),
+  )) {
     const [x0, y0, x1, y1] = box(r),
       cy = Math.min(Math.max(y, y0), y1),
       cx = Math.min(Math.max(x, x0), x1);
@@ -350,7 +386,12 @@ export default [
         }
         const item = need(c, args[0]),
           all = c.items.map(x => ({ ...x }));
-        if (isWindow(item)) {
+        if (isWall(item)) {
+          item.from = [r3(item.from[0] + dx), r3(item.from[1] + dy)];
+          item.to = [r3(item.to[0] + dx), r3(item.to[1] + dy)];
+          return;
+        }
+        if (isWindow(item) && !isFreeWindow(item)) {
           const l = windowLine(item, byId(c, item.room));
           if (!l) throw fail(`${item.id} is on ${item.room}, which does not exist`, 404);
           if (item.full) throw fail(`${item.id} takes the whole wall: it does not slide`);
@@ -483,8 +524,9 @@ export default [
     help: `creates an item (${Object.keys(TYPES).join(', ')})`,
     more:
       'Rooms, areas and objects need x y w h (the centre and the size), or the edges x0 y0 x1 y1 as summary shows\n' +
-      'them; a door needs x y (w 0.8 by default, and rot from the nearest wall: 90 on a wall along y); a window\n' +
-      'needs room= (wall x+ by default). An id is ASCII letters, digits, "-" and "_" (suite-2, not su\u00edte-2).',
+      'them; a room of another shape, outline="0,0 4,0 4,3 0,3", its corners in order. A door needs x y (w 0.8 by\n' +
+      'default, and rot from the nearest wall: 90 on a wall along y); a window needs room= (wall x+ by default), or\n' +
+      'x y like a door. A wall, where walls are drawn one by one, needs from=0,0 to=4,0. An id is ASCII letters, digits, "-" and "_" (suite-2, not su\u00edte-2).',
     args: [2, Infinity],
     run: ({ args, change, done, house }) => {
       const [type, id, ...rest] = args;
@@ -513,14 +555,19 @@ export default [
           throw fail(`${id} already exists (set changes it, remove takes it out)`, 409);
         }
         knownFloor(fields, houseFor(house().house, c));
+        const freeWindow = type === 'window' && !fields.room && Number.isFinite(fields.x) && Number.isFinite(fields.y);
         const base =
           type === 'door'
             ? { opens: 'swing', w: 0.8, rot: 0, side: 1, flip: false }
             : type === 'window'
-              ? { wall: 'x+', w: 1.2, sill: 0.9, top: 2.2 }
-              : { rot: 0 };
-        if (type === 'window' && !fields.room) throw fail('a window needs room=<room id>');
-        if (type === 'door' && fields.level === undefined && Number.isFinite(fields.x) && Number.isFinite(fields.y)) {
+              ? { ...(freeWindow ? { rot: 0 } : { wall: 'x+' }), w: 1.2, sill: 0.9, top: 2.2 }
+              : type === 'wall'
+                ? {}
+                : { rot: 0 };
+        if (type === 'window' && !fields.room && !freeWindow)
+          throw fail('a window needs room=<room id>, or x= and y= on a drawn wall');
+        const onWall = type === 'door' || freeWindow;
+        if (onWall && fields.level === undefined && Number.isFinite(fields.x) && Number.isFinite(fields.y)) {
           // a door where rooms of two storeys meet the spot: which floor is it on?
           const idx = index(c.items),
             [x0, y0] = [fields.x, fields.y];
@@ -539,13 +586,23 @@ export default [
             throw fail(`there are rooms of levels ${ls.join(' and ')} here: say which (level=${ls[ls.length - 1]})`);
           if (ls.length === 1 && ls[0]) fields.level = ls[0];
         }
-        if (type === 'door' && fields.rot === undefined && Number.isFinite(fields.x) && Number.isFinite(fields.y)) {
+        if (onWall && fields.rot === undefined && Number.isFinite(fields.x) && Number.isFinite(fields.y)) {
           const w = nearestWall(c.items, fields);
           far = !w || w.d > 0.3;
           base.rot = rot = far ? 0 : w.rot;
         }
         const order = Math.max(0, ...c.items.map(x => x.order || 0)) + 1;
-        putItem(c, { name: id, type, onPlan: true, photos: [], notes: '', order, ...base, ...fields, id });
+        putItem(c, {
+          ...(type === 'wall' ? {} : { name: id }),
+          type,
+          onPlan: true,
+          photos: [],
+          notes: '',
+          order,
+          ...base,
+          ...fields,
+          id,
+        });
         if (type === 'door') where = summaryData(houseFor(house().house, c), c.items).doors.find(x => x.id === id);
       });
       if (same) return done(`${id} is already there as given`, r);
@@ -553,8 +610,10 @@ export default [
         `${id} created` +
           (far
             ? ' (no room edge within 30 cm: rot 0 kept; validate says whether it stands on a wall)'
-            : rot === 90
-              ? ' (rot 90: on a wall along y)'
+            : rot
+              ? rot === 90
+                ? ' (rot 90: on a wall along y)'
+                : ` (rot ${rot}, as the wall there)`
               : '') +
           (where && where.between
             ? `, between ${where.between.join(' and ')}${where.level ? ` (level ${where.level})` : ''}`
@@ -562,6 +621,82 @@ export default [
         r,
         where ? { between: where.between, level: where.level } : {},
       );
+    },
+  },
+  {
+    name: 'walls-around',
+    group: 'Change',
+    writes: true,
+    usage: 'walls-around <room> [--thickness 0.15] [--height 2.8]',
+    help: 'draws the walls of a room of any shape, one item per side, outside its outline',
+    more:
+      'The room then keeps to its drawn walls: they no longer follow its rectangle, and each may be moved, curved (arc),\n' +
+      'given its own thickness, height and finish on each side (set <wall> left=white right=brick), or removed.\n' +
+      "A side where a drawn wall already stands (the neighbour's) gets none.",
+    args: [1, 1],
+    options: { thickness: 'number', height: 'number' },
+    run: ({ args, opts, change, done, house }) => {
+      const made = [];
+      const r = change(c => {
+        const room = need(c, args[0]);
+        if (!isRoom(room) && !isOutdoor(room)) throw fail(`${args[0]} is not a room or an outdoor area on the plan`);
+        const h = houseFor(house().house, c),
+          T = opts.thickness ?? wallThickness(h),
+          lvl = levelOf(room, index(c.items)),
+          pts = outlineOf(room),
+          n = pts.length;
+        const there = buildWalls(
+          c.items.filter(w => isWall(w) && onPlan(w) && levelOf(w) === lvl),
+          [],
+          { thickness: wallThickness(h) },
+        ).walls;
+        // each side moved out by half a wall; where two meet is the end of both
+        const side = i => {
+          const [a, b] = [pts[(i + n) % n], pts[(i + 1 + n) % n]],
+            l = Math.hypot(b[0] - a[0], b[1] - a[1]),
+            u = [(b[0] - a[0]) / l, (b[1] - a[1]) / l];
+          return { p: [a[0] + (u[1] * T) / 2, a[1] - (u[0] * T) / 2], u, b };
+        };
+        const corner = (s, q) => {
+          const cross = s.u[0] * q.u[1] - s.u[1] * q.u[0];
+          if (Math.abs(cross) < 0.02) return [s.b[0] + (s.u[1] * T) / 2, s.b[1] - (s.u[0] * T) / 2];
+          const t = ((q.p[0] - s.p[0]) * q.u[1] - (q.p[1] - s.p[1]) * q.u[0]) / cross;
+          return [s.p[0] + s.u[0] * t, s.p[1] + s.u[1] * t];
+        };
+        let k = 0;
+        const free = () => {
+          do k++;
+          while (byId(c, `${room.id}-w${k}`));
+          return `${room.id}-w${k}`;
+        };
+        const order = Math.max(0, ...c.items.map(x => x.order || 0));
+        for (let i = 0; i < n; i++) {
+          const s = side(i),
+            from = corner(side(i - 1), s),
+            to = corner(s, side(i + 1)),
+            mid = [(from[0] + to[0]) / 2, (from[1] + to[1]) / 2];
+          if (there.some(w => inPolygon(w.outline, ...mid))) continue;
+          const id = free();
+          putItem(c, {
+            id,
+            type: 'wall',
+            onPlan: true,
+            photos: [],
+            notes: '',
+            order: order + made.length + 1,
+            from,
+            to,
+            ...(opts.thickness ? { thickness: T } : {}),
+            ...(opts.height || room.ceilingHeight ? { height: opts.height ?? room.ceilingHeight } : {}),
+            ...(lvl ? { level: lvl } : {}),
+          });
+          made.push(id);
+        }
+        if (isRoom(room) && !isDrawn(room)) room.walls = 'drawn';
+      });
+      done(made.length ? `${made.length} walls around ${args[0]}: ${made.join(', ')}` : `${args[0]} has its walls`, r, {
+        walls: made,
+      });
     },
   },
   {
@@ -594,6 +729,9 @@ export default [
         const a = need(c, args[0]),
           o = need(c, args[1]),
           h = houseFor(house().house, c);
+        for (const x of [a, o])
+          if (isDrawn(x))
+            throw fail(`the walls of ${x.id} are drawn: remove the wall between them (items --type wall)`);
         if (isRoom(a) && isRoom(o) && !beside(a, o, wallThickness(h)))
           throw fail(`${args[0]} and ${args[1]} do not touch: there is no wall between them to open`);
         const b = build(h, c.items, levelOf(a, index(c.items)));

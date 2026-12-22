@@ -20,7 +20,9 @@ import {
   levelOf,
   index,
   checkItem,
+  checkValue,
   checkHouse,
+  fromOutline,
   cleanItem,
   fieldsOf,
   fieldHint,
@@ -183,9 +185,31 @@ function stale(lock, held) {
   return held ? age > LOCK_STALE_ELSEWHERE : age > 10000; // no owner written: give the writer 10 s
 }
 /**
+ * Removes a lock found stale; false when another process is at it. The holder that was read may have finished and
+ * gone in the meantime, and the lock be somebody else's by now: one process at a time looks again and removes it, and
+ * only the very lock that was found stale. So a lock somebody holds is never taken away, not even for a moment.
+ */
+function clearStale(lock, held) {
+  const guard = `${lock}.takeover`;
+  try {
+    fs.writeFileSync(guard, '', { flag: 'wx' });
+  } catch (e) {
+    if (e.code !== 'EEXIST' && !BUSY.has(e.code)) throw e;
+    // it is there for a millisecond: an old one was left by a process that died right then
+    if (Date.now() - fs.statSync(guard).mtimeMs > 10000) fs.rmSync(guard, { force: true });
+    return false;
+  }
+  try {
+    const now = readLock(lock);
+    if ((now && now.token) === (held && held.token) && stale(lock, now)) fs.rmSync(lock, { force: true });
+    return true;
+  } finally {
+    retry(() => fs.rmSync(guard, { force: true }));
+  }
+}
+/**
  * One try at taking `<file>.lock`; returns the token written in it when taken. The lock says which process holds it,
- * so a slow writer that is alive keeps it however long it takes. A stale lock is moved aside under a name of its own
- * before it is taken over, and only if it is still the one found stale: two takers never both get it.
+ * so a slow writer that is alive keeps it however long it takes.
  */
 function takeLock(lock) {
   const token = randomBytes(8).toString('hex');
@@ -200,19 +224,7 @@ function takeLock(lock) {
       if (e.code !== 'EEXIST' && !BUSY.has(e.code)) throw e;
       try {
         const held = readLock(lock);
-        if (!stale(lock, held)) return null;
-        const aside = `${lock}.${token}.stale`;
-        fs.renameSync(lock, aside);
-        const moved = readLock(aside);
-        if (held && moved && moved.token !== held.token) {
-          // someone else took it over in between: give it back
-          try {
-            fs.linkSync(aside, lock);
-          } catch {
-            // it was taken again meanwhile; that holder keeps it
-          }
-        }
-        fs.rmSync(aside, { force: true });
+        if (!stale(lock, held) || !clearStale(lock, held)) return null;
       } catch {
         // released or taken over between the calls: try again
       }
@@ -911,6 +923,14 @@ export function setFields(c, id, fields) {
     if (k === 'id') continue;
     if (v === undefined) delete next[k];
     else next[k] = v;
+  }
+  // a new outline brings its own size, unless one is given with it: then it is stretched to that
+  if (fields.points && !checkValue('points', fields.points) && fields.w === undefined && fields.h === undefined) {
+    const o = fromOutline(fields.points),
+      a = ((Number(next.rot) || 0) * Math.PI) / 180;
+    Object.assign(next, { w: o.w, h: o.h, points: o.points });
+    next.x += o.x * Math.cos(a) - o.y * Math.sin(a);
+    next.y += o.x * Math.sin(a) + o.y * Math.cos(a);
   }
   problems(checkItem(next), fields.type ? null : new Set([...Object.keys(fields), 'x', 'y', 'w', 'h', 'room']));
   if ('room' in fields || 'type' in fields) checkWindowRoom(c, next);

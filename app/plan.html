@@ -395,6 +395,9 @@
       .lbl:first-child {
         margin-top: 0;
       }
+      #w5 > .lbl {
+        margin-top: 16px;
+      }
       #ed {
         padding: 14px;
       }
@@ -724,6 +727,24 @@
       .wl.wn {
         fill: #79c0ff;
       }
+      /* a drawn wall: what is clicked, over the wall itself */
+      .wh {
+        fill: transparent;
+        stroke: transparent;
+        stroke-width: 6px;
+        vector-effect: non-scaling-stroke;
+        cursor: move;
+      }
+      .wall.sel .wh {
+        fill: #58a6ff;
+        stroke: #58a6ff;
+        stroke-width: 2px;
+      }
+      .wall.ov-add .wh,
+      .wall.ov-chg .wh {
+        stroke: #f5a524;
+        stroke-width: 2.5px;
+      }
       .lyr {
         position: relative;
       }
@@ -824,6 +845,7 @@
           <button id="b-room" class="pri" data-t="addRoom"></button>
           <button id="b-door" data-t="addDoor"></button>
           <button id="b-window" data-t="addWindow"></button>
+          <button id="b-wall" data-t="addWall"></button>
           <span class="sep"></span>
           <button id="b-copy" data-t="copy"></button>
         </div>
@@ -837,6 +859,10 @@
         <div class="card list" id="l3"></div>
         <div class="lbl"><span data-t="windows"></span> · <span id="n4">0</span></div>
         <div class="card list" id="l4"></div>
+        <div id="w5" hidden>
+          <div class="lbl"><span data-t="drawnWalls"></span> · <span id="n5">0</span></div>
+          <div class="card list" id="l5"></div>
+        </div>
         <div class="lbl"><span data-t="offPlan"></span> · <span id="n2">0</span></div>
         <div class="card list" id="l2"></div>
       </aside>

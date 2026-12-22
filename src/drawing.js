@@ -20,6 +20,19 @@ export const pieceSvg = (r, U) =>
     })
     .join('');
 
+/** Points on the plan as a closed SVG path, `U` units a metre. */
+export const outlinePath = (pts, U) => `M${pts.map(([x, y]) => `${r3(x * U)} ${r3(y * U)}`).join('L')}Z`;
+/** The drawn walls of a level (core's build) from above, as SVG paths: what is wall, and what has a window in it. */
+export function drawnWallPaths(b, U) {
+  const out = { wall: '', window: '' };
+  for (const w of b.drawn ? b.drawn.walls : [])
+    for (const c of w.cells) {
+      const kinds = c.gaps.map(g => b.openings[g.op].kind);
+      if (!kinds.includes('door')) out[kinds.includes('window') ? 'window' : 'wall'] += outlinePath(c.pts, U);
+    }
+  return out;
+}
+
 /**
  * How a door opens, as paths around its middle, along x, `U` units a metre: { leaf, arc, pivot }. `leaf` is the leaf
  * open (a sliding or folding one, its leaves), `arc` what it sweeps, `pivot` where a pivot door turns. A passage with

@@ -15,8 +15,10 @@ import {
   isWindow,
   onPlan,
   box,
-  doorLine,
-  windowLine,
+  innerBox,
+  outlineOf,
+  openingPlace,
+  DRAWN as DRAWN_WALL,
   r3,
   fmt,
   esc,
@@ -25,7 +27,7 @@ import {
   holes,
 } from './core.js';
 import { heightOf, layerOf, turnOf } from './furniture.js';
-import { doorShape, labelSvg, pieceSvg, placeLabels } from './drawing.js';
+import { doorShape, drawnWallPaths, labelSvg, outlinePath, pieceSvg, placeLabels } from './drawing.js';
 import { ROOT, fail, insideFolder } from './house.js';
 import { readCatalog } from './photos.js';
 import { readModels } from './models.js';
@@ -52,6 +54,15 @@ function measure(b, r, w, h, by) {
   return m ? `${fmt(m[0])}${by}${fmt(m[1])} (${fmt(b.usable[r.id])} m²)` : `${fmt(w)}${by}${fmt(h)}`;
 }
 
+/** Both ends of the opening of a door or a window: [x1, y1, x2, y2]; null for one with no place. */
+function ends(item, room) {
+  const at = openingPlace(item, room),
+    t = at && (at.rot * Math.PI) / 180;
+  if (!at) return null;
+  const [dx, dy] = [(Math.cos(t) * at.w) / 2, (Math.sin(t) * at.w) / 2];
+  return [at.x - dx, at.y - dy, at.x + dx, at.y + dy];
+}
+
 /** The layers whose objects take room on the floor: a camera or a lamp over a room is not part of its drawing. */
 const DRAWN = ['furniture', 'garden', 'structure', 'climate', 'plumbing'];
 
@@ -74,13 +85,19 @@ export function toSvg(house, items, { level = null } = {}) {
   const parts = [];
   parts.push(rect(LX0, LY0, LX1, LY1, 'fill="none" stroke="#999" stroke-dasharray="20 10" stroke-width="3"'));
   for (const r of here.filter(isOutdoor)) {
-    const [x0, y0, x1, y1] = box(r);
-    parts.push(rect(x0, y0, x1, y1, `fill="${TYPES[r.type].color}" fill-opacity="0.15" stroke="none"`));
+    parts.push(
+      `<path d="${outlinePath(outlineOf(r), U)}" fill="${TYPES[r.type].color}" fill-opacity="0.15" stroke="none"/>`,
+    );
   }
   for (const f of b.floors)
     parts.push(
       rect(f.x0, f.y0, f.x1, f.y1, `fill="${TYPES[b.rooms[f.o].type].color}" fill-opacity="0.18" stroke="none"`),
     );
+  for (const s of b.shapes)
+    if (!s.under)
+      parts.push(
+        `<path d="${outlinePath(s.points, U)}" fill="${TYPES[b.rooms[s.o].type].color}" fill-opacity="0.18" stroke="none"/>`,
+      );
   // the lowest first: a rug goes under the sofa
   const top = r => (Number(r.z) || 0) + heightOf(r);
   parts.push('<g id="furniture" fill-opacity="0.45" stroke="#57606a" stroke-opacity="0.7" stroke-width="1.5">');
@@ -95,6 +112,9 @@ export function toSvg(house, items, { level = null } = {}) {
     if (w.op && w.op.kind === 'door') continue;
     parts.push(rect(w.x0, w.y0, w.x1, w.y1, `fill="${w.op ? '#9cc7de' : '#30363d'}" stroke="none"`));
   }
+  const own = drawnWallPaths(b, U);
+  if (own.wall) parts.push(`<path d="${own.wall}" fill="#30363d" stroke="none"/>`);
+  if (own.window) parts.push(`<path d="${own.window}" fill="#9cc7de" stroke="none"/>`);
   for (const d of here.filter(isDoor)) {
     const { leaf, arc } = doorShape(d, U);
     if (leaf)
@@ -103,9 +123,9 @@ export function toSvg(house, items, { level = null } = {}) {
       );
   }
   for (const j of here.filter(isWindow)) {
-    const l = windowLine(j, byId[j.room]);
+    const l = ends(j, byId[j.room]);
     if (!l) continue;
-    const [x1, y1, x2, y2] = l.o === 'v' ? [l.c, l.a, l.c, l.b] : [l.a, l.c, l.b, l.c];
+    const [x1, y1, x2, y2] = l;
     parts.push(
       `<line x1="${r3(x1 * U)}" y1="${r3(y1 * U)}" x2="${r3(x2 * U)}" y2="${r3(y2 * U)}" stroke="#1f6feb" stroke-width="5"/>`,
     );
@@ -119,7 +139,7 @@ export function toSvg(house, items, { level = null } = {}) {
           id: r.id,
           name: r.name,
           sub: measure(b, r, x1 - x0, y1 - y0, ' × '),
-          box: [x0, y0, x1, y1],
+          box: innerBox(r),
           cuts: holes(r, here).map(h => h.box),
           area: true,
         };
@@ -177,12 +197,22 @@ export function toDxf(house, items) {
     out.push('0', 'LINE', '8', layer, '10', num(x1), '20', num(y1), '11', num(x2), '21', num(y2));
   const text = (layer, x, y, h, t) =>
     out.push('0', 'TEXT', '8', layer, '10', num(x), '20', num(y), '40', num(h), '1', dxfText(t));
-  const outline = (layer, [x0, y0, x1, y1], Y) => {
-    line(layer, x0, Y(y0), x1, Y(y0));
-    line(layer, x1, Y(y0), x1, Y(y1));
-    line(layer, x1, Y(y1), x0, Y(y1));
-    line(layer, x0, Y(y1), x0, Y(y0));
-  };
+  const closed = (layer, pts, Y) =>
+    pts.forEach(([x, y], i) => {
+      const [x2, y2] = pts[(i + 1) % pts.length];
+      line(layer, x, Y(y), x2, Y(y2));
+    });
+  const outline = (layer, [x0, y0, x1, y1], Y) =>
+    closed(
+      layer,
+      [
+        [x0, y0],
+        [x1, y0],
+        [x1, y1],
+        [x0, y1],
+      ],
+      Y,
+    );
   levels(items).forEach((lv, n) => {
     const up = n * (lot.depth + 5),
       Y = v => up + LOT[3] - v,
@@ -195,7 +225,7 @@ export function toDxf(house, items) {
     const wall = (i, j) => {
       if (i < 0 || j < 0 || i >= g.NX || j >= g.NY) return false;
       const p = j * g.NX + i;
-      return kind[p] === 2 && !(op[p] >= 0 && ops[op[p]].kind === 'door');
+      return kind[p] === 2 && op[p] !== DRAWN_WALL && !(op[p] >= 0 && ops[op[p]].kind === 'door');
     };
     for (let j = 0; j <= g.NY; j++) {
       let start = -1;
@@ -219,9 +249,24 @@ export function toDxf(house, items) {
         }
       }
     }
+    // the drawn walls: their faces, with the openings of the doors left out
+    for (const w of b.drawn ? b.drawn.walls : [])
+      for (const c of w.cells) {
+        const kinds = c.gaps.map(g => b.openings[g.op].kind);
+        if (kinds.includes('door')) continue;
+        c.pts.forEach(([x, y], i) => {
+          const tag = c.tags[i],
+            [x2, y2] = c.pts[(i + 1) % c.pts.length],
+            far = (c.u[i] + c.u[(i + 1) % c.u.length]) / 2 > w.path.length / 2 ? 1 : 0;
+          if (tag === 'in' || (tag === 'end' && !w.capped[far]) || (tag === 'cut' && kinds.length)) return;
+          line('WALLS', x, Y(y), x2, Y(y2));
+        });
+      }
     for (const r of here.filter(r => isRoom(r) || isOutdoor(r) || isObject(r))) {
-      const bx = box(r);
-      outline(isRoom(r) ? 'ROOMS' : isObject(r) ? 'OBJECTS' : 'OUTDOOR', bx, Y);
+      const bx = box(r),
+        layer = isRoom(r) ? 'ROOMS' : isObject(r) ? 'OBJECTS' : 'OUTDOOR';
+      if (r.points) closed(layer, outlineOf(r), Y);
+      else outline(layer, bx, Y);
       text(
         'NAMES',
         bx[0] + 0.15,
@@ -231,15 +276,12 @@ export function toDxf(house, items) {
       );
     }
     for (const d of here.filter(isDoor)) {
-      const l = doorLine(d);
-      if (l.o === 'v') line('DOORS', l.c, Y(l.a), l.c, Y(l.b));
-      else line('DOORS', l.a, Y(l.c), l.b, Y(l.c));
+      const [x1, y1, x2, y2] = ends(d);
+      line('DOORS', x1, Y(y1), x2, Y(y2));
     }
     for (const j of here.filter(isWindow)) {
-      const l = windowLine(j, byId[j.room]);
-      if (!l) continue;
-      if (l.o === 'v') line('WINDOWS', l.c, Y(l.a), l.c, Y(l.b));
-      else line('WINDOWS', l.a, Y(l.c), l.b, Y(l.c));
+      const l = ends(j, byId[j.room]);
+      if (l) line('WINDOWS', l[0], Y(l[1]), l[2], Y(l[3]));
     }
   });
   out.push('0', 'ENDSEC', '0', 'EOF');
@@ -247,7 +289,7 @@ export function toDxf(house, items) {
 }
 
 /** Files of src/ the pages load too: the server gives them out next to the pages, a static copy takes them along. */
-export const SHARED_FILES = ['core.js', 'furniture.js', 'drawing.js'];
+export const SHARED_FILES = ['core.js', 'walls.js', 'furniture.js', 'drawing.js'];
 const APP_FILES = ['plan.html', '3d.html', 'plan.js', '3d.js', 'data.js', 'strings.js', 'layers.js', 'record.js'];
 // what a page of the copy says until its script runs, which it never does when opened from disk (file://)
 const NEEDS_HTTP =
@@ -365,6 +407,16 @@ export function staticCopy(H, dir, { photos = true, allPhotos = false, notes = f
   }
   if (Object.keys(mout).length)
     write('models/models.json', JSON.stringify({ format: 1, models: mout }, null, 1) + '\n');
+  // the pictures of the finishes, of the house and of its scenarios, with what they say of who took them left out
+  const finishes = [H.house, ...list.map(s => H.scenario(s.id).house || {})].flatMap(h =>
+    Object.values(h.materials || {}),
+  );
+  for (const rel of new Set(finishes.map(m => m && m.image).filter(Boolean))) {
+    const f = isInnerPath(rel) ? fromHouse(rel) : null,
+      bytes = f && fs.existsSync(f) ? withoutMetadata(fs.readFileSync(f)) : null;
+    if (bytes) write(rel, bytes);
+    else skipped.push(`texture ${rel}`);
+  }
   const img = H.house.baseImage && H.house.baseImage.file;
   if (img) {
     const f = fromHouse(img);
