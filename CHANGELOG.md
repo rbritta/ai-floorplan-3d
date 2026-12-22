@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-22
+
+A furnished house: objects drawn as furniture and glTF models, layers, lights and a night view, roofs and taller volumes, renovations kept as overlays on the house as it is, videos recorded on the 3D page, a plan with names that can be read, and a `validate` that checks the furniture too.
+
 - `validate` checks the furniture too, by the parts each piece is drawn with: two pieces drawn into each other (`object-overlap`), a piece in a wall (`object-in-wall`), a door that hits one before it is open (`door-hits-object`) or has less than 50 cm left to walk through (`door-blocked`), a window behind a tall piece (`window-covered`). All warnings; pieces of one group are taken as put together on purpose. `place` tells an overlap by the same rule.
 - Plan editor: names no longer pile up over each other. A room is named in the part of it that is free, a piece of furniture when its name fits on it (more of them as one zooms in); the selected item always is, and the others say their name on hover. The zoom buttons stay together when the toolbar takes two lines.
 - SVG export: furniture is drawn from above as on the editor instead of as plain boxes, sliding, folding and pivot doors are drawn as what they are, the names do not cover each other, and lamps and cameras are left out. Fixed: a hinged door on a wall along y was drawn opening to the wrong side.
