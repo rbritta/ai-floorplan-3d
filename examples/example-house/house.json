@@ -146,6 +146,25 @@
    "y1": 65,
    "level": 0,
    "color": "#cfcac0"
+  },
+  {
+   "name": "Corner sidewalk",
+   "points": [
+    [
+     13.18,
+     -0.01
+    ],
+    [
+     15.01,
+     -0.01
+    ],
+    [
+     15.01,
+     1.82
+    ]
+   ],
+   "level": 0.05,
+   "color": "#cfcac0"
   }
  ],
  "fences": [

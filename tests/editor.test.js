@@ -256,6 +256,72 @@ test(
 );
 
 test(
+  'walking into a room steps past a column in the way; no name covers another; the menu counts all it lists',
+  { timeout: 60000 },
+  async t => {
+    if (skip || noWebgl) return t.skip(skip || noWebgl);
+    const h = await ownHouse('walk', d => {
+      const f = path.join(d, 'scenarios', 'current.json'),
+        sc = JSON.parse(fs.readFileSync(f, 'utf8'));
+      // right in front of who stands in the kitchen's first corner
+      sc.items.push({
+        id: 'column',
+        name: 'Column',
+        type: 'object',
+        onPlan: true,
+        x: 6.35,
+        y: 4.25,
+        w: 0.4,
+        h: 0.4,
+        rot: 0,
+        height: 2.6,
+      });
+      sc.items.find(i => i.id === 'bathroom').name = 'Bathroom of the two bedrooms';
+      sc.items.find(i => i.id === 'laundry').name = 'Laundry and ironing room';
+      fs.writeFileSync(f, JSON.stringify(sc));
+    });
+    const p = await b.newPage({ viewport: { width: 1400, height: 900 } });
+    const errors = [];
+    p.on('pageerror', e => errors.push(e.message));
+    await p.goto(h.base + '3d.html?lang=en&view=top');
+    await p.waitForFunction(() => window.floorplan3d && window.floorplan3d.ready > 0);
+    const names = await p.evaluate(() =>
+      [...document.querySelectorAll('#labels span')]
+        .filter(e => e.style.display !== 'none')
+        .map(e => {
+          const r = e.getBoundingClientRect();
+          return [e.textContent, r.left, r.top, r.right, r.bottom];
+        }),
+    );
+    assert.ok(names.length > 6);
+    for (const [i, a] of names.entries())
+      for (const c of names.slice(i + 1))
+        assert.ok(
+          Math.min(a[3], c[3]) - Math.max(a[1], c[1]) <= 0.5 || Math.min(a[4], c[4]) - Math.max(a[2], c[2]) <= 0.5,
+          `${a[0]} and ${c[0]} apart`,
+        );
+    const menu = await p.evaluate(() => [
+      document.querySelector('.sec summary b').textContent,
+      document.querySelectorAll('.sec .lyrb input').length,
+    ]);
+    assert.equal(menu[0], `${menu[1]}/${menu[1]}`);
+    const from = async (id, corner) => {
+      await p.evaluate(([i, c]) => window.floorplan3d.enter(i, c), [id, corner]);
+      const { p: at, t: to } = await p.evaluate(() => window.floorplan3d.camera);
+      return { x: at[0], y: at[2], down: (at[1] - to[1]) / Math.hypot(at[0] - to[0], at[2] - to[2]) };
+    };
+    const clear = await from('kitchen', 'x+y+'),
+      past = await from('kitchen', 'x-y-');
+    assert.ok(Math.abs(clear.x - 9.05) < 0.1 && Math.abs(clear.y - 7.2) < 0.15, `the corner: ${clear.x}, ${clear.y}`);
+    assert.ok(past.x > 6.5 || past.y > 4.4, `past the column: ${past.x}, ${past.y}`);
+    assert.ok(past.down < 0.3, 'looking across the room, not at the floor');
+    assert.deepEqual(errors, []);
+    await p.close();
+    await h.close();
+  },
+);
+
+test(
   'a piece with states switches in the 3D panel: a dishwasher open, then shut, saved',
   { timeout: 60000 },
   async t => {

@@ -127,6 +127,14 @@ export const lotBox = house => {
   return [x, y, x + (Number(l.width) || 0), y + (Number(l.depth) || 0)];
 };
 
+/** A piece of ground of house.json (`surroundings`) as [x0, y0, x1, y1]: its rectangle, or the one around its points. */
+export const groundBox = s => {
+  if (!Array.isArray(s.points)) return [s.x0, s.y0, s.x1, s.y1];
+  const xs = s.points.map(p => p[0]),
+    ys = s.points.map(p => p[1]);
+  return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+};
+
 export const LOCALES = ['en', 'pt-BR'];
 /** Keys of house.json, and the keys inside the ones this version checks one by one. */
 export const HOUSE_KEYS = [
@@ -200,10 +208,11 @@ const ENTRIES = table({
   surroundings: {
     id: 'text',
     name: 'text',
-    'x0!': 'number',
-    'x1!': 'number',
-    'y0!': 'number',
-    'y1!': 'number',
+    x0: 'number',
+    x1: 'number',
+    y0: 'number',
+    y1: 'number',
+    points: 'points',
     level: 'number',
     color: 'color',
     material: 'text',
@@ -379,6 +388,17 @@ export function checkHouse(h) {
       add('error', `${at}.slope`, `${at}.slope is in percent, from 0 to 300 (got ${o.slope})`);
     if (isNum(o.slope) && o.slope > 0 && o.falls === undefined)
       add('error', `${at}.falls`, `${at} has a slope: falls says to which side (${ROOF_FALLS.join(', ')})`);
+  });
+  (Array.isArray(h.surroundings) ? h.surroundings : []).forEach((o, i) => {
+    if (!isPlain(o)) return;
+    const at = `surroundings.${i}`,
+      sides = ['x0', 'x1', 'y0', 'y1'],
+      given = sides.filter(k => o[k] !== undefined);
+    if (o.points === undefined)
+      for (const k of sides.filter(k => !given.includes(k)))
+        add('error', `${at}.${k}`, `${at} needs ${k} (a rectangle from x0, y0 to x1, y1), or points for another shape`);
+    else if (given.length)
+      add('error', `${at}.points`, `${at} has ${given.join(', ')} and points: a rectangle or a shape, not both`);
   });
   if (h.materials != null) {
     if (!isPlain(h.materials)) add('error', 'materials', 'materials is { key: { color, name, ... } }');
@@ -1555,17 +1575,54 @@ export const pitchAt = (p, x, y) => {
  */
 export function wallsUnderRoof(pitches, w, top) {
   const out = [],
-    eps = 0.005;
-  for (const p of pitches) {
-    const x0 = Math.max(w.x0, p.x0),
-      x1 = Math.min(w.x1, p.x1),
-      y0 = Math.max(w.y0, p.y0),
-      y1 = Math.min(w.y1, p.y1);
-    if (x1 - x0 < eps || y1 - y0 < eps) continue;
+    eps = 0.005,
+    over = pitches.filter(
+      p => Math.min(w.x1, p.x1) - Math.max(w.x0, p.x0) >= eps && Math.min(w.y1, p.y1) - Math.max(w.y0, p.y0) >= eps,
+    );
+  // the wall cut where a pitch begins or ends, so each cell is under the same pitches from end to end
+  const cuts = (a, b, at) =>
+    [a, ...at.filter(v => v > a + eps && v < b - eps), b].sort((p, q) => p - q).filter((v, i, l) => !i || v > l[i - 1]);
+  const xs = cuts(
+      w.x0,
+      w.x1,
+      over.flatMap(p => [p.x0, p.x1]),
+    ),
+    ys = cuts(
+      w.y0,
+      w.y1,
+      over.flatMap(p => [p.y0, p.y1]),
+    );
+  const cell = (x0, x1, y0, y1) => {
+    const cx = (x0 + x1) / 2,
+      cy = (y0 + y1) / 2,
+      on = over.filter(p => cx > p.x0 && cx < p.x1 && cy > p.y0 && cy < p.y1);
+    if (on.length < 2) return on.forEach(p => piece(p, x0, x1, y0, y1));
+    // under two roofs or more: cut again along the wall where one crosses another or the top of the wall, and each
+    // stretch goes up to the lowest of those above it
+    const alongY = y1 - y0 > x1 - x0,
+      [a, b] = alongY ? [y0, y1] : [x0, x1],
+      at = (p, t) => (alongY ? pitchAt(p, cx, t) : pitchAt(p, t, cy)),
+      lines = [() => top, ...on.map(p => t => at(p, t))],
+      cross = lines.flatMap((f, i) =>
+        lines.slice(i + 1).flatMap(g => {
+          const da = f(a) - g(a),
+            db = f(b) - g(b);
+          return da * db < 0 ? [a + ((b - a) * da) / (da - db)] : [];
+        }),
+      ),
+      ts = cuts(a, b, cross);
+    for (let i = 1; i < ts.length; i++) {
+      const m = (ts[i - 1] + ts[i]) / 2,
+        first = on.filter(p => at(p, m) > top + eps).sort((p, q) => at(p, m) - at(q, m))[0];
+      if (first && alongY) piece(first, x0, x1, ts[i - 1], ts[i]);
+      else if (first) piece(first, ts[i - 1], ts[i], y0, y1);
+    }
+  };
+  const piece = (p, x0, x1, y0, y1) => {
     let [a, b] = p.axis ? [y0, y1] : [x0, x1],
       za = pitchAt(p, a, a),
       zb = pitchAt(p, b, b);
-    if (za <= top + eps && zb <= top + eps) continue;
+    if (za <= top + eps && zb <= top + eps) return;
     if (za < top) {
       a += ((top - za) / (zb - za)) * (b - a);
       za = top;
@@ -1573,25 +1630,17 @@ export function wallsUnderRoof(pitches, w, top) {
       b -= ((top - zb) / (za - zb)) * (b - a);
       zb = top;
     }
-    const piece = {
-        x0: p.axis ? x0 : r6(a),
-        x1: p.axis ? x1 : r6(b),
-        y0: p.axis ? r6(a) : y0,
-        y1: p.axis ? r6(b) : y1,
-        axis: p.axis,
-        z0: r6(za),
-        z1: r6(zb),
-      },
-      cx = (piece.x0 + piece.x1) / 2,
-      cy = (piece.y0 + piece.y1) / 2,
-      mine = pitchAt(p, cx, cy);
-    const lower = pitches.some(q => {
-      if (q === p || !(cx > q.x0 && cx < q.x1 && cy > q.y0 && cy < q.y1)) return false;
-      const z = pitchAt(q, cx, cy);
-      return z > top + eps && z < mine - eps;
+    out.push({
+      x0: p.axis ? x0 : r6(a),
+      x1: p.axis ? x1 : r6(b),
+      y0: p.axis ? r6(a) : y0,
+      y1: p.axis ? r6(b) : y1,
+      axis: p.axis,
+      z0: r6(za),
+      z1: r6(zb),
     });
-    if (!lower) out.push(piece);
-  }
+  };
+  for (let i = 1; i < xs.length; i++) for (let j = 1; j < ys.length; j++) cell(xs[i - 1], xs[i], ys[j - 1], ys[j]);
   return out;
 }
 

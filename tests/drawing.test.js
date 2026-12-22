@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { box, holes, isDoor, isObject, isOutdoor, isRoom, summaryData } from '../src/core.js';
 import { breaks, doorShape, freeParts, pieceSvg, placeLabels, roughWidth } from '../src/drawing.js';
-import { toSvg } from '../src/export.js';
+import { toDxf, toSvg } from '../src/export.js';
 
 const read = f => JSON.parse(fs.readFileSync(new URL(`../examples/example-house/${f}`, import.meta.url), 'utf8'));
 const HOUSE = read('house.json'),
@@ -132,4 +132,13 @@ test('the SVG draws furniture by its parts, leaves lamps and cameras out and say
     { id: 'b', type: 'object', kind: 'bed', name: '"><script>', color: '"><script>', x: 2, y: 2, w: 1, h: 2 },
   ]);
   assert.equal(bad.includes('<script>'), false);
+});
+
+test('DXF: the name of a level stands over the corner of the lot, wherever that is', () => {
+  const room = (id, level) => ({ id, name: id, type: 'living', onPlan: true, level, x: 3, y: 3, w: 4, h: 4, rot: 0 });
+  const d = toDxf({ lot: { x: -1, y: -2, width: 10, depth: 12 } }, [room('low', 0), room('high', 3)]).split('\n');
+  const at = d.indexOf('level 0'),
+    // the entity's own pairs: its place is the 10 and the 20 before the text
+    val = code => d[d.lastIndexOf(code, at) + 1];
+  assert.deepEqual([val('10'), val('20')], ['-1', '12.5']);
 });

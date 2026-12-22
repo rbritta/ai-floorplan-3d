@@ -79,8 +79,9 @@ export function layersMenu(box, { inline = false, onChange }) {
   function draw() {
     box.hidden = !st.keys.length;
     if (box.hidden) return;
-    const shown = st.keys.filter(k => !st.hide.has(k)).length,
-      title = `${esc(st.T.layersTitle || 'Layers')} <b>${shown}/${st.keys.length}</b>`;
+    // the names are one more layer of the list, and count as one
+    const shown = st.keys.filter(k => !st.hide.has(k)).length + (st.labels ? 1 : 0),
+      title = `${esc(st.T.layersTitle || 'Layers')} <b>${shown}/${st.keys.length + 1}</b>`;
     box.innerHTML = `<details class="${inline ? 'sec' : 'lyr'}"><summary>${title}</summary><div class="lyrb">${st.keys
       .map(k => {
         const l = layerInfo(k, st.house, st.T);

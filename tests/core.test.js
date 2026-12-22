@@ -32,6 +32,7 @@ import {
   mapLinks,
   headingOnPlan,
   roofPitches,
+  groundBox,
   pitchAt,
   wallsUnderRoof,
   lotBox,
@@ -584,6 +585,26 @@ test('roofs: one pitch, two from a ridge, a level slab; the walls under one go u
     wallsUnderRoof([...pitches, ...canopy], { x0: 2, x1: 3, y0: 0.5, y1: 0.65 }, 3).map(q => [q.z0, q.z1]),
     [[4, 4]],
   );
+  // a roof that covers only part of a wall under a higher one: the wall stops at it there, and goes on up past it
+  assert.deepEqual(
+    wallsUnderRoof([...pitches, ...canopy], { x0: 2, x1: 2.15, y0: 1, y1: 5 }, 3).map(q => [q.y0, q.y1, q.z0, q.z1]),
+    [
+      [1, 2, 4, 4],
+      [2, 5, 5.8, 4.75],
+    ],
+  );
+  // and where one roof goes through another, up to the lower of the two on each side
+  const crossing = [
+    { x0: 0, x1: 10, y0: 0, y1: 2, height: 3.5, slope: 20, falls: 'x-' },
+    { x0: 0, x1: 10, y0: 0, y1: 2, height: 3.5, slope: 20, falls: 'x+' },
+  ].flatMap(roofPitches);
+  assert.deepEqual(
+    wallsUnderRoof(crossing, { x0: 0, x1: 10, y0: 1, y1: 1.15 }, 3).map(q => [q.x0, q.x1, q.z0, q.z1]),
+    [
+      [0, 5, 3.5, 4.5],
+      [5, 10, 4.5, 3.5],
+    ],
+  );
   // house.json: a rectangle, a slope with the side it falls to
   const said = roofs => checkHouse({ ...house, roofs }).map(p => p.msg);
   assert.deepEqual(said([shed, { ...shed, falls: 'x', open: true, lining: 'wood', name: 'Main' }]), []);
@@ -591,6 +612,22 @@ test('roofs: one pitch, two from a ridge, a level slab; the walls under one go u
   assert.match(said([{ ...shed, x1: 0 }])[0], /roofs.0 is a rectangle/);
   assert.match(said([{ ...shed, falls: 'north' }])[0], /one of x-, x\+, y-, y\+, x, y/);
   assert.match(said([{ x0: 0, x1: 1, y0: 0, y1: 1 }])[0], /roofs.0 needs height/);
+});
+
+test('a piece of ground is a rectangle or a shape of its own', () => {
+  const said = s => checkHouse({ ...house, surroundings: [s] }).map(p => p.msg),
+    points = [
+      [13, 0],
+      [15, 0],
+      [15, 2],
+    ];
+  assert.deepEqual(said({ name: 'Lawn', x0: 0, x1: 15, y0: 0, y1: 25 }), []);
+  assert.deepEqual(said({ name: 'Corner', points, level: 0.05 }), []);
+  assert.match(said({ name: 'Lawn', x0: 0, x1: 15, y0: 0 })[0], /surroundings.0 needs y1 .*or points/);
+  assert.match(said({ name: 'Both', x0: 0, points })[0], /has x0 and points/);
+  assert.match(said({ name: 'Line', points: points.slice(1) })[0], /at least 3/);
+  assert.deepEqual(groundBox({ points }), [13, 0, 15, 2]);
+  assert.deepEqual(groundBox({ x0: 1, x1: 3, y0: 2, y1: 5 }), [1, 2, 3, 5]);
 });
 
 test('a lot whose corner is not the plan’s 0, 0: the checks against the lot line follow it', () => {

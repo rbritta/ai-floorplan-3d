@@ -147,6 +147,19 @@ test(
     ];
     h.fences[0] = { name: 'Front railing', from: [0, -1], to: [6, -1], type: 'railing', height: 2.2 };
     h.fences.push({ name: 'Corner', from: [6, -1], to: [7, 0], type: 'railing' });
+    h.surroundings = [
+      ...(h.surroundings || []),
+      {
+        id: 'corner',
+        name: 'Corner sidewalk',
+        points: [
+          [6, -1],
+          [7, -1],
+          [7, 0],
+        ],
+        level: 0.05,
+      },
+    ];
     fs.writeFileSync(hf, JSON.stringify(h));
     const sf = path.join(folder, 'scenarios', 'current.json'),
       sc = JSON.parse(fs.readFileSync(sf, 'utf8'));
@@ -186,6 +199,7 @@ test(
     assert.ok(!names.includes('living ceiling'), 'a vaulted room has the roof for a ceiling');
     assert.ok(names.includes('kitchen ceiling'));
     assert.ok(names.includes('fence') && names.includes('fence bars'));
+    assert.ok(names.includes('ground corner'), 'ground of another shape than a rectangle');
   },
 );
 

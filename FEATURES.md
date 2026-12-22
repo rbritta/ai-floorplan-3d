@@ -60,7 +60,7 @@ Each feature has a fixed number. A new feature goes at the end of its group with
 |---|---|---|---|
 | F3.1 | Walls, floors, ceilings, ceiling finishes, ceiling height per room | 3d.html | ✅ |
 | F3.2 | Named materials with colours taken from the photos | `materials` in house.json | ✅ |
-| F3.3 | Surroundings: ground, streets, sidewalks | `surroundings` in house.json | ✅ |
+| F3.3 | Surroundings: ground, streets, sidewalks; rectangles or any other shape | `surroundings` in house.json | ✅ |
 | F3.4 | Walls, railings, gates and feature walls around the lot, in any direction (a chamfered corner, a slanted wall); hidden where the house touches them | `fences` in house.json | ✅ |
 | F3.5 | Light and shadows sized to the lot (a fixed light, not the sun of the place: `north` does not move it) | automatic | ✅ |
 | F3.6 | Views (no roof, low walls, from above, front) and walking into a room; a view picked by hand keeps the camera where it is (from above looks down on the same spot) | 3d.html (*View*), `?view=` | ✅ |

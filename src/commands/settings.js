@@ -167,7 +167,7 @@ export default [
       'Numbers, true/false and JSON ([..], {..}) are parsed; anything else is text. Paths: FORMAT.md, "House".\n' +
       'A number in the path is a position in a list (surroundings.2.color=#777777: house lists them with their\n' +
       'positions); path+=value adds to a list (labels+=\'{"text":"Main St","x":5,"y":-2,"style":"street"}\');\n' +
-      'surroundings.2= removes that entry. Names, notes, colours and other text keys stay text (name=2024).\n' +
+      'surroundings.2= removes that entry. A piece of ground has x0, x1, y0, y1, or points=[[x,y]...]. Names, notes, colours and other text keys stay text (name=2024).\n' +
       'A roof: roofs+=\'{"name":"Main roof","x0":0,"x1":9,"y0":2,"y1":12,"height":2.9,"slope":30,"falls":"x"}\'\n' +
       '(height: its underside at the low edge; slope in percent; falls: x-, x+, y-, y+, or x, y for two pitches).\n' +
       'How the 3D page opens: view3d.scenario=<id> view3d.view=front|open|low|top view3d.night=true\n' +

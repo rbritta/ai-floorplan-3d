@@ -190,7 +190,7 @@ export function toDxf(house, items) {
       b = build(house, items, lv),
       { g, kind, op, ops } = b;
     outline('LOT', LOT, Y);
-    if (levels(items).length > 1) text('NAMES', 0, Y(0) + 0.5, 0.4, `level ${lv}`);
+    if (levels(items).length > 1) text('NAMES', LOT[0], Y(LOT[1]) + 0.5, 0.4, `level ${lv}`);
     // wall outlines: the borders between wall cells and the rest (a door's cells are not wall)
     const wall = (i, j) => {
       if (i < 0 || j < 0 || i >= g.NX || j >= g.NY) return false;

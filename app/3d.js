@@ -25,6 +25,7 @@ import {
   roofPitches,
   wallsUnderRoof,
   lotBox,
+  groundBox,
 } from './core.js';
 import { furnitureParts, heightOf, layerOf, mergeLamps, partsBox, turnOf, variantsOf } from './furniture.js';
 import { layersMenu, layerInfo, keepOpen } from './layers.js';
@@ -189,6 +190,16 @@ function wedge(x0, x1, y0, y1, axis, b0, b1, t0, t1, m) {
   b.position.set((x0 + x1) / 2, 0, (y0 + y1) / 2);
   b.castShadow = true;
   b.receiveShadow = true;
+  G.add(b);
+  return b;
+}
+/** A piece of ground of any shape: its corners on the plan ([x, y]), from z0 to z1 high. */
+function patch(points, z0, z1, m) {
+  const shape = new THREE.Shape(points.map(([x, y]) => new THREE.Vector2(x, y))),
+    g = new THREE.ExtrudeGeometry(shape, { depth: z1 - z0, bevelEnabled: false }).rotateX(Math.PI / 2),
+    b = new THREE.Mesh(g, m);
+  b.name = part;
+  b.position.y = z1;
   G.add(b);
   return b;
 }
@@ -468,16 +479,9 @@ function build() {
   part = 'ground';
   for (const s of H.surroundings || []) {
     part = s.id ? `ground ${s.id}` : 'ground';
-    const b = cube(
-      s.x0,
-      s.x1,
-      (s.level ?? 0) - 0.03,
-      s.level ?? 0,
-      s.y0,
-      s.y1,
-      s.material ? finish(s.material) : mat(s.color || '#8f9478'),
-      false,
-    );
+    const m = s.material ? finish(s.material) : mat(s.color || '#8f9478'),
+      z = s.level ?? 0,
+      b = s.points ? patch(s.points, Math.min(z, 0) - 0.03, z, m) : cube(s.x0, s.x1, z - 0.03, z, s.y0, s.y1, m, false);
     if (b) b.receiveShadow = true;
     // a street or sidewalk with an id is picked by a tap, like an item: its panel shows its photos
     if (b && s.id) b.userData.id = s.id;
@@ -896,7 +900,8 @@ function placeLabels() {
     H = stage.clientHeight,
     on = view !== 'inside' && view !== 'front',
     // a replay is as wide as the format of the video, whatever the view was when it was recorded
-    narrow = REPLAY ? replayNarrow : W < 600;
+    narrow = REPLAY ? replayNarrow : W < 600,
+    shown = [];
   for (const q of lab) {
     const p = q.v.clone().project(cam),
       vis =
@@ -906,12 +911,25 @@ function placeLabels() {
         Math.abs(p.x) < 1.05 &&
         Math.abs(p.y) < 1.05;
     q.s.style.display = vis ? '' : 'none';
-    if (vis) {
-      q.s.style.left = ((p.x + 1) / 2) * W + 'px';
-      q.s.style.top = ((1 - p.y) / 2) * H + 'px';
-    }
+    if (vis) shown.push({ q, x: ((p.x + 1) / 2) * W, y: ((1 - p.y) / 2) * H });
     q.s.classList.toggle('on', q.r.id === sel);
   }
+  // a name that would cover another goes down until it is clear of it, little by little as it comes in under it from
+  // the side, so that nothing jumps while the camera turns
+  for (const l of shown) {
+    l.w = l.q.w ||= l.q.s.offsetWidth;
+    l.h = l.q.h ||= l.q.s.offsetHeight;
+  }
+  shown.sort((a, b) => a.y - b.y);
+  shown.forEach((l, i) => {
+    for (const o of shown.slice(0, i).sort((a, b) => a.y - b.y)) {
+      const side = (l.w + o.w) / 2 + 12 - Math.abs(l.x - o.x), // from 12 pixels before they meet
+        down = o.y + (l.h + o.h) / 2 + 1 - l.y;
+      if (side > 0 && down > 0 && down < l.h + o.h) l.y += down * Math.min(1, side / 12);
+    }
+    l.q.s.style.left = l.x + 'px';
+    l.q.s.style.top = l.y + 'px';
+  });
 }
 function paint() {
   redraw();
@@ -957,6 +975,18 @@ function setView(v, keep = false) {
   ctl.maxDistance = 120;
   build();
 }
+// where to stand in a room, as parts of the way from its middle to the corner along x and y; and the directions
+// tried from there, across what the picture shows (radians to the side and up)
+const PLACES = [
+    [0.7, 0.7],
+    [0.5, 0.5],
+    [0.7, 0.3],
+    [0.3, 0.7],
+    [0.3, 0.3],
+    [0.05, 0.05],
+  ],
+  GLANCES = [-0.25, 0, 0.25].flatMap(pitch => [-0.5, -0.25, 0, 0.25, 0.5].map(yaw => [yaw, pitch])),
+  UP = new THREE.Vector3(0, 1, 0);
 /**
  * Walks into a room and looks across it from one corner: `from` is 'x-y-' (the default), 'x+y-', 'x-y+' or 'x+y+'.
  * From x-y- the walls x+ and y+ are in view; from x+y+, the other two.
@@ -981,20 +1011,44 @@ function enter(id, from = 'x-y-') {
     cz = (b + e) / 2;
   lamp.position.set(cx, z + ceilingOf(r, H) - 0.4, cz);
   lamp.intensity = 0.9;
-  // from the corner, unless something stands right in front of the eye there (a door leaf, a wardrobe):
-  // then a little further in, towards the middle
-  const look = new THREE.Raycaster();
-  look.far = 0.9;
-  for (const k of [0.7, 0.5, 0.3, 0.05]) {
-    const dx = ((c - a) / 2) * k,
-      dz = ((e - b) / 2) * k,
+  // from the corner, unless a piece there (a door leaf, a wardrobe, a column) stands right in front of the eye or hides
+  // a good part of the view: then the next place further in, towards the middle, and if none is clear the clearest
+  // (the house was just built: its places in the world are only worked out when it is drawn, or here)
+  G.updateMatrixWorld(true);
+  const look = new THREE.Raycaster(),
+    solids = [], // what cannot be seen through, and the pieces and door leaves among it
+    things = [];
+  G.traverse(o => {
+    if (!o.isMesh || o.material.transparent) return;
+    solids.push(o);
+    const it = R[o.userData.id];
+    if (it ? !isRoom(it) && !isOutdoor(it) : / leaf\b/.test(o.name || o.parent.name)) things.push(o);
+  });
+  const bodies = things.map(o => new THREE.Box3().setFromObject(o));
+  let best = null;
+  for (const [kx, kz] of PLACES) {
+    const dx = ((c - a) / 2) * kx,
+      dz = ((e - b) / 2) * kz,
       eye = new THREE.Vector3(cx + sx * dx, z + 1.6, cz + sz * dz),
-      at = new THREE.Vector3(cx - sx * dx * 0.25, z + 1.35, cz - sz * dz * 0.25);
-    look.set(eye, at.clone().sub(eye).normalize());
-    if (k > 0.05 && look.intersectObjects(G.children, true).length) continue;
-    pos(eye.toArray(), at.toArray());
-    break;
+      // a little down, and no more than that from close to the middle, where the point looked at is near
+      drop = Math.min(0.25, Math.hypot(dx, dz) * 1.25 * 0.25),
+      at = new THREE.Vector3(cx - sx * dx * 0.25, z + 1.6 - drop, cz - sz * dz * 0.25),
+      ahead = at.clone().sub(eye).normalize();
+    look.far = 0.9;
+    look.set(eye, ahead);
+    let hidden = look.intersectObjects(solids, false).length ? 1 : 0;
+    // from inside a piece, or right against it, nothing of it shows and the picture is of its other side
+    if (bodies.some(q => q.distanceToPoint(eye) < 0.15)) hidden += 1;
+    look.far = 1.2;
+    for (const [yaw, pitch] of GLANCES) {
+      const side = new THREE.Vector3(-ahead.z, 0, ahead.x).normalize();
+      look.set(eye, ahead.clone().applyAxisAngle(side, pitch).applyAxisAngle(UP, yaw));
+      if (look.intersectObjects(things, false).length) hidden += 1 / GLANCES.length;
+    }
+    if (!best || hidden < best.hidden) best = { hidden, eye, at };
+    if (hidden <= 0.2) break;
   }
+  pos(best.eye.toArray(), best.at.toArray());
   ctl.minDistance = 0.3;
   ctl.maxDistance = 60;
 }
@@ -1031,8 +1085,9 @@ renderer.domElement.addEventListener('pointerup', e => {
 // ---------- side panel ----------
 /** The panel of a street or sidewalk of house.json: its name, size, notes and photos. */
 function outsidePanel(s, pn) {
-  const ps = s.photos || [];
-  pn.innerHTML = `<h2>${esc(s.name || s.id)}</h2><p class="mu">${f2(s.x1 - s.x0)} × ${f2(s.y1 - s.y0)} m</p>
+  const ps = s.photos || [],
+    [x0, y0, x1, y1] = groundBox(s);
+  pn.innerHTML = `<h2>${esc(s.name || s.id)}</h2><p class="mu">${f2(x1 - x0)} × ${f2(y1 - y0)} m</p>
   <div class="bts"><button id="b-out">${esc(T.outside)}</button>${streetViewButton()}</div>
   ${ps.length ? `<div class="ths">${ps.map((f, i) => `<button class="th" data-i="${i}"><img src="photos/thumbs/${esc(f)}.jpg" alt="${esc(f)}" loading="lazy"><span>${esc(f)}</span></button>`).join('')}</div>` : `<p class="mu">${esc(T.noPhoto)}</p>`}
   ${s.notes ? `<div class="note">${esc(s.notes)}</div>` : ''}`;
