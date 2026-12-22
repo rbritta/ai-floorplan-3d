@@ -10,7 +10,7 @@ node bin/cli.js summary          # the whole house in ~40 lines: start here
 ## Before anything else
 
 1. `summary` prints rooms, sizes, doors and windows as short text. Do not read `scenarios/*.json` to understand the house.
-2. `validate` points out nearly aligned walls, doors off any wall (or off its line, or wider than it), windows above the ceiling, rooms with no way in from outside, and walls past the lot line. `--json` gives each a `code` ([FORMAT.md](FORMAT.md#what-validate-reports)); `--strict` makes warnings fail too.
+2. `validate` points out nearly aligned walls, doors off any wall (or off its line, or wider than it), windows above the ceiling, rooms with no way in from outside, walls past the lot line, and furniture drawn into a wall, into another piece or in the way of a door. `--json` gives each a `code` ([FORMAT.md](FORMAT.md#what-validate-reports)); `--strict` makes warnings fail too.
 3. To look at photos, make a single image with `sheet --room X`, `sheet --unassigned` or `compare X`. Opening photos one by one costs far more tokens.
 4. `photos` lists the description of each photo. If a description exists, read the text and do not open the image.
 
@@ -44,6 +44,7 @@ Step-by-step recipes are in [RECIPES.md](RECIPES.md): checking against photos, s
 |---|---|
 | `src/models.js` | 3D models: reads and writes .glb, packs a .gltf into one, normalises a model (metres, y up, front +z) and keeps `models/models.json`. Disk and network, Node only. |
 | `src/furniture.js` | Furniture kinds, presets and layers, and `furnitureParts`: the parts a piece is drawn with, inside its box. No disk and no DOM: the pages and the tests use it. |
+| `src/fit.js` | How the furniture fits, for `validate` and `place`: pieces drawn into each other or into a wall, in the way of a door, over a window. No disk and no DOM. |
 | `src/core.js` | Geometry and rules, no disk and no DOM: item and house fields and their checks (`checkItem`, `checkHouse`), box, levels, walls (`build`), L shapes, areas, `validate`, `proposeAlignment`, `carryOpenings`, `summaryData` and `summary`. Runs in the browser and in Node. |
 | `src/house.js` | Disk: the config and which house a command uses (`pickHouse`), scenarios, `change()` (lock, version, history, note), copy, rename, remove, restore, house settings. Item operations, including the three-way merge of a browser save. |
 | `src/photos.js` | Photo catalog (with its own history), import (ffmpeg → JPEG + thumbnail), video frames. |

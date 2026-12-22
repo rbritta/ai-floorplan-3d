@@ -34,6 +34,7 @@ import {
   ITEM_ID,
 } from '../core.js';
 import { layerOf } from '../furniture.js';
+import { fitProblems } from '../fit.js';
 import { targets, groupsOf } from './groups.js';
 import { readModels } from '../models.js';
 
@@ -240,12 +241,13 @@ export default [
     help: 'problems: invalid fields, walls drawn twice, doors off walls, rooms off the lot... (exit code 2 on errors)',
     more:
       'Errors: what is broken (an invalid field, a door on no wall, a room bigger than the lot). Warnings: what is\n' +
-      'probably wrong (edges a few cm apart, a room with no way in). Exit code 2 on errors; with --strict, on warnings\n' +
-      'too. With --json each problem has a code (gap, step, door-not-on-wall, no-way-in...) and its numbers.',
+      'probably wrong (edges a few cm apart, a room with no way in, a wardrobe inside the bed or in the way of a\n' +
+      'door). Exit code 2 on errors; with --strict, on warnings too. With --json each problem has a code (gap, step,\n' +
+      'door-not-on-wall, no-way-in, object-overlap...) and its numbers.',
     options: { strict: 'bool' },
     run: ctx => {
       const { c, h } = scenarioHouse(ctx),
-        p = validate(h, c.items);
+        p = [...validate(h, c.items), ...fitProblems(h, c.items)];
       const img = h.baseImage && h.baseImage.file;
       if (img && isInnerPath(img) && !fs.existsSync(path.join(ctx.house().folder, img)))
         p.push({ level: 'warning', id: null, code: 'base-image', msg: `baseImage ${img} is not in the house folder` });

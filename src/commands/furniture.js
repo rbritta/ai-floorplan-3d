@@ -27,6 +27,7 @@ import {
   doorHeight,
 } from '../core.js';
 import { FURNITURE, PRESETS, LAYERS, KINDS, FACINGS, layerOf, heightOf, turnOf } from '../furniture.js';
+import { overlapsOf } from '../fit.js';
 import { pairs } from './plan.js';
 import { readModels } from '../models.js';
 
@@ -131,28 +132,6 @@ function blocksDoors(house, items, me) {
       return Math.min(b, l.b) - Math.max(a, l.a) > 0.05 && c1 > l.c - reach && c0 < l.c + reach && z0 < doorHeight(d);
     })
     .map(d => d.id);
-}
-
-/** Objects on the same level whose footprint and height overlap the box, by how much (in cm, the smaller side). */
-function overlaps(items, me) {
-  const idx = index(items),
-    [a0, b0, a1, b1] = box(me),
-    z0 = me.z || 0,
-    z1 = z0 + heightOf(me);
-  const out = [];
-  for (const o of items) {
-    if (o.id === me.id || o.type !== 'object' || !Number.isFinite(o.x) || o.onPlan === false) continue;
-    if (/rug$/.test(o.kind) || /rug$/.test(me.kind)) continue; // a rug goes under things
-    if (levelOf(o, idx) !== levelOf(me, idx)) continue;
-    const [c0, d0, c1, d1] = box(o),
-      oz0 = o.z || 0,
-      oz1 = oz0 + heightOf(o);
-    const dx = Math.min(a1, c1) - Math.max(a0, c0),
-      dy = Math.min(b1, d1) - Math.max(b0, d0),
-      dz = Math.min(z1, oz1) - Math.max(z0, oz0);
-    if (dx > 0.01 && dy > 0.01 && dz > 0.01) out.push({ id: o.id, cm: Math.round(Math.min(dx, dy) * 100) });
-  }
-  return out;
 }
 
 /** How far the box goes past the room's inner faces, per side (cm), for the sides it does. */
@@ -490,7 +469,7 @@ export default [
         }
         const me = byId(c, id),
           [a, b, e, f] = box(me),
-          hit = overlaps(c.items, me),
+          hit = overlapsOf(c.items, me),
           past = faces ? sticksOut(faces, me) : {},
           covers = room && own.wall ? coversWindows(h, c.items, room, own.wall, me) : [],
           blocks = blocksDoors(h, c.items, me),

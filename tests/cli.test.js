@@ -500,6 +500,17 @@ test('edge --inside takes a tape measure; add, open and validate --strict say wh
   await runIn(d, 'close', 'living', 'bedroom');
   assert.equal((await runIn(d, 'validate')).code, 0);
   assert.equal((await runIn(d, 'validate', '--strict')).code, 2, 'the example has warnings');
+  // furniture is checked too: a cabinet right behind the entry door
+  assert.match(
+    (await runIn(d, 'add', 'object', 'chest', 'kind=cabinet', 'x=2.5', 'y=3.4', 'w=1.2', 'h=0.5')).out,
+    /chest/,
+  );
+  const chest = (await jsonIn(d, 'validate')).filter(p => p.code === 'door-hits-object');
+  assert.deepEqual(
+    chest.map(p => [p.level, p.other]),
+    [['warning', 'chest']],
+  );
+  await runIn(d, 'remove', 'chest');
   assert.match((await runIn(d, 'move', 'bedroom', '0.5', '0')).out, /bathroom now cuts bedroom/);
   assert.match((await runIn(d, 'show', 'bedroom')).out, /^\{"id":"bedroom"/);
 });

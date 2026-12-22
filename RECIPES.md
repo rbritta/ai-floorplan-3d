@@ -23,7 +23,8 @@ Ready-made flows for the tasks that come up again and again. Every command is `n
 5. Read the answer: it says what the piece overlaps, where it sticks out of the room, which window it covers and which door it is in the way of. Fix with `place` again or `set`. Placed again, the same id moves and keeps the size, the height and the `z` it had; another kind under that id starts from that kind's own.
 6. A piece on the wall (TV, cabinet, mirror) takes `z=`, its bottom above the floor. Lights hang under the ceiling by themselves; switches, sockets and cameras go to their usual height.
    A piece standing across a corner (an armchair, a plant stand) takes `rot=45` (with `place ... x= y= rot=45`, without a wall, or with `set`): it turns around its centre, `facing` being its front before turning. Sliding wardrobe doors are `opens=slide leaves=2`.
-7. Check with `compare <room>` against the photos, then `describe` the photos you used (`--tags furniture`).
+7. `validate` goes over the whole plan again: pieces drawn into each other or into a wall, a door that hits one or has no way past it, a window behind a wardrobe (pieces moved with `set` or `move` say nothing by themselves).
+8. Check with `compare <room>` against the photos, then `describe` the photos you used (`--tags furniture`).
 
 ## Move a set of furniture as one
 

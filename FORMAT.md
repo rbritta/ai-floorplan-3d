@@ -223,3 +223,8 @@ Each problem has a level (`error`: broken; `warning`: probably wrong), the item 
 | `reference-area` | warning | the usable or built area is more than 10% away from `references.areas` (`area`, `value`, `reference`) |
 | `coarse-grid`, `base-image` | warning | the grid is coarse for a far room; the aerial photo is missing |
 | `no-model` | warning | an object names a `model` that is not in `models/`: it is drawn as its kind |
+| `object-overlap` | warning | two pieces of furniture drawn into each other (`other`, and `dist`, how deep), told on the smaller one. The parts they are drawn with are compared, so a chair under a table is fine; rugs, curtains and pieces of one `group` are left out |
+| `object-in-wall` | warning | a piece drawn into a wall (`dist`) |
+| `door-hits-object` | warning | a door that opens less than 75° before it hits a piece (`angle`, `other`) |
+| `door-blocked` | warning | pieces in front of a door that leave less than 50 cm to walk through (`free`, `others`) |
+| `window-covered` | warning | a tall piece in front of half a window or more (`share`, `other`) |

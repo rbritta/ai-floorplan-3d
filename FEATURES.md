@@ -50,6 +50,7 @@ Each feature has a fixed number. A new feature goes at the end of its group with
 | F2.14 | A change that brings a new `validate` error is saved and named (exit code 2 in the CLI, `problems` in the server's answer); one that makes a room bigger than the lot is refused. House settings too: a lot the rooms no longer fit is refused | every change, from the CLI or the browser | ✅ |
 | F2.15 | Doors at a corner, upper-floor doors to nothing, turned rooms, windows past the end of their wall or off it | `validate` | ✅ |
 | F2.17 | Areas more than 10% away from the reference (the deed, the listing) | `validate` (`reference-area`) | ✅ |
+| F2.18 | Furniture that does not fit: two pieces drawn into each other, a piece in a wall, a door that hits one or has no way past it, a window behind a tall piece | `validate` | ✅ |
 | F2.16 | Moving a shared wall by its inside measure moves the rooms on the other side of it too | `edge --inside` | ✅ |
 
 ## F3 3D
