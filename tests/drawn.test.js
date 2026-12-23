@@ -11,6 +11,7 @@ import { createServer } from '../src/server.js';
 import { open } from '../src/house.js';
 import { main } from '../bin/cli.js';
 import { noWebglIn } from './webgl.js';
+import { centreOf } from './page.js';
 import { zip, png, objOf } from './make.js';
 
 let tmp,
@@ -113,12 +114,7 @@ test(
     const p = await pageOf(base + 'plan.html?lang=en');
     try {
       const select = id => p.evaluate(i => window.floorplan3d.select(i), id),
-        centre = async css => {
-          const l = p.locator(css);
-          await l.waitFor({ state: 'visible' });
-          const r = await l.boundingBox();
-          return [r.x + r.width / 2, r.y + r.height / 2];
-        },
+        centre = css => centreOf(p.locator(css)),
         handle = (id, h) => centre(`g.room[data-id="${id}"] [data-h="${h}"]`);
       // metres to pixels, by the two ends of a wall whose place is known
       await select('wall');
@@ -201,12 +197,7 @@ test(
     if (skip) return t.skip(skip);
     const p = await pageOf(base + 'plan.html?lang=en');
     try {
-      const centre = async css => {
-          const l = p.locator(css);
-          await l.waitFor({ state: 'visible' });
-          const r = await l.boundingBox();
-          return [r.x + r.width / 2, r.y + r.height / 2];
-        },
+      const centre = css => centreOf(p.locator(css)),
         // someone else writes something, and the page hears of it
         elsewhere = async change => {
           const seen = await p.evaluate(() => window.floorplan3d.ready);

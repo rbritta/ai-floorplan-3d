@@ -12,6 +12,7 @@ import { createServer } from '../src/server.js';
 import { open } from '../src/house.js';
 import { main } from '../bin/cli.js';
 import { noWebglIn } from './webgl.js';
+import { boxOf, centreOf } from './page.js';
 
 let tmp,
   dir,
@@ -62,14 +63,10 @@ const until = async (ok, ms = 15000) => {
 };
 /** Drags an item on the plan by dx screen pixels. */
 async function drag(p, id, dx) {
-  // the plan may still be drawing when the page says it is ready: wait for the item before measuring it
-  const box = p.locator(`g.room[data-id="${id}"] .rb`);
-  await box.waitFor({ state: 'visible' });
-  let r = null;
-  for (let i = 0; i < 50 && !r; i++) r = await box.boundingBox();
-  await p.mouse.move(r.x + r.width / 2, r.y + r.height / 2);
+  const [x, y] = await centreOf(p.locator(`g.room[data-id="${id}"] .rb`));
+  await p.mouse.move(x, y);
   await p.mouse.down();
-  for (let i = 1; i <= 5; i++) await p.mouse.move(r.x + r.width / 2 + (dx * i) / 5, r.y + r.height / 2);
+  for (let i = 1; i <= 5; i++) await p.mouse.move(x + (dx * i) / 5, y);
   await p.mouse.up();
 }
 
@@ -112,10 +109,10 @@ test('a room and the door it carries are saved together, or not at all', { timeo
     if (r.method() === 'POST' && r.url().endsWith('/items')) bodies.push(JSON.parse(r.postData()));
   });
   // the bedroom's door is on its y- side: moving the bedroom along y carries it
-  const r = await p.locator('g.room[data-id="bedroom"] .rb').boundingBox();
-  await p.mouse.move(r.x + r.width / 2, r.y + r.height / 2);
+  const [x, y] = await centreOf(p.locator('g.room[data-id="bedroom"] .rb'));
+  await p.mouse.move(x, y);
   await p.mouse.down();
-  for (let i = 1; i <= 5; i++) await p.mouse.move(r.x + r.width / 2, r.y + r.height / 2 + i * 12);
+  for (let i = 1; i <= 5; i++) await p.mouse.move(x, y + i * 12);
   await p.mouse.up();
   assert.ok(await until(() => bodies.length > 0));
   const ids = bodies[0].changes.map(c => c.id).sort();
@@ -177,8 +174,7 @@ test(
     assert.ok(Math.abs(b1.x - b0.x - (s1.x - s0.x)) < 0.002, 'by the same distance');
     assert.equal(s1.y, s0.y);
     // a change from elsewhere just before it is let go does not leave the rest of the group behind
-    const spot = await p.locator('g.room[data-id="bar"] .rb').boundingBox(),
-      [mx, my] = [spot.x + spot.width / 2, spot.y + spot.height / 2];
+    const [mx, my] = await centreOf(p.locator('g.room[data-id="bar"] .rb'));
     await p.mouse.move(mx, my);
     await p.mouse.down();
     for (let i = 1; i <= 5; i++) await p.mouse.move(mx - i * 12, my);
@@ -475,9 +471,7 @@ test(
       const pickBedroom = async () => {
         // typing draws the plan again on the next frame: let that frame pass, then measure the room that stays
         await p.evaluate(() => new Promise(ok => window.requestAnimationFrame(() => window.requestAnimationFrame(ok))));
-        const box = p.locator('g.room[data-id="bedroom"] .rb');
-        let r = null;
-        for (let i = 0; i < 50 && !r; i++) r = await box.boundingBox();
+        const r = await boxOf(p.locator('g.room[data-id="bedroom"] .rb'));
         await p.mouse.click(r.x + 14, r.y + 14);
       };
       await p.locator('g.room[data-id="table"] .rb').click();
