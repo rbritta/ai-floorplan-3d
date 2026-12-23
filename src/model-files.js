@@ -2,7 +2,7 @@
 import path from 'node:path';
 import { fail } from './house.js';
 import { MAGIC, readGlb, packGltf, dataUri } from './glb.js';
-import { toGltf } from './mesh.js';
+import { sound, toGltf } from './mesh.js';
 import { readObj } from './mesh-obj.js';
 import { read3ds } from './mesh-3ds.js';
 import { readDae } from './mesh-dae.js';
@@ -51,9 +51,10 @@ export function lookIn(files, folder) {
 }
 
 /** An .obj, .3ds or .dae as the parts of mesh.js, or null for another kind of file. */
-export function readMesh(bytes, look, kind = kindOf(bytes)) {
-  const read = { obj: readObj, '3ds': read3ds, dae: readDae }[kind];
-  return read ? read(bytes, look) : null;
+export async function readMesh(bytes, look, kind = kindOf(bytes)) {
+  const read = { obj: readObj, '3ds': read3ds, dae: readDae }[kind],
+    mesh = read ? await read(bytes, look) : null;
+  return mesh && { ...mesh, parts: mesh.parts.map(sound).filter(p => p.pos.length) };
 }
 
 /**

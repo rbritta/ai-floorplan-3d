@@ -11,13 +11,21 @@ import { lookIn } from './model-files.js';
 
 const PIECES = ['pieceOfFurniture', 'doorOrWindow', 'light', 'shelfUnit', 'furnitureGroup'];
 
+// no home is 10 km long: a number past that, in centimetres, is a damaged one
+const MOST = 1e6;
 const number = v => {
   const n = v == null || v === '' ? NaN : Number(v);
-  return Number.isFinite(n) ? n : null;
+  return Math.abs(n) <= MOST ? n : null;
 };
 const metres = (v, d = null) => {
   const n = number(v);
   return n === null ? d : n / 100;
+};
+/** Whether the numbers that say where a thing is can be read; one that is not written has its usual value. */
+const placed = e => {
+  const read = (it, keys) => keys.every(k => it.attrs[k] == null || number(it.attrs[k]) !== null);
+  if (e.name === 'wall') return read(e, ['xStart', 'yStart', 'xEnd', 'yEnd']);
+  return e.name === 'room' ? e.all('point').every(p => read(p, ['x', 'y'])) : read(e, ['x', 'y']);
 };
 /** Radians to degrees from 0 to 360; what is a hair away from a quarter turn is one. */
 export function degrees(v) {
@@ -115,7 +123,7 @@ const room = e => {
   };
 };
 
-function piece(e, up = {}) {
+function piece(e, whole, up = {}) {
   const a = e.attrs,
     // the pieces of a group say where they are on the plan themselves
     own = { level: a.level || up.level || null, shown: yes(a.visible, true) && up.shown !== false };
@@ -124,7 +132,7 @@ function piece(e, up = {}) {
       sort: 'group',
       name: (a.name || '').trim(),
       ...own,
-      kids: e.kids.filter(k => PIECES.includes(k.name)).map(k => piece(k, own)),
+      kids: e.kids.filter(k => PIECES.includes(k.name) && whole(k)).map(k => piece(k, whole, own)),
     };
   const size = k => Math.max(0, metres(a[k], 0)),
     opening = e.name === 'doorOrWindow' || a.doorOrWindow === 'true';
@@ -206,8 +214,9 @@ const background = e => {
 };
 
 /**
- * A .sh3d (or .sh3x) file, as { version, name, wallHeight, levels, walls, rooms, pieces, labels, lines, measures,
- * compass, ground, background, file(path), around(path) }. `file` gives the bytes of something inside, or null, and
+ * A .sh3d (or .sh3x) file, as { version, name, wallHeight, levels, walls, rooms, pieces, damaged, labels, lines,
+ * measures, compass, ground, background, file(path), around(path) }. `damaged` counts the walls, rooms and pieces whose
+ * place could not be read, left out. `file` gives the bytes of something inside, or null, and
  * `around` looks for what is next to it, as a model does for its pictures.
  */
 export function readSh3d(bytes, name = 'the file') {
@@ -240,6 +249,8 @@ export function readSh3d(bytes, name = 'the file') {
   };
   const a = home.attrs,
     environment = home.get('environment'),
+    lost = new Set(),
+    whole = e => placed(e) || !lost.add(e),
     compass = home.get('compass');
   return {
     version: number(a.version),
@@ -254,9 +265,10 @@ export function readSh3d(bytes, name = 'the file') {
       shown: yes(l.attrs.visible, true) && yes(l.attrs.viewable, true),
       background: background(l),
     })),
-    walls: home.all('wall').map(wall),
-    rooms: home.all('room').map(room),
-    pieces: home.kids.filter(k => PIECES.includes(k.name)).map(k => piece(k)),
+    walls: home.all('wall').filter(whole).map(wall),
+    rooms: home.all('room').filter(whole).map(room),
+    pieces: home.kids.filter(k => PIECES.includes(k.name) && whole(k)).map(k => piece(k, whole)),
+    damaged: lost.size, // after the three above
     labels: home.all('label').map(l => ({
       text: (l.get('text') || l).text.trim(),
       level: l.attrs.level || null,

@@ -14,11 +14,12 @@ It has no AI model of its own: the agent you already use (Claude Code, Codex, Cu
 
 ## What is in it
 
-- **A house format.** `house.json` holds the lot, materials, fences, roofs, surroundings and an aerial photo to trace over. A scenario holds the items: rooms, doors, windows and objects, each a rectangle in metres, on one or more levels. Walls are not drawn: they come from where rooms meet, with the thickness you set, so moving a room moves its walls. Every field is in [FORMAT.md](FORMAT.md).
+- **A house format.** `house.json` holds the lot, materials, fences, roofs, surroundings and an aerial photo to trace over. A scenario holds the items: rooms, doors, windows and objects, each a rectangle in metres or an outline of any shape, on one or more levels. Walls need no drawing: they come from where rooms meet, with the thickness you set, so moving a room moves its walls. A slanted, curved or half-height wall can be drawn on its own. Every field is in [FORMAT.md](FORMAT.md).
 - **A plan editor** (`plan.html`): drag rooms, doors and windows over the aerial photo, with a grid, snapping, the walls as the 3D view builds them, and the areas as you go: rooms, usable floor and built area.
 - **A 3D view** (`3d.html`): walls with their door and window openings, floors, ceilings, roofs, fences and the street around. Tap a room to walk in and see its photos beside it.
 - **A CLI** with everything the pages do, plus what an agent needs: validation, wall alignment, scenarios with history, a photo catalog, frames from a video and rendered images to look at.
 - **Exports:** the plan as SVG or DXF, the 3D model as glTF, and the pages as a static site for any web host, read-only.
+- **An import from Sweet Home 3D:** `import-sh3d home.sh3d` makes a house from the file: walls, rooms, doors, windows and the furniture with its 3D models, colours and textures. `model-add` takes `.glb`, `.gltf`, `.obj`, `.3ds` and `.dae` models.
 - **A local server** for several houses, with live updates: a change from the CLI shows up in every open tab, and two people changing the same thing get a conflict message instead of one silently losing their work (only with the server: a static site keeps its edits in each visitor's browser).
 
 Node 22 or newer, no runtime dependencies. Three.js r147 is bundled in `app/vendor`. The pages are in English and Brazilian Portuguese.
@@ -123,7 +124,7 @@ Use it when an AI agent should build or change the plan of a real house from pho
 
 To capture a house in minutes with a phone, a LiDAR scanner app such as [magicplan](https://www.magicplan.app) or Apple's RoomPlan measures better than photos do; this tool is for the record an agent keeps and checks afterwards, and for houses you can only see in photos.
 
-Use something else to design: [Sweet Home 3D](https://www.sweethome3d.com) for furnishing and interior views by hand, SketchUp or Blender for modelling shapes freely, a BIM tool (Revit, ArchiCAD, FreeCAD) for construction documents. Here walls come from rectangles at 0° or 90°, every wall has one thickness (outer and inner alike), a roof is a rectangle of one or two pitches (no hips or valleys), there are no stairs yet, and the DXF and glTF exports are for taking the plan to those tools, not for building from it.
+Use something else to design: [Sweet Home 3D](https://www.sweethome3d.com) for furnishing and interior views by hand (its files come in here with `import-sh3d`), SketchUp or Blender for modelling shapes freely, a BIM tool (Revit, ArchiCAD, FreeCAD) for construction documents. Here a roof is a rectangle of one or two pitches (no hips or valleys), there are no stairs yet, and the DXF and glTF exports are for taking the plan to those tools, not for building from it.
 
 ## Behind a proxy
 

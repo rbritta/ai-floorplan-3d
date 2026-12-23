@@ -201,9 +201,10 @@ test('doors and windows: which one is walked through, its side, its hinge and th
     ${opening('Round window', "x='100' y='300' width='60' height='60' elevation='120' cutOutShape='M0,0.5 a0.5,0.5 0 0 0 1,0 a0.5,0.5 0 0 0 -1,0 z'")}
     ${opening('Sliding window', "x='250' y='300' width='150' height='220'")}
     ${opening('Shop window', "x='0' y='150' width='150' height='220' angle='4.712389' wallLeft='0.1' wallWidth='0.8' wallTop='0.1' wallHeight='0.9'")}
-    ${opening('Spare door', "x='200' y='150' width='80' height='210' angle='0.7'")}`,
+    ${opening('Spare door', "x='200' y='150' width='80' height='210' angle='0.7'")}
+    ${opening('Edge window', "x='410' y='300' width='120' height='100' elevation='90'")}`,
   );
-  assert.deepEqual([got.counts.doors, got.counts.windows, got.counts.objects], [4, 3, 1]);
+  assert.deepEqual([got.counts.doors, got.counts.windows, got.counts.objects], [4, 3, 2]);
   const door = byId(got, 'door');
   near([door.x, door.y, door.w, door.height], [1.66, 1.06, 0.8, 2.12]);
   assert.deepEqual([door.opens, door.side, door.flip], ['swing', -1, false]);
@@ -228,8 +229,8 @@ test('doors and windows: which one is walked through, its side, its hinge and th
     [0.9, 0],
     [0.9, 0.9],
   ]);
-  assert.equal(byId(got, 'spare-door').type, 'object');
-  assert.ok(got.notes.some(n => /on no wall came as objects: Spare door/.test(n)));
+  for (const id of ['spare-door', 'edge-window']) assert.equal(byId(got, id).type, 'object');
+  assert.ok(got.notes.some(n => /on no wall came as objects: Spare door, Edge window/.test(n)));
   assert.ok(got.notes.some(n => /start on it, to be walked through: Door \(2 cm\)/.test(n)));
 });
 
@@ -383,6 +384,15 @@ test('rooms between walls: thickness, curves, crossings, a room inside a room', 
   assert.deepEqual(areas(box(0, 0, 4, 0.3)), [], 'the space between two walls');
   const [bow] = roomsOf([...box(0, 0, 4, 3).slice(0, 3), w([0, 3], [0, 0], { arc: 180 })]);
   assert.ok(Math.abs(signedArea(bow) - (3.9 * 2.8 + (Math.PI * 1.4 ** 2) / 2)) < 0.05 && inPolygon(bow, -1, 1.5));
+});
+
+test('a number no house has is damage: that wall stays out and the rest comes', async () => {
+  const got = await convert(BOX + wall('far', [200, 0], ['1e300', 100]) + wall('odd', [200, 0], ['NaN', 100]));
+  assert.equal(got.counts.walls, 4);
+  assert.ok(
+    got.notes.some(n => /^2 walls, rooms or pieces with a place that cannot be read left out/.test(n)),
+    got.notes.join('\n'),
+  );
 });
 
 test('words: pieces, openings and rooms in the languages people name them in', () => {

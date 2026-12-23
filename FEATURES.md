@@ -29,6 +29,10 @@ Each feature has a fixed number. A new feature goes at the end of its group with
 | F1.19 | Groups of objects that move and turn as one (a bar and its stools, a bed and its nightstands): dragging one drags the group, Alt drags only it | `group`, `ungroup`, `move <group>`, `turn`, editor | ✅ |
 | F1.20 | Turn an object or a group a quarter turn: places, fronts and targets turn about the group's centre | `turn`, editor (R, *Turn group 90°*) | ✅ |
 | F1.21 | A lot whose corner is not the plan's 0, 0 (a plan started from the house, with the lot line before it) | `lot.x`, `lot.y` | ✅ |
+| F1.22 | Drawn walls: from one point to another at any angle, straight or curved, each with its thickness, height (sloping too), a finish on each side and a skirting; corners meet at any angle. They live beside the worked out ones | `add wall`, `walls-around`, "+ Wall" in the editor (ends, curve and corners by dragging) | ✅ |
+| F1.23 | Rooms, outdoor areas and objects with an outline of any shape | `add <type> outline=`, `points`, editor (drag a corner) | ✅ |
+| F1.24 | Doors and windows on a wall at any angle, with an opening of any shape (an arch, a circle) | `add door`, `add window x= y=`, `cut` | ✅ |
+| F1.25 | A house from a Sweet Home 3D file (`.sh3d`): walls, rooms, doors, windows, furniture with its models, colours and textures, levels, texts, compass and the scan under the plan; the kind of each room and piece worked out from its name, rooms traced from the walls when none is drawn, and a list of what was guessed or left out | `import-sh3d` | ✅ |
 
 ## F2 Measuring and checking
 
@@ -65,7 +69,7 @@ Each feature has a fixed number. A new feature goes at the end of its group with
 | F3.5 | Light and shadows sized to the lot (a fixed light, not the sun of the place: `north` does not move it) | automatic | ✅ |
 | F3.6 | Views (no roof, low walls, from above, front) and walking into a room; a view picked by hand keeps the camera where it is (from above looks down on the same spot) | 3d.html (*View*), `?view=` | ✅ |
 | F3.7 | Roofs: rectangles with a height, a slope in percent and the side they fall to (one pitch, two from a ridge, or level: a slab, a canopy); the walls under one go up to meet it, with glass above an open side; a room open to the roof (`vaulted`) and a lining under it. Hips and valleys are not drawn | `roofs` in house.json, `room.vaulted` | ✅ |
-| F3.8 | Furniture as glTF models: `model-add` brings a .glb or .gltf (file or address) in, normalised to metres and front +z, with its licence; `place` uses its real size; the 3D view fits it into the object's box | `models`, `model-add`, `model-remove`, `object.model` | ✅ |
+| F3.8 | Furniture as glTF models: `model-add` brings a .glb, .gltf, .obj, .3ds, .dae or a .zip with one (file or address) in, normalised to metres and front +z, with its licence; `place` uses its real size; the 3D view fits it into the object's box | `models`, `model-add`, `model-remove`, `object.model` | ✅ |
 | F3.9 | Furniture from the photos: the agent identifies the piece, picks a kind or preset and sizes it from the room. Drawn kinds (F3.12) or glTF models (F3.8); a model of the very piece from its photos is not done yet | RECIPES.md, `place` | 🔶 |
 | F3.10 | First-person walk | — | 📋 |
 | F3.11 | Sun from the place, the date and `north` | — | 📋 |
@@ -81,6 +85,8 @@ Each feature has a fixed number. A new feature goes at the end of its group with
 | F3.21 | Where the house is on the Earth: latitude and longitude of any plan point, map and Street View links (a button on a tapped street or sidewalk); private like the notes | `geo`, house.json `geo` | ✅ |
 | F3.22 | The house says how its 3D opens: the scenario, the view, where the camera stands and what it looks at, the lights on, the names hidden. The address still wins, and so does what someone switches on the page, which the browser keeps a piece at a time | house.json `view3d`, `house-set view3d.…`, `floorplan3d.view3d` | ✅ |
 | F3.23 | Picture quality, chosen on the page and kept in the browser: high (every point of the screen, the default), medium (fewer points, lighter) or auto (fewer only while the camera moves, on a machine that takes long over a frame) | *Quality* selector | ✅ |
+| F3.24 | Finishes with a picture (a tile, wood, brick, fabric) at its real size on floors and walls | `material --image --size --angle --offset` | ✅ |
+| F3.25 | Doors and windows drawn with a 3D model that fills their opening | `door.model`, `window.model` | ✅ |
 
 ## F4 Scenarios
 

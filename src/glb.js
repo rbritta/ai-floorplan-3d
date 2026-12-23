@@ -16,7 +16,12 @@ export function readGlb(buf) {
     const len = buf.readUInt32LE(at),
       type = buf.readUInt32LE(at + 4),
       data = buf.subarray(at + 8, at + 8 + len);
-    if (type === JSON_CHUNK) json = JSON.parse(data.toString('utf8'));
+    if (type === JSON_CHUNK)
+      try {
+        json = JSON.parse(data.toString('utf8'));
+      } catch {
+        throw fail('a .glb whose JSON part cannot be read');
+      }
     else if (type === BIN_CHUNK && !bin) bin = Buffer.from(data);
     at += 8 + len;
   }

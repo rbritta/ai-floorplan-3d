@@ -2,9 +2,15 @@
 
 ## [Unreleased]
 
+- `import-sh3d` makes a house from a Sweet Home 3D file: walls (slanted, curved, sloping, with the finish of each side and the skirting), rooms of any shape, doors and windows with the shape of their opening, furniture with its own 3D model, colours and textures, levels, texts, the compass and the scan under the plan. What the file does not say is worked out from names (the kind of a room or a piece), rooms are traced from the walls when none is drawn, and the answer lists what was guessed, changed or left out.
+- `model-add` reads `.obj`, `.3ds` and `.dae` too, and a `.zip` with a model and its pictures; `--up +z` for a model made z-up, `--scale` for one in centimetres.
+- Doors and windows may have a 3D model (`model`), drawn to fill their opening, and an opening of any shape (`cut`).
+- `set <room> type=...` leaves behind the fields the new type does not have and says which, as the plan editor does; it used to refuse the change.
 - Drawn walls: a `wall` runs from one point to another at any angle, straight or curved (`arc`), with its own thickness, height (sloping with `heightTo`), a finish on each side and a skirting. Rooms, outdoor areas and objects take an outline of any shape (`points`), and doors and windows stand on those walls at whatever angle they have. The plan editor draws and drags them (*+ Wall*, the corners, the bend), the 3D page and the exports show them.
 - Finishes with a picture: a material with `image` and `size` covers floors, walls and pieces at its real scale.
 - Fixed: with many processes writing the same house at once, a write could be lost. A process that found the lock of one that had just finished could take it from the next one for a moment.
+- Fixed: a `.glb` with pictures inside was drawn white on the pages: their security policy did not let them read the pictures.
+- Fixed, inside views: a bright band along the top of the walls, where the sun got past the ceiling. On a small lot the outside views start closer to the house.
 
 ## [0.2.0] - 2026-12-22
 

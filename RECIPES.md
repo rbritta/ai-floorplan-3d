@@ -34,7 +34,7 @@ Ready-made flows for the tasks that come up again and again. Every command is `n
 
 A drawn kind is a sketch; a glTF model looks like the real thing. Use one for what matters in a picture: the car, the sofa, a tree.
 
-1. Find one under a free licence, as `.glb` (or `.gltf` with its `.bin` and images next to it):
+1. Find one under a free licence, best as `.glb`; a `.gltf`, `.obj`, `.3ds` or `.dae` comes in too, with the files it needs next to it or all of them in a `.zip`:
    - **Poly Pizza** (poly.pizza): CC0 and CC-BY low-poly models; each page has a direct `static.poly.pizza/<id>.glb` link. The Quaternius furniture and cars there are CC0 and close to real size.
    - **Poly Haven** (polyhaven.com, models): CC0, in metres, realistic; `api.polyhaven.com/files/<id>` gives the `.gltf` and its files.
    - **Kenney** (kenney.nl, Furniture Kit) and **KayKit**: CC0 packs to download; small, so give them `--length` or `--height`.
@@ -42,6 +42,24 @@ A drawn kind is a sketch; a glTF model looks like the real thing. Use one for wh
 2. `model-add <file or address> <key> --kind <kind> --license "CC0 1.0" --author "..." --source <page>`. Read the size it answers (across × deep × height): a car is about 1.8 × 4.5 × 1.5. A model made in centimetres comes out 100 times too big (`--scale 0.01`); one with no real size takes `--length` (its longest side across the floor) or `--height`. If its front looks the wrong way in 3D, add it again with `--front -z`, `+x` or `-x`.
 3. `place <id> <key> room=<room> wall=<wall>` puts it at its real size, facing into the room, or `set <id> model=<key>` gives the model to a piece already there (it fits into that piece's box).
 4. `render --inside <room>` to check it. `models` lists the models of the house; `model-remove <key>` takes one away once no object uses it.
+
+## Import a Sweet Home 3D house
+
+1. `import-sh3d <file.sh3d> <id> "<folder>" --name "..."` makes a new house from the file, which is only read. It takes a few seconds, more with many models. A file saved by a version older than 5.3 is refused: open it in Sweet Home 3D and save it again.
+2. Read the lines it answers: what it worked out, changed or left out. Rooms with no name are named by what is inside them; put the right ones with `set <id> name="..." type=...` (`summary` lists them with their sizes).
+3. `validate` says what does not fit, usually as it was drawn: a cabinet into a wall, a door that hits a wardrobe.
+4. `render --page plan`, `render --view top` and `render --inside <room>` to look at it beside the original.
+
+The walls come as drawn walls (`type: "wall"`), so moving a room does not move them: on the plan, drag the wall, and its corners, doors and windows go along. The models come with the licence their catalogue gave them, when the file says it (`models`): check it before you publish the house.
+
+## Draw a slanted or curved wall
+
+1. A room of another shape: `add living studio outline="0,0 5,0 5,3 3,5 0,5"`, its corners in order along the inside, then `walls-around studio`, one wall per side.
+2. One wall: `add wall w1 from=4,0 to=6,2`; `set w1 arc=60` bends it, `set w1 left=brick thickness=0.2 height=1.1` gives it its finish, thickness and height. Left and right are those of someone walking from `from` to `to`.
+3. `add door d1 x=5 y=1` stands on it with its turn; `add window v1 x=.. y=.. w=1.2 sill=0.9 top=2.1` too.
+4. A tile or wood from a photo: `material oak --image oak.jpg --size 1.2x0.8`, then `set studio floor=oak`.
+
+On the plan editor: *+ Wall*, drag its ends or the round handle in the middle to bend it. A corner takes every wall that meets there; with Alt, only the one dragged.
 
 ## Record a walkthrough
 

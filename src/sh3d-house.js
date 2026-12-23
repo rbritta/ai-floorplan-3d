@@ -256,8 +256,8 @@ export async function houseFromSh3d(home, { id, name, locale = 'en', template, T
     if (p.moves.length) moved.push(p.name || p.catalog);
     if (p.sort === 'opening' && !p.pitch && !p.roll) {
       const o = opening(p, x, y, z);
-      // one on no wall is a thing standing there
-      if (cover(o) > 0.02) {
+      // one with less than half of it on a wall is a thing standing there, as `validate` would say
+      if (cover(o) >= 0.5) {
         const what = openingIs(p),
           glass = what.glass || undefined,
           base = {
@@ -475,6 +475,10 @@ export async function houseFromSh3d(home, { id, name, locale = 'en', template, T
     );
   if (strips.length)
     note(`${plural(strips.length, 'strip')} of floor under a door left out: the floor goes into an opening by itself`);
+  if (home.damaged)
+    note(
+      `${plural(home.damaged, 'wall, room or piece', 'walls, rooms or pieces')} with a place that cannot be read left out`,
+    );
   if (raised.length) note(`doors a little above the floor now start on it, to be walked through: ${list(raised)}`);
   if (loose.length) note(`doors and windows on no wall came as objects: ${list(loose)}`);
   if (sunk.length) note(`pieces that began under the floor now stand on it: ${list(sunk)}`);

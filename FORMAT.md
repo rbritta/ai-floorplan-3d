@@ -46,12 +46,12 @@ A history file is `<date>-<time>[-v<version>][-<origin>].json`: the version and 
 |---|---|---|
 | `id` | text | unique in the scenario; letters, digits, `-` and `_` |
 | `name` | text | what the pages show |
-| `type` | text | `living`, `private`, `bathroom`, `service`, `circulation` (rooms, with walls); `garage`, `outdoor` (no walls); `object`; `door`; `window` |
+| `type` | text | `living`, `private`, `bathroom`, `service`, `circulation` (rooms, with walls); `garage`, `outdoor` (no walls); `object`; `door`; `window`; `wall` (one drawn on its own) |
 | `onPlan` | bool | `false` = kept in the list, off the drawing |
 | `photos` | list | catalog ids of photos that show this item |
 | `notes` | text | free note: where a measurement came from, who said it, doubts |
 | `order` | number | order in the lists |
-| `level` | number | rooms, outdoor areas, objects and doors: elevation of the floor in metres, 0 (or absent) the ground floor, 3 a floor 3 m up. A window has no `level`: it takes its room's |
+| `level` | number | rooms, outdoor areas, objects, doors and drawn walls: elevation of the floor in metres, 0 (or absent) the ground floor, 3 a floor 3 m up. A window of a room takes its room's; one placed by `x` and `y` has its own |
 
 ### Rooms, outdoor areas and objects
 
@@ -60,6 +60,8 @@ A history file is `<date>-<time>[-v<version>][-<origin>].json`: the version and 
 | `x`, `y` | centre |
 | `w`, `h` | width and length, before rotation; at most 500 (a bigger number is millimetres or centimetres) |
 | `rot` | rotation in degrees. Only 0 and 90 give straight walls. At 90, w lies along y |
+| `points` | the outline, for a shape other than a rectangle: its corners in order, each `[x, y]` in metres from the centre (`x`, `y`), before the turn; at least 3. `w` and `h` are then the box around it, and a change of them stretches it. The CLI takes them as places on the plan: `outline="0,0 4,0 4,3 0,3"` |
+| `walls` | rooms: `drawn` = its walls are items of their own (below), and none are worked out from its rectangle. A room with `points` is always so |
 | `floor` | key in `materials`. Without it, the default for the type (`defaults.floors`) |
 | `ceilingHeight` | in metres (rooms). Without it, `defaults.ceilingHeight`, or `defaults.wetCeilingHeight` for bathrooms and service rooms |
 | `ceilingFinish` | material of a lining under the ceiling (e.g. wood) |
@@ -81,6 +83,7 @@ A history file is `<date>-<time>[-v<version>][-<origin>].json`: the version and 
 | `target` | `[x, y]`: where a camera looks or a floodlight points. The piece turns to it, and a fan shows what it covers |
 | `group` | a name (lowercase letters, digits and hyphens) shared by objects that move and turn as one: `group`, `move <group>`, `turn <group>`, and dragging one on the plan (Alt drags only that one) |
 | `model` | a key of `models/models.json`: in 3D the piece is that glTF model, scaled to fit its box (keeping its proportions), turned to `facing` and raised by `z`. The plan, and the 3D view while the file loads, draw its `kind`. `validate` warns about a key that is not there |
+| `stretch`, `mirror` | with `model`: `stretch: true` fills the box on every side instead of keeping the proportions; `mirror: true` swaps its left and right |
 | `opens`, `leaves` | the doors of a `wardrobe` (`opens: slide` = sliding doors on two tracks) and how many (`leaves`, also for a `cabinet`). Without them, one door per ~0.5 m (0.6 m on a cabinet) |
 | `basins` | how many basins a `sink` or a `vanity` has. Without it, two from 0.8 m wide (a sink) or 1.3 m (a vanity) |
 | `open` | a state of the piece, for the kinds that have it (`furniture` lists them as *states: open*): `true` draws a dishwasher open, its door lying in front of the box. The 3D panel and the plan editor switch it |
@@ -90,11 +93,28 @@ A history file is `<date>-<time>[-v<version>][-<origin>].json`: the version and 
 
 **Layers.** Every object is in one layer: its `layer`, else its kind's (`camera` is in `cameras`, `pendant` in `lights`, `tree` in `garden`), else `furniture`. Both pages show or hide each one (a *Layers* menu on the plan, a *Layers* section in the 3D side panel, where *Labels* hides the names too), and the 3D page has a *Night* button that dims the sun and turns the lights on. The address can set them: `?hide=furniture,garden`, `?only=cameras`, `?night=1` (`render --hide`, `--only`, `--night`).
 
-**L-shaped room:** two overlapping rooms on the same level. The one with the smaller area takes the overlap, and a wall runs along its edge unless the two are open to each other. Only a room cuts a room: an outdoor area drawn over a room (a porch roof, a pergola) never takes floor from it, while a room cuts the outdoor area it stands on.
+**L-shaped room**, of rooms with worked out walls: two overlapping rooms on the same level. The one with the smaller area takes the overlap, and a wall runs along its edge unless the two are open to each other. Only a room cuts a room: an outdoor area drawn over a room (a porch roof, a pergola) never takes floor from it, while a room cuts the outdoor area it stands on.
 
 **Areas** (`area`, `summary`, the plan header): *rooms* is the room rectangles, an overlap counted once; *usable* is their floor without the walls (per room in `summary`); *built* is floor plus walls; *rooms + garage* adds the garages to *rooms*.
 
 **Walls** are worked out from the rooms of each level: where two rooms touch, one wall of `defaults.wallThickness` centred on the shared line; where a room meets the outside, a wall that thickness outside its edge. A side that touches another room anywhere along it is a shared side, and its wall stays on the line for the whole side, also where the other room stops: a straight wall, as built, not one with a half-wall step. The wall goes on straight past the corner too: an outer side on the same line as a shared side of the room next to it (the same side at the same coordinate) keeps its wall centred on that line. So a room's *inside* (wall face to wall face, what a tape measures; `summary` shows it) is its rectangle less half a wall on each shared side. Two rooms closer than two wall thicknesses get one wall filling the gap. An outdoor area drawn up to the outer face of the wall (a wall's thickness beyond the room's edge) meets it without a gap.
+
+### Drawn wall
+
+Most houses need none: the walls worked out from the rooms are less to keep. A wall of its own (`type: "wall"`) is for what a rectangle cannot say: a slanted or curved wall, one of another thickness, a half-height one, a side with its own finish. `walls-around <room>` makes those of a room, and `import-sh3d` brings the ones of a file.
+
+| field | meaning |
+|---|---|
+| `from`, `to` | `[x, y]`: the ends of its centre line. Walls whose ends are at the same point (5 mm) meet in a corner, whatever the angle |
+| `thickness` | in metres. Without it, `defaults.wallThickness` |
+| `height` | in metres. Without it, `defaults.ceilingHeight` |
+| `heightTo` | its height at `to`, when it slopes: `height` is then the one at `from` |
+| `arc` | a curved wall: how many degrees it turns from one end to the other (-350 to 350), clockwise on the plan when above 0. 180 is half a circle |
+| `left`, `right` | the finish (a key of `materials`) of each side, for someone walking from `from` to `to`. Without them, `defaults.wall` |
+| `topFinish` | the finish of its top |
+| `skirtingLeft`, `skirtingRight` | the skirting of a side, `{ height, thickness, material }` in metres; in the CLI also `0.07x0.01:white`. It stops at the doors |
+
+The room beside a drawn wall reaches its face: draw the outline of the room along the inside, and the walls outside it. Doors and windows go on it by their `x`, `y` and `rot`, like a door on any wall; `add door` takes the turn from the wall. Both kinds of wall live on one plan: a house with worked out walls can have one slanted wall.
 
 ### Door
 
@@ -110,6 +130,9 @@ A history file is `<date>-<time>[-v<version>][-<origin>].json`: the version and 
 | `height` | height of the opening. Default 2.1; pivot 2.4 |
 | `color` | colour of the leaf, like `#8a5a35` |
 | `level` | the level of the wall it is in |
+| `depth` | how deep the door is, in metres: the space its model fills, and how far from its centre it goes through walls. Without it, the wall's thickness |
+| `cut` | the shape of the opening when it is not a rectangle, as points `[across, up]` from 0 to 1 (0,0 is the bottom corner at the low end of its line, like the hinge of an unflipped door): an arch, a round window |
+| `model`, `mirror` | a key of `models/models.json`: the 3D view draws it in the opening, filling it, instead of the leaf |
 
 A door has no `h`: the wall gives the depth of the opening. An older file with `h` on a door still opens, and `h` is dropped when that door is next saved.
 
@@ -125,6 +148,8 @@ A door has no `h`: the wall gives the depth of the opening. An older file with `
 | `full` | `true` = the whole wall |
 | `open` | `true` = no glass below; a wooden beam and glass above `top` (the open side of a porch) |
 | `glass` | with `open`: glass below the beam too, closing that side (a porch turned into a glazed room) |
+| `x`, `y`, `rot`, `level` | instead of `room`, `wall` and `center`: a window placed on the plan like a door, on a drawn wall at any angle or on a worked out one |
+| `depth`, `cut`, `model`, `mirror`, `color` | as on a door |
 
 ## House (`house.json`)
 
@@ -137,7 +162,7 @@ A door has no `h`: the wall gives the depth of the opening. An older file with `
 | `defaultScenario` | usually `current` |
 | `lot` | `{ width, depth, x, y, notes }`, in metres (up to 1000). The lot's corner is the plan's 0, 0; `x` and `y` say where it is when the plan was started somewhere else (`y: -1.4`: the lot line is 1.4 m before the plan's 0). The lot drawn on the plan, the checks against the lot line and the views follow them |
 | `defaults` | `{ ceilingHeight, wetCeilingHeight, wallThickness, parapet, wall, ceiling, beam, floors: { <type>: <material> } }`. `wallThickness` is in metres, 0.05 to 0.6 (0.15 if absent); `parapet` is how far an outer wall rises above the ceiling, 0 to 5 (0.5 if absent); ceiling heights go from 1.5 to 20. `wall`, `ceiling` and `beam` are material keys |
-| `materials` | `{ key: { color: "#rrggbb", name, source: "photos it came from", glossy: true, pattern: "relief" } }`. `pattern: "relief"` is the drawn 3D cladding |
+| `materials` | `{ key: { color: "#rrggbb", name, source: "photos it came from", glossy: true, pattern: "relief" } }`. `pattern: "relief"` is the drawn 3D cladding. A finish with a picture (a tile, wood, fabric) also has `image` (`textures/<name>.jpg`, inside the house folder), `size` (`[width, height]` of one picture in metres; it is repeated from there), `angle` (degrees, clockwise seen from in front) and `offset` (`[right, up]` in metres, where it starts). `material <key> --image <file> --size 0.6x0.6` copies the picture and fills these in; `color` is what shows until it loads, and what the plan uses |
 | `surroundings` | pieces of ground: `{ id, name, x0, x1, y0, y1, level, color, material, photos, notes }` (ground, streets, sidewalks, lawn), rectangles, or with `points: [[x,y]...]` instead of the four sides, any other shape: the sidewalk past a chamfered corner, with a `level` of 0.05 and 1 cm past the lot line, so it covers the lawn of the lot (outdoor areas are 2 to 6 cm high). One with an `id` takes photos (`link <id> <photo>`, the views from outside) and in 3D a tap on it shows them |
 | `fences` | segments in any direction: `{ name, from: [x,y], to: [x,y], type, height, thickness, curb, material, color, notes }` |
 | `roofs` | rectangles over the house, drawn in the 3D view with the roof on: `{ name, x0, x1, y0, y1, height, slope, falls, thickness, open, material, color, lining, notes }` (below) |
@@ -184,7 +209,7 @@ glTF models the objects of the house use (`model`): one `models/<key>.glb` each,
 { "format": 1, "models": { "car-sedan": { "name": "Sedan (Quaternius)", "kind": "car", "size": [1.807, 4.221, 1.177], "file": "models/car-sedan.glb", "bytes": 164884, "source": "https://poly.pizza/m/Cz6yDaUcM9", "license": "CC0 1.0", "author": "Quaternius", "added": "2026-12-18" } } }
 ```
 
-`size` is across × deep × height in metres, front to front. `model-add` writes both: the .glb comes in normalised (metres, y up, its front towards +z, the middle of its base at the origin, through one root node it adds), so a page only has to scale it and turn it. `kind` is the piece the plan draws for it. A model under a licence that asks for credit (CC-BY) keeps its `author` here; `model-remove` refuses a model an object still uses. Draco, meshopt and KTX2 files are refused, because the 3D page has no decoder for them.
+`size` is across × deep × height in metres, front to front. `model-add` writes both, from a `.glb`, `.gltf`, `.obj`, `.3ds`, `.dae` or a `.zip` with one of them: the model comes in as a `.glb`, normalised (metres, y up, its front towards +z, the middle of its base at the origin, through one root node it adds), so a page only has to scale it and turn it. `kind` is the piece the plan draws for it. A model under a licence that asks for credit (CC-BY) keeps its `author` here; `model-remove` refuses a model an object still uses. Draco, meshopt and KTX2 files are refused, because the 3D page has no decoder for them.
 
 ## Photo catalog (`photos/photos.json`)
 
@@ -216,6 +241,7 @@ Each problem has a level (`error`: broken; `warning`: probably wrong), the item 
 | `door-to-nothing` | warning | a door on an upper floor that opens to the outside with no balcony or outdoor area on that level; it does not count as a way in |
 | `window-room`, `window-off-wall`, `window-no-wall`, `window-wider`, `window-top` | warning | a window without its room, running past the end of its wall, without a wall, wider than the wall it is on (`cover`), or above the ceiling |
 | `rotated` | warning | a room turned by an angle other than 0, 90, 180 or 270: its walls come out in steps, and the checks between rooms leave it out |
+| `outline-crosses` | warning | the outline of a room or an area (`points`) crosses itself |
 | `openings-overlap` | warning | two openings over each other |
 | `no-way-in` | warning | no chain of doors or open walls from outside |
 | `open-to` | warning | `openTo` names a room that does not touch |
@@ -223,6 +249,7 @@ Each problem has a level (`error`: broken; `warning`: probably wrong), the item 
 | `reference-area` | warning | the usable or built area is more than 10% away from `references.areas` (`area`, `value`, `reference`) |
 | `coarse-grid`, `base-image` | warning | the grid is coarse for a far room; the aerial photo is missing |
 | `no-model` | warning | an object names a `model` that is not in `models/`: it is drawn as its kind |
+| `no-picture` | warning | a material names a picture that is not in the house folder: it is drawn in its colour (`path`) |
 | `object-overlap` | warning | two pieces of furniture drawn into each other (`other`, and `dist`, how deep), told on the smaller one. The parts they are drawn with are compared, so a chair under a table is fine; rugs, curtains and pieces of one `group` are left out |
 | `object-in-wall` | warning | a piece drawn into a wall (`dist`) |
 | `door-hits-object` | warning | a door that opens less than 75° before it hits a piece (`angle`, `other`) |

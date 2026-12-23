@@ -18,6 +18,20 @@ A grid is simple to reason about and never leaves a gap or a double wall where t
 
 What the grid does poorly: a room turned by an angle other than 0° or 90° gets walls made of 2.5 cm steps. Good enough to look at, not to measure from; `validate` and `align` leave such rooms alone.
 
+## Drawn walls, for what a rectangle cannot say
+
+Some houses have a slanted wall, a curved front, walls of two thicknesses, or were drawn wall by wall in another program. For those a wall can be an item: a centre line from one point to another, with a thickness. `src/walls.js` turns them into exact geometry, not into cells: at each corner the faces of the walls that meet are cut where they cross, so a joint has no gap and no overlap at any angle; each wall is split at the sides of its doors and windows, and what is left above and below each opening is kept, whatever the shape of the hole. The 3D view draws those faces, the plan and the exports the outlines.
+
+The areas, the rooms on each side of a door and the way in from outside still come from the grid, with the drawn walls and the outlines painted on it: one set of checks for both kinds of wall. A room whose outline is drawn gives its area from the outline itself.
+
+The two kinds do not turn into each other by themselves. A room with drawn walls does not move them, which is the price of being exact, and why they are not the default.
+
+## Importing instead of linking
+
+`import-sh3d` makes a house of ours from the file and forgets it. Keeping the two in step would mean writing the other program's format, and a house changed on both sides would have no right answer. What the format does not say (that a piece is a bed, that a room is a bathroom) is worked out from names, in several languages, and every guess that matters is printed, so it can be put right with one `set`.
+
+Models come in as `.glb` at import, whatever they were, so the pages need one loader. The readers for the older formats are small and our own: no runtime dependency, and a file that is broken or too big is refused with a reason instead of taking the process down.
+
 ## A CLI for agents, not a server
 
 An agent works best with short commands that print short answers. `summary` gives the house in about 40 lines; `set kitchen floor=wood` is a few tokens. The same functions run the server for the browser, so the pages and the CLI never disagree. A protocol server for agents could wrap the CLI later; the CLI is what every agent can already run.

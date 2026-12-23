@@ -57,6 +57,33 @@ export class PartMaker {
   }
 }
 
+/** A part without the triangles whose corners are not places (a damaged file), and its normals only when they all are. */
+export function sound(part) {
+  const { pos, nor, uv, group } = part,
+    good = [],
+    ok = v => Math.abs(v) < 1e12;
+  for (let i = 0; i + 8 < pos.length; i += 9) {
+    let all = true;
+    for (let k = i; k < i + 9; k++) all = all && ok(pos[k]);
+    if (all) good.push(i / 9);
+  }
+  const some = good.length * 9 !== pos.length,
+    // the numbers of the triangles kept, `n` of them for each
+    keep = (list, n) => {
+      if (!some || !list) return list;
+      const out = new list.constructor(good.length * n);
+      good.forEach((t, k) => out.set(list.subarray(t * n, t * n + n), k * n));
+      return out;
+    };
+  return {
+    ...part,
+    pos: keep(pos, 9),
+    nor: nor && nor.every(ok) ? keep(nor, 9) : null,
+    uv: uv && keep(uv, 6).map(v => (ok(v) ? v : 0)),
+    group: keep(group, 1),
+  };
+}
+
 // ---------- 4×4 matrices, written row by row ----------
 export const identity = () => [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
 export function times(a, b) {
@@ -245,7 +272,7 @@ export function earCut(pts) {
     N[1] += (a[2] - b[2]) * (a[0] + b[0]);
     N[2] += (a[0] - b[0]) * (a[1] + b[1]);
   }
-  const big = N.map(Math.abs).indexOf(Math.max(...N.map(Math.abs))),
+  const big = Math.max(0, N.map(Math.abs).indexOf(Math.max(...N.map(Math.abs)))), // 0 when they are no numbers
     [u, v] = [
       [1, 2],
       [2, 0],

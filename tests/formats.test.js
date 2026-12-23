@@ -14,11 +14,11 @@ import { encodeJpeg } from '../src/jpeg.js';
 import { pixelSize } from '../src/image.js';
 import { pathPolygons } from '../src/svg-path.js';
 import { kindOf, readModel, unpack } from '../src/model-files.js';
-import { boxOf, earCut, inverse, times, turn, move } from '../src/mesh.js';
+import { boxOf, earCut, inverse, times, turn, move, sound } from '../src/mesh.js';
 import { readObj, readMtl } from '../src/mesh-obj.js';
 import { read3ds } from '../src/mesh-3ds.js';
 import { readDae } from '../src/mesh-dae.js';
-import { bounds } from '../src/models.js';
+import { bounds, writeGlb } from '../src/models.js';
 import { keepTexture, textureFile } from '../src/textures.js';
 import { signedArea } from '../src/walls.js';
 
@@ -289,4 +289,35 @@ test('textures: the same picture once, named by what is in it', () => {
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('damaged models: refused with a reason, and a corner that is no number takes only its triangle', async () => {
+  const read = (bytes, name) => readModel(bytes, { name, load: () => null, look: () => null }),
+    main = Buffer.alloc(16);
+  main.writeUInt16LE(0x4d4d, 0); // the first chunk of a .3ds, longer than the file
+  main.writeUInt32LE(999, 2);
+  await assert.rejects(read(main, 'x.3ds'), /cut short|not a|no /);
+  const glb = writeGlb({ asset: { version: '2.0' } }, Buffer.alloc(4));
+  glb[20] = 0;
+  await assert.rejects(read(glb, 'x.glb'), /JSON part cannot be read/);
+  const obj = 'v 0 0 0\nv 1 0 0\nv 0 1 0\nv 1e999 1 0\nf 1 2 3\nf 2 4 3\n',
+    m = await read(Buffer.from(obj), 'x.obj'),
+    at = m.json.accessors[m.json.meshes[0].primitives[0].attributes.POSITION];
+  assert.deepEqual(
+    [at.min, at.max],
+    [
+      [0, 0, 0],
+      [1, 1, 0],
+    ],
+  );
+  const whole = {
+    pos: new Float32Array(18),
+    nor: new Float32Array(18),
+    uv: new Float32Array(12),
+    group: new Uint32Array([4, 5]),
+  };
+  whole.pos[0] = NaN;
+  whole.uv[7] = Infinity;
+  const kept = sound(whole);
+  assert.deepEqual([kept.pos.length, kept.nor.length, [...kept.uv], [...kept.group]], [9, 9, [0, 0, 0, 0, 0, 0], [5]]);
 });

@@ -182,8 +182,9 @@ export async function read3ds(bytes, load = () => null) {
     materials = {},
     nodes = [];
   let size = 1;
-  const [[, main]] = new Reader(bytes, 0, bytes.length).chunks();
-  for (const [id, r] of main.chunks()) {
+  const [first] = new Reader(bytes, 0, bytes.length).chunks();
+  if (!first) throw fail('the .3ds file is cut short');
+  for (const [id, r] of first[1].chunks()) {
     if (id === M.editor)
       for (const [k, c] of r.chunks()) {
         if (k === M.masterScale) size = c.f32() || 1;
