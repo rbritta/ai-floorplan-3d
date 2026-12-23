@@ -1,6 +1,8 @@
 # Changelog
 
-## [Unreleased]
+## [0.3.0] - 2026-12-22
+
+Houses drawn in Sweet Home 3D come in whole, with their furniture and textures: walls at any angle or curved, rooms of any shape, openings of any shape, finishes with a picture and 3D models from more kinds of file.
 
 - `import-sh3d` makes a house from a Sweet Home 3D file: walls (slanted, curved, sloping, with the finish of each side and the skirting), rooms of any shape, doors and windows with the shape of their opening, furniture with its own 3D model, colours and textures, levels, texts, the compass and the scan under the plan. What the file does not say is worked out from names (the kind of a room or a piece), rooms are traced from the walls when none is drawn, and the answer lists what was guessed, changed or left out.
 - `model-add` reads `.obj`, `.3ds` and `.dae` too, and a `.zip` with a model and its pictures; `--up +z` for a model made z-up, `--scale` for one in centimetres.
