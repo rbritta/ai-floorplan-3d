@@ -59,13 +59,14 @@ jobs:
           subject-path: dist/*.tgz
       # by trusted publishing: npm takes this workflow's identity, there is no token, and npm records
       # where the tarball was built. It is the same file as the release's. A re-run skips it once published.
+      # ("./": without it npm takes dist/x.tgz for a repository on GitHub)
       - name: npm (only when the repository variable NPM_PUBLISH is true)
         if: ${{ vars.NPM_PUBLISH == 'true' }}
         run: |
           version="${GITHUB_REF_NAME#v}"
           if [ -n "$(npm view "ai-floorplan-3d@$version" version 2>/dev/null)" ]; then echo "ai-floorplan-3d@$version is on npm already"; exit 0; fi
           npm install -g npm@^11.5.1
-          npm publish "dist/ai-floorplan-3d-$version.tgz" --provenance --access public ${{ contains(github.ref_name, '-') && '--tag next' || '' }}
+          npm publish "./dist/ai-floorplan-3d-$version.tgz" --provenance --access public ${{ contains(github.ref_name, '-') && '--tag next' || '' }}
       - name: GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
