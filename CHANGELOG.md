@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.3.1] - 2026-12-23
+
+On npm: `npm install -g ai-floorplan-3d`.
+
+- Installed from npm, the list of houses (`config.local.json`) lives in `.ai-floorplan-3d/` in your user folder. It was written inside `node_modules`, where an update would have taken it away. In a clone it stays where it was.
+
 ## [0.3.0] - 2026-12-23
 
 Houses drawn in Sweet Home 3D come in whole, with their furniture and textures: walls at any angle or curved, rooms of any shape, openings of any shape, finishes with a picture and 3D models from more kinds of file.

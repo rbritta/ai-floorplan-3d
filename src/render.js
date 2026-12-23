@@ -23,7 +23,7 @@ export async function browser() {
   } catch {
     throw fail(
       `playwright-core was not found (${where}). Install it next to ai-floorplan-3d with ` +
-        '"npm i --no-save playwright-core", or point FLOORPLAN3D_PLAYWRIGHT (or "playwright" in config.local.json) to it.',
+        '"npm i --no-save playwright-core" (npm i -g when it was installed with -g), or point FLOORPLAN3D_PLAYWRIGHT (or "playwright" in config.local.json) to it.',
       500,
     );
   }

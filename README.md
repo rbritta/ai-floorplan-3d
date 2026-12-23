@@ -30,14 +30,21 @@ Node 22 or newer, no runtime dependencies. Three.js r147 is bundled in `app/vend
 ## Quick start
 
 ```
+npm install -g ai-floorplan-3d
+ai-floorplan-3d new-house example houses/example --example   # a copy of the example house to play with
+ai-floorplan-3d summary
+ai-floorplan-3d serve                                        # http://127.0.0.1:3127/h/example/
+```
+
+Or from the repository, where the documents write every command as `node bin/cli.js <command>`:
+
+```
 git clone https://github.com/rbritta/ai-floorplan-3d && cd ai-floorplan-3d
-node bin/cli.js new-house example houses/example --example   # a copy of the example house to play with
-node bin/cli.js summary
-node bin/cli.js serve                                        # http://127.0.0.1:3127/h/example/
+node bin/cli.js new-house example houses/example --example
 npm test
 ```
 
-`new-house` writes `config.local.json` (it says where the houses are) and puts the copy in `houses/`, which git ignores, so the example in the repository stays as it is. Without `--example` it makes an empty lot, 10 × 25 m unless you say (`--width 12 --depth 30`). The new house becomes the one used without `--house` (`--keep-default` leaves that as it was; `houses --default <id>` changes it).
+`new-house` puts the copy in the folder you name and writes in `config.local.json` where the houses are. In a clone that file is at its top, and git ignores it and `houses/`; installed from npm it is `.ai-floorplan-3d/config.local.json` in your user folder, so an update does not touch it. Without `--example` it makes an empty lot, 10 × 25 m unless you say (`--width 12 --depth 30`). The new house becomes the one used without `--house` (`--keep-default` leaves that as it was; `houses --default <id>` changes it).
 
 `summary` gives the plan as text, short enough to paste into a prompt (`summary --json` gives the same as data); here it is cut to the first items of each part:
 
@@ -96,7 +103,7 @@ With `--json`, an error comes out as JSON too.
 
 ### Optional tools
 
-`render`, `sheet`, `compare` and `export --gltf` use the installed Chrome through `playwright-core` (`npm i --no-save playwright-core@1.63.0` in this folder: the version the CI tests). `import` and `frames` use `ffmpeg`. Each is found through its variable, then `config.local.json`, then the usual lookup (`node_modules`, `PATH`):
+`render`, `sheet`, `compare` and `export --gltf` use the installed Chrome through `playwright-core` (`npm i --no-save playwright-core@1.63.0` in a clone, `npm i -g playwright-core@1.63.0` beside an install from npm: the version the CI tests). `import` and `frames` use `ffmpeg`. Each is found through its variable, then `config.local.json`, then the usual lookup (`node_modules`, `PATH`):
 
 | variable | in the config | what it says |
 |---|---|---|

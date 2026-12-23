@@ -7,6 +7,8 @@ node bin/cli.js                  # list of commands
 node bin/cli.js summary          # the whole house in ~40 lines: start here
 ```
 
+Installed from npm, the command is `ai-floorplan-3d` in place of `node bin/cli.js`.
+
 ## Before anything else
 
 1. `summary` prints rooms, sizes, doors and windows as short text. Do not read `scenarios/*.json` to understand the house.

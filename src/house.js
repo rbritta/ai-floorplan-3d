@@ -45,7 +45,15 @@ export function fail(msg, status = 400) {
 }
 
 /** Local config (kept out of git): { port, houses: [{ id, folder }], default, allowedHosts, playwright, ffmpeg }. */
-export const configPath = () => process.env.FLOORPLAN3D_CONFIG || path.join(ROOT, 'config.local.json');
+export const configPath = () => process.env.FLOORPLAN3D_CONFIG || defaultConfig();
+/**
+ * Beside the code in a clone of the repository; in the user's own folder when it came from npm, because an update
+ * replaces everything under node_modules and the list of houses would go with it.
+ */
+export const defaultConfig = (root = ROOT, home = os.homedir()) =>
+  root.split(/[\\/]/).includes('node_modules')
+    ? path.join(home, '.ai-floorplan-3d', 'config.local.json')
+    : path.join(root, 'config.local.json');
 /**
  * With `lenient`, a default that is not one of the houses is left out instead of stopping: the commands that repair
  * the config (houses --default, new-house) still run.

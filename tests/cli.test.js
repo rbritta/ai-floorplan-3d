@@ -7,7 +7,7 @@ import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { main, parse, GLOBAL } from '../bin/cli.js';
-import { readConfig, openFromConfig } from '../src/house.js';
+import { readConfig, openFromConfig, defaultConfig } from '../src/house.js';
 import { configFor } from '../src/commands/render.js';
 import { imageSize, fromPoints } from '../src/commands/settings.js';
 import { insideFolder, withLock, open as openFolder } from '../src/house.js';
@@ -54,6 +54,16 @@ after(() => {
   delete process.env.FLOORPLAN3D_CONFIG;
   Object.assign(process.env, oldEnv);
   fs.rmSync(tmp, { recursive: true, force: true });
+});
+
+test('the config is beside the code in a clone, and in the user folder when it came from npm', () => {
+  const at = (...p) => path.join(tmp, ...p),
+    mine = at('me', '.ai-floorplan-3d', 'config.local.json');
+  assert.equal(defaultConfig(at('ai-floorplan-3d'), at('me')), at('ai-floorplan-3d', 'config.local.json'));
+  assert.equal(defaultConfig(at('app', 'node_modules', 'ai-floorplan-3d'), at('me')), mine);
+  assert.equal(defaultConfig(at('_npx', 'a1', 'node_modules', 'ai-floorplan-3d'), at('me')), mine);
+  // a folder that only has the words in its name is a clone like any other
+  assert.equal(defaultConfig(at('my_node_modules', 'x'), at('me')), at('my_node_modules', 'x', 'config.local.json'));
 });
 
 test('options: --k=v, booleans never take the next word, did-you-mean', async () => {

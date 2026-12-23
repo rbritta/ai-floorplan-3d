@@ -1,6 +1,6 @@
 # Data format (format 1)
 
-Each house is a folder. `config.local.json` in the repository says where it is; that file is local and stays out of git.
+Each house is a folder. `config.local.json` says where it is: at the top of the repository, kept out of git, or in `.ai-floorplan-3d/` in your user folder when the tool was installed from npm.
 
 ```json
 { "port": 3127, "default": "my-house", "houses": [{ "id": "my-house", "folder": "../houses/my-house" }],
