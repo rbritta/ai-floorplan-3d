@@ -2,7 +2,8 @@
 // It reads every file git would publish (tracked, plus new files that are not ignored), their paths, and
 // every commit message, and fails on:
 //   - Portuguese: accented letters, or common Portuguese words (kept here as hashes, so the guard itself
-//     contains none). The pt-BR locale in app/strings.js is Portuguese on purpose and skips this check;
+//     contains none). The files in LOCALE are in other languages on purpose and skip this check: the pt-BR
+//     texts of the pages, and the words the import knows the furniture and the rooms of a drawing by;
 //   - personal data: drive-letter paths and email addresses outside the reserved example domains;
 //   - words from a private list that is never committed: .local/private-words.txt (one per line, # for
 //     comments), or the file named by FLOORPLAN3D_PRIVATE_WORDS. The names of real houses go there.
@@ -152,7 +153,7 @@ const EMAIL_OK = /(^|\.)(example\.(com|org|net)|example|test|invalid|users\.nore
 const BINARY = /\.(png|jpe?g|gif|ico|webp|tgz|zip|woff2?)$/i;
 const SKIP = /^(app\/vendor\/|scripts\/check-public\.mjs$)/;
 // files that are another language on purpose: only the personal-data checks apply
-const LOCALE = new Set(['app/strings.js']);
+const LOCALE = new Set(['app/strings.js', 'src/sh3d-words.js', 'tests/sh3d.test.js']);
 const escapeRe = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /** The problems in one text; `where` names it in the messages. `language: false` skips the Portuguese checks. */

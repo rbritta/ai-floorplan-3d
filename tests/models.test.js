@@ -91,10 +91,10 @@ test('a .gltf with its .bin next to it is packed into one .glb', async () => {
   fs.writeFileSync(path.join(tmp, 'outside.bin'), out.bin);
   out.json.buffers[0].uri = '../outside.bin';
   fs.writeFileSync(path.join(d, 'out.gltf'), JSON.stringify(out.json));
-  await assert.rejects(loadModel(path.join(d, 'out.gltf')), /not in the folder of the \.gltf/);
+  await assert.rejects(loadModel(path.join(d, 'out.gltf')), /not in the folder of the model/);
   out.json.buffers[0].uri = path.join(tmp, 'outside.bin').replace(/\\/g, '/');
   fs.writeFileSync(path.join(d, 'abs.gltf'), JSON.stringify(out.json));
-  await assert.rejects(loadModel(path.join(d, 'abs.gltf')), /not in the folder of the \.gltf/);
+  await assert.rejects(loadModel(path.join(d, 'abs.gltf')), /not in the folder of the model/);
 });
 
 test('addModel refuses what the 3D page cannot decode and a key that is not one', async () => {

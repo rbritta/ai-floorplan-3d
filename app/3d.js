@@ -96,6 +96,7 @@ const renderer = newRenderer();
 const FULL = Math.min(devicePixelRatio, 2);
 renderer.setPixelRatio(FULL);
 renderer.outputEncoding = THREE.sRGBEncoding;
+renderer.localClippingEnabled = true; // see cutAt
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 stage.prepend(renderer.domElement);
@@ -612,20 +613,47 @@ function placeModel(r, src, z) {
   });
   return !!o;
 }
-/** The model of a door or a window, filling its opening; false while it loads and when it has none. */
-function openingModel(r, room, z, bot, top) {
+/**
+ * The model of a door or a window, filling its opening, up to `most` high; false while it loads and when it has none.
+ */
+function openingModel(r, room, z, bot, top, most = Infinity) {
   const e = r.model ? wantModel(r.model) : null,
-    at = e && e.scene && openingPlace(r, room);
-  return (
-    !!at &&
-    !!putModel(e.scene, {
-      ...{ x: at.x, y: at.y, z: z + bot, w: at.w, d: r.depth, h: top - bot },
-      turn: (-at.rot * Math.PI) / 180,
-      stretch: true,
-      mirror: r.mirror,
-      name: `${r.id} leaf model ${r.model}`,
-    })
-  );
+    at = e && e.scene && openingPlace(r, room),
+    o =
+      at &&
+      putModel(e.scene, {
+        ...{ x: at.x, y: at.y, z: z + bot, w: at.w, d: r.depth, h: top - bot },
+        turn: (-at.rot * Math.PI) / 180,
+        stretch: true,
+        mirror: r.mirror,
+        name: `${r.id} leaf model ${r.model}`,
+      });
+  if (o && top > most)
+    o.traverse(m => {
+      if (m.isMesh) m.material = cutAt(m.material, z + most);
+    });
+  return !!o;
+}
+/** A material that shows nothing above a height: walls cut low take the windows in them along. */
+const cutMaterials = new WeakMap();
+function cutAt(m, height) {
+  if (!cutMaterials.has(m)) cutMaterials.set(m, new Map());
+  const by = cutMaterials.get(m);
+  if (!by.has(height)) {
+    const c = m.clone();
+    c.clippingPlanes = [new THREE.Plane(new THREE.Vector3(0, -1, 0), height)];
+    by.set(height, c);
+  }
+  return by.get(height);
+}
+/**
+ * The finish of a ceiling. Its shadow is taken from its top too: from the underside alone the light
+ * got past it and left a bright band along the top of the walls.
+ */
+function ceilingFinish(name) {
+  const m = finish(name);
+  m.shadowSide = THREE.DoubleSide;
+  return m;
 }
 const tag = (m, id) => {
   if (!m) return;
@@ -718,7 +746,7 @@ function build() {
       // a vaulted room has no ceiling of its own: the roof over it is its ceiling
       if (roof && !(r.vaulted && roofs.length)) {
         part = `${r.id} ceiling`;
-        cube(q.x0, q.x1, z + CH[q.o], z + CH[q.o] + 0.12, q.y0, q.y1, finish(d.ceiling || 'ceiling'));
+        cube(q.x0, q.x1, z + CH[q.o], z + CH[q.o] + 0.12, q.y0, q.y1, ceilingFinish(d.ceiling || 'ceiling'));
         if (r.ceilingFinish)
           cube(q.x0, q.x1, z + CH[q.o] - 0.03, z + CH[q.o], q.y0, q.y1, finish(r.ceilingFinish), false);
       }
@@ -731,7 +759,8 @@ function build() {
       tag(patch(q.points, z > 0 ? z - 0.12 : z, z + up, finish(floorOf(r, H))), r.id);
       if (!roof || q.under || (r.vaulted && roofs.length)) return;
       part = `${r.id} ceiling`;
-      patch(q.points, z + CH[q.o], z + CH[q.o] + 0.12, finish(d.ceiling || 'ceiling'));
+      const lid = patch(q.points, z + CH[q.o], z + CH[q.o] + 0.12, ceilingFinish(d.ceiling || 'ceiling'));
+      lid.castShadow = true; // the sun comes in by the windows only
       if (r.ceilingFinish) patch(q.points, z + CH[q.o] - 0.03, z + CH[q.o], finish(r.ceilingFinish));
     });
     // objects: a plain block, or the parts of a piece of furniture (src/furniture.js)
@@ -784,7 +813,7 @@ function build() {
     }
     const most = capped ? 1.1 : Infinity;
     for (const op of b.ops)
-      if (op.kind === 'window' && op.bot < most) openingModel(R[op.id], byId[R[op.id].room], z, op.bot, op.top);
+      if (op.kind === 'window' && op.bot < most) openingModel(R[op.id], byId[R[op.id].room], z, op.bot, op.top, most);
     drawnWalls(b, z, most, wm);
     // walls: whole, or around a door or window opening
     for (const w of b.walls) {
@@ -1185,10 +1214,17 @@ function setView(v, keep = false) {
     [OX, OY] = lotBox(house);
   viewPicker();
   lamp.intensity = 0; // the lamp of the room walked into goes out with the room
+  // the places below frame a lot of 15 × 25 m: on a smaller one the eye comes closer
+  const near = Math.min(1, Math.max(0.3, Math.hypot(W, Dp) / 29)),
+    from = (p, t) =>
+      pos(
+        p.map((c, i) => t[i] + (c - t[i]) * near),
+        t,
+      );
   if (!keep) {
-    if (v === 'front') pos([OX + W + 10, 13, OY - 11], [OX + W / 2 - 0.5, 1, OY + Dp * 0.4]);
+    if (v === 'front') from([OX + W + 10, 13, OY - 11], [OX + W / 2 - 0.5, 1, OY + Dp * 0.4]);
     else if (v === 'top') pos([OX + W / 2, Dp * 1.44, OY + Dp / 2 + 0.01], [OX + W / 2, 0, OY + Dp / 2]);
-    else pos([OX + W + 7, 20, OY - 9], [OX + W / 2, 0, OY + Dp * 0.48]);
+    else from([OX + W + 7, 20, OY - 9], [OX + W / 2, 0, OY + Dp * 0.48]);
   } else if (v === 'top' && was !== 'top') {
     const t = ctl.target,
       d = Math.max(8, cam.position.distanceTo(t));

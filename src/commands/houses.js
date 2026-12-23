@@ -3,18 +3,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { readConfig, configPath, readJson, writeJson, withLock, pickHouse, ID, fail, ROOT, LOCALES } from '../house.js';
 import { FORMAT } from '../core.js';
+import { checkNewHouse, holds, register } from '../new-house.js';
 import { stringsFor } from '../../app/strings.js';
-
-/**
- * The house used without --house as the config stands: its "default", or its only house (which is used without
- * being named). Adding a house must not move it by accident.
- */
-const usedNow = raw => {
-  const list = raw.houses || [];
-  // a "default" that names no house stops every command: no house is in use, and the new one takes its place
-  if (raw.default != null) return list.some(h => h.id === raw.default) ? raw.default : null;
-  return list.length === 1 ? list[0].id : null;
-};
 
 export default [
   {
@@ -43,11 +33,8 @@ export default [
         withLock(file, () => {
           const raw = fs.existsSync(file) ? readJson(file) : { port: 3127, houses: [] };
           if ((raw.houses || []).some(h => h.id === id)) throw fail(`house ${id} is already in ${file}`, 409);
-          const rel = path.relative(path.dirname(path.resolve(file)), dir);
-          const where = !rel.startsWith('..') && !path.isAbsolute(rel) ? rel || '.' : dir;
-          const houses = [...(raw.houses || []), { id, folder: where.replace(/\\/g, '/') }];
           // the house used until now stays the one used (also when it was the only one, used without a "default")
-          writeJson(file, { ...raw, houses, default: usedNow(raw) ?? id });
+          register(file, raw, id, dir, { keepDefault: true });
         });
         return out(`house ${id} (${dir}) added to ${file}`, { ok: true, id, folder: dir });
       }
@@ -109,23 +96,15 @@ export default [
     globals: ['json'],
     run: ({ args, opts, out }) => {
       const [id, folder] = args;
-      if (!ID.test(id)) throw fail('house id: lowercase letters, digits and hyphens');
+      const dir = path.resolve(folder);
       if (opts.example && (opts.width != null || opts.depth != null || opts.locale))
         throw fail('--example copies the example house as it is: no --width, --depth or --locale');
       const locale = opts.locale || 'en';
       if (!LOCALES.includes(locale)) throw fail(`--locale: ${LOCALES.join(' or ')}`);
       for (const k of ['width', 'depth'])
         if (opts[k] != null && !(opts[k] > 0 && opts[k] < 1000)) throw fail(`--${k} is the lot's size in metres`);
-      const dir = path.resolve(folder);
-      if (fs.existsSync(path.join(dir, 'house.json'))) throw fail(`there is already a house.json in ${dir}`);
-      // a house that lost its house.json still has its plan: a new house written over it would empty the scenario
-      const there = sub => fs.existsSync(path.join(dir, sub)) && fs.readdirSync(path.join(dir, sub)).length > 0;
-      if (there('scenarios') || there('history'))
-        throw fail(
-          `${dir} already holds the scenarios of a house (without its house.json): pick another folder, or bring its house.json back (history/_house keeps the old versions)`,
-          409,
-        );
-      if (opts.example && there('.'))
+      checkNewHouse(id, dir);
+      if (opts.example && holds(dir, '.'))
         throw fail(`${dir} is not empty: --example copies the whole example house into an empty folder`, 409);
       const cfgFile = configPath();
       const T = stringsFor(locale),
@@ -141,7 +120,7 @@ export default [
           fs.cpSync(path.join(ROOT, 'examples', 'example-house'), dir, { recursive: true });
           const h = readJson(path.join(dir, 'house.json'));
           writeJson(path.join(dir, 'house.json'), { ...h, id, name: opts.name || h.name });
-          return register(raw);
+          return register(cfgFile, raw, id, dir, { keepDefault: opts['keep-default'] });
         }
         const house = {
           format: FORMAT,
@@ -175,19 +154,8 @@ export default [
           updated: new Date().toISOString(),
           items: [],
         });
-        register(raw);
+        register(cfgFile, raw, id, dir, { keepDefault: opts['keep-default'] });
       });
-      // the rest of the config stays as written; the new folder is relative to the config when it is below it,
-      // and the new house becomes the default (unless --keep-default and there is one)
-      function register(raw) {
-        const rel = path.relative(path.dirname(path.resolve(cfgFile)), dir);
-        const where = !rel.startsWith('..') && !path.isAbsolute(rel) ? rel || '.' : dir;
-        writeJson(cfgFile, {
-          ...raw,
-          houses: [...(raw.houses || []), { id, folder: where.replace(/\\/g, '/') }],
-          default: (opts['keep-default'] && usedNow(raw)) || id,
-        });
-      }
       out(`house ${id} created in ${dir} and added to ${cfgFile}`, { ok: true, id, folder: dir, config: cfgFile });
     },
   },

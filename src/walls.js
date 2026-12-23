@@ -536,6 +536,12 @@ function covered(spans) {
  * `most` is the greatest height drawn (the view with low walls).
  */
 export function cellFaces(cells, { length = 0, capped = [true, true], most = Infinity } = {}, face) {
+  // a picture on a side starts at its corner on the `from` end: where each side begins along the wall
+  const from = { left: Infinity, right: Infinity };
+  for (const c of cells)
+    c.tags.forEach((t, i) => {
+      if (t in from) from[t] = Math.min(from[t], c.u[i], c.u[(i + 1) % c.u.length]);
+    });
   for (const c of cells) {
     const n = c.pts.length;
     for (const s of c.spans) {
@@ -548,9 +554,10 @@ export function cellFaces(cells, { length = 0, capped = [true, true], most = Inf
         if (tag === 'in' || tag === 'back') continue;
         if (tag === 'end' && !capped[(c.u[i] + c.u[j]) / 2 > length / 2 ? 1 : 0]) continue;
         const [a, b] = [c.pts[i], c.pts[j]],
-          at = tag === 'left' ? [length - c.u[i], length - c.u[j]] : [c.u[i], c.u[j]],
-          // across the end of a wall or the side of an opening, a picture starts at the corner
-          [ua, ub] = tag === 'left' || tag === 'right' ? at : [Math.hypot(a[0] - b[0], a[1] - b[1]), 0];
+          // seen from in front, the left side runs back to its start; across the end of a wall or the side of an
+          // opening, a picture starts at the corner
+          along = u => (tag === 'left' ? from.left - u : u - from.right),
+          [ua, ub] = tag in from ? [along(c.u[i]), along(c.u[j])] : [Math.hypot(a[0] - b[0], a[1] - b[1]), 0];
         face(
           tag,
           [

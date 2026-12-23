@@ -1,4 +1,4 @@
-// 3D models from elsewhere (glTF): a house keeps them in models/<key>.glb, listed in models/models.json with where
+// 3D models from elsewhere: a house keeps them in models/<key>.glb, listed in models/models.json with where
 // each came from and its licence. On the way in a model is normalised: metres, y up, its front towards +z and the
 // middle of its base at the origin, so the 3D page only has to scale it into the object's box and turn it to the
 // object's `facing`. Node only (disk and network); the pages read the .glb files.
@@ -6,11 +6,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fail, writeJson, withLock, insideFolder } from './house.js';
 import { r3, LAYER_KEY } from './core.js';
+import { writeGlb } from './glb.js';
+import { readModel } from './model-files.js';
+
+export { readGlb, writeGlb, packGltf } from './glb.js';
 
 export const MODEL_KEY = LAYER_KEY;
-const MAGIC = 0x46546c67, // glTF
-  JSON_CHUNK = 0x4e4f534a,
-  BIN_CHUNK = 0x004e4942;
 /** Extensions the 3D page cannot decode (it has no Draco, meshopt or KTX2 decoder). */
 const UNSUPPORTED = ['KHR_draco_mesh_compression', 'EXT_meshopt_compression', 'KHR_texture_basisu'];
 export const MAX_BYTES = 60 * 1024 * 1024;
@@ -42,90 +43,6 @@ function writeBytes(file, data) {
   fs.writeFileSync(tmp, data);
   fs.renameSync(tmp, file);
 }
-
-// ---------- GLB ----------
-/** { json, bin } of a .glb. */
-export function readGlb(buf) {
-  if (buf.length < 20 || buf.readUInt32LE(0) !== MAGIC) throw fail('not a binary glTF (.glb)');
-  if (buf.readUInt32LE(4) !== 2) throw fail(`glTF version ${buf.readUInt32LE(4)}: only version 2`);
-  let at = 12,
-    json = null,
-    bin = null;
-  while (at + 8 <= buf.length) {
-    const len = buf.readUInt32LE(at),
-      type = buf.readUInt32LE(at + 4),
-      data = buf.subarray(at + 8, at + 8 + len);
-    if (type === JSON_CHUNK) json = JSON.parse(data.toString('utf8'));
-    else if (type === BIN_CHUNK && !bin) bin = Buffer.from(data);
-    at += 8 + len;
-  }
-  if (!json) throw fail('a .glb without its JSON part');
-  return { json, bin };
-}
-const pad4 = (b, fill) => {
-  const n = (4 - (b.length % 4)) % 4;
-  return n ? Buffer.concat([b, Buffer.alloc(n, fill)]) : b;
-};
-/** A .glb from its JSON and binary part. */
-export function writeGlb(json, bin) {
-  const j = pad4(Buffer.from(JSON.stringify(json), 'utf8'), 0x20),
-    b = bin && bin.length ? pad4(bin, 0) : null,
-    total = 12 + 8 + j.length + (b ? 8 + b.length : 0),
-    head = Buffer.alloc(12);
-  head.writeUInt32LE(MAGIC, 0);
-  head.writeUInt32LE(2, 4);
-  head.writeUInt32LE(total, 8);
-  const ch = (len, type) => {
-    const c = Buffer.alloc(8);
-    c.writeUInt32LE(len, 0);
-    c.writeUInt32LE(type, 4);
-    return c;
-  };
-  return Buffer.concat([head, ch(j.length, JSON_CHUNK), j, ...(b ? [ch(b.length, BIN_CHUNK), b] : [])]);
-}
-
-/**
- * A .gltf with its .bin and images (files next to it, data: URIs, or addresses next to a URL) packed into one .glb:
- * every buffer and image goes into the binary part.
- */
-export async function packGltf(json, load) {
-  const parts = [],
-    starts = [];
-  let size = 0;
-  const add = b => {
-    const p = pad4(b, 0);
-    parts.push(p);
-    const at = size;
-    size += p.length;
-    return at;
-  };
-  for (const b of json.buffers || []) {
-    const data = b.uri ? await load(b.uri) : Buffer.alloc(0);
-    starts.push(add(data.subarray(0, b.byteLength)));
-  }
-  for (const v of json.bufferViews || []) {
-    v.byteOffset = (v.byteOffset || 0) + starts[v.buffer];
-    v.buffer = 0;
-  }
-  for (const im of json.images || []) {
-    if (!im.uri) continue;
-    const data = await load(im.uri),
-      mime = im.mimeType || (/\.png$/i.test(im.uri) || /^data:image\/png/.test(im.uri) ? 'image/png' : 'image/jpeg');
-    const at = add(data);
-    json.bufferViews = json.bufferViews || [];
-    json.bufferViews.push({ buffer: 0, byteOffset: at, byteLength: data.length });
-    im.bufferView = json.bufferViews.length - 1;
-    im.mimeType = mime;
-    delete im.uri;
-  }
-  const bin = Buffer.concat(parts);
-  json.buffers = bin.length ? [{ byteLength: bin.length }] : [];
-  return { json, bin };
-}
-const dataUri = u => {
-  const m = /^data:[^;,]*(;base64)?,(.*)$/s.exec(u);
-  return m ? (m[1] ? Buffer.from(m[2], 'base64') : Buffer.from(decodeURIComponent(m[2]))) : null;
-};
 
 // ---------- bounds ----------
 // 4×4 matrices as glTF keeps them: column-major arrays of 16
@@ -262,48 +179,71 @@ function readBytes(src) {
   return fs.readFileSync(src);
 }
 
-/** A model from a .glb or .gltf (file or address): { json, bin } with everything inside. */
+/**
+ * A model from a file or an address (.glb, .gltf, .obj, .3ds, .dae, or a .zip with one of them): { json, bin,
+ * missing } with everything inside; `missing` names the pictures an .obj, .3ds or .dae asks for and are not there.
+ */
 export async function loadModel(src) {
   const remote = /^https?:\/\//i.test(src),
     got = remote ? await fetchRemote(src) : null,
-    buf = got ? got.bytes : readBytes(src);
-  if (buf.length >= 4 && buf.readUInt32LE(0) === MAGIC) return readGlb(buf);
-  let json;
-  try {
-    json = JSON.parse(buf.toString('utf8'));
-  } catch {
-    throw fail(`${src}: neither a .glb nor a .gltf`);
-  }
-  if (!json.asset || String(json.asset.version).split('.')[0] !== '2') throw fail(`${src}: only glTF 2.0`);
-  const home = path.resolve(path.dirname(src)),
+    buf = got ? got.bytes : readBytes(src),
+    home = path.resolve(path.dirname(src)),
     site = got ? new URL(got.url) : null;
-  // the files a .gltf points to stay where it is: next to it (or below) on disk, and on its own site for an
+  // the files a model points to stay where it is: next to it (or below) on disk, and on its own site for an
   // address. A model brought from elsewhere cannot pull in another file of this machine, nor make this machine
   // fetch an address only it can reach (a service on localhost, a router) and pack the answer into the model.
   const load = async uri => {
-    const d = dataUri(uri);
-    if (d) return d;
     if (site) {
       const u = new URL(uri, site);
       if (!/^https?:$/.test(u.protocol)) throw fail(`${src}: "${uri}" is not an http(s) address`);
       if (u.origin !== site.origin)
-        throw fail(`${src}: "${uri}" is on another site (${u.host}): a .gltf brings only files of its own site`);
+        throw fail(`${src}: "${uri}" is on another site (${u.host}): a model brings only files of its own site`);
       return (await fetchRemote(u.href, 'manual')).bytes;
     }
     const f = path.resolve(home, decodeURIComponent(uri));
-    if (!f.startsWith(home + path.sep)) throw fail(`${src}: "${uri}" is not in the folder of the .gltf`);
+    if (!f.startsWith(home + path.sep)) throw fail(`${src}: "${uri}" is not in the folder of the model`);
     return readBytes(f);
   };
-  return packGltf(json, load);
+  // whether a file is there is a question here, not an error: a name written on another machine is tried in parts
+  const look = async uri => {
+    if (site)
+      try {
+        return await load(encodeURI(uri));
+      } catch {
+        return null;
+      }
+    const f = insensitive(home, uri);
+    return f ? readBytes(path.join(home, f)) : null;
+  };
+  return readModel(buf, { name: src, load, look });
+}
+/** The path below `home` that spells `rel` in any case, or null. */
+function insensitive(home, rel) {
+  let at = home;
+  const out = [];
+  for (const piece of rel.split('/').filter(Boolean)) {
+    if (piece === '..') return null;
+    let names;
+    try {
+      names = fs.readdirSync(at);
+    } catch {
+      return null;
+    }
+    const hit = names.includes(piece) ? piece : names.find(n => n.toLowerCase() === piece.toLowerCase());
+    if (!hit) return null;
+    out.push(hit);
+    at = path.join(at, hit);
+  }
+  return out.length && fs.statSync(at).isFile() ? out.join('/') : null;
 }
 
 /**
  * Adds (or replaces) a model in the house: normalised into models/<key>.glb and listed in models/models.json.
- * Returns the catalog entry.
+ * Returns the catalog entry, and the pictures the model asked for that were not found.
  */
 export async function addModel(folder, src, key, opts = {}) {
   if (!MODEL_KEY.test(key)) throw fail(`model "${key}": lowercase letters, digits and hyphens (e.g. car-generic)`);
-  const { json, bin } = await loadModel(src);
+  const { json, bin, missing = [] } = await loadModel(src);
   const need = (json.extensionsRequired || []).filter(e => UNSUPPORTED.includes(e));
   if (need.length)
     throw fail(
@@ -327,7 +267,7 @@ export async function addModel(folder, src, key, opts = {}) {
     added: new Date().toISOString().slice(0, 10),
   };
   changeModels(folder, cat => void (cat.models[key] = entry));
-  return entry;
+  return { entry, missing };
 }
 
 /** Takes a model out of the catalog and deletes its .glb. */

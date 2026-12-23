@@ -30,7 +30,7 @@ const MIME = {
   '.mp4': 'video/mp4',
 };
 const CSP =
-  "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'";
+  "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' blob:; object-src 'none'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'";
 const APP = path.join(ROOT, 'app'),
   SRC = path.join(ROOT, 'src');
 // app files the browser may ask for (the core comes from src/)

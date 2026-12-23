@@ -248,7 +248,9 @@ function roomSvg(r, s, k, hs) {
       hd += `<rect data-h="${sx},${sy}" x="${sx * hw - q / 2}" y="${sy * hh - q / 2}" width="${q}" height="${q}" class="hd"/>`;
     hd += `<line x1="0" y1="${-hh}" x2="0" y2="${ry}" class="hl"/><circle data-h="rot" cx="0" cy="${ry}" r="${q * 0.65}" class="hd hr"/>`;
   }
-  return `<g class="room${isObject(r) ? ' obj' : ''}${s ? ' sel' : ''}${!s && mateOfSel(r) ? ' mate' : ''}${ovClass(r)}" data-id="${esc(r.id)}" transform="translate(${r.x * U} ${r.y * U}) rotate(${rot})">${mk}${own ? `<path d="${outlinePath(own, U)}"` : `<rect x="${(-r.w / 2) * U}" y="${(-r.h / 2) * U}" width="${r.w * U}" height="${r.h * U}"`} style="fill:${c};stroke:${c}" class="rb"${ma}/>${isObject(r) && r.kind && r.kind !== 'box' ? pieces(r, rot) : ''}<title>${esc(r.name)} · ${f2(r.w)} × ${f2(r.h)}</title>${hd}</g>`;
+  if (hd)
+    grips = `<g class="room sel" data-id="${esc(r.id)}" transform="translate(${r.x * U} ${r.y * U}) rotate(${rot})">${hd}</g>`;
+  return `<g class="room${isObject(r) ? ' obj' : ''}${s ? ' sel' : ''}${!s && mateOfSel(r) ? ' mate' : ''}${ovClass(r)}" data-id="${esc(r.id)}" transform="translate(${r.x * U} ${r.y * U}) rotate(${rot})">${mk}${own ? `<path d="${outlinePath(own, U)}"` : `<rect x="${(-r.w / 2) * U}" y="${(-r.h / 2) * U}" width="${r.w * U}" height="${r.h * U}"`} style="fill:${c};stroke:${c}" class="rb"${ma}/>${isObject(r) && r.kind && r.kind !== 'box' ? pieces(r, rot) : ''}<title>${esc(r.name)} · ${f2(r.w)} × ${f2(r.h)}</title></g>`;
 }
 const pen = document.createElement('canvas').getContext('2d'),
   widths = new Map(); // text -> its width, 1 pixel high (a drag asks for the same names at every move)
@@ -368,6 +370,8 @@ function wallsSvg(b) {
       .join('')
   );
 }
+// the handles of the item selected, drawn last: a corner of a room is right beside the walls around it
+let grips = '';
 let lastBuild = null,
   lastKey = '',
   frame = 0;
@@ -386,6 +390,7 @@ function drawRooms() {
     lastKey = key;
   }
   let h = '';
+  grips = '';
   for (const r of area) if (r !== S) h += roomSvg(r, false, k, holes(r, a));
   h += wallsSvg(lastBuild);
   h += goneSvg();
@@ -396,6 +401,7 @@ function drawRooms() {
   for (const r of a) if (r !== S && isDoor(r)) h += doorSvg(r, false, k);
   for (const r of a) if (r !== S && isWindow(r)) h += winSvg(r, false, k);
   h += labelsSvg(area, a, S, k);
+  h += grips;
   if (S && isDoor(S)) h += doorSvg(S, true, k);
   if (S && isWindow(S)) h += winSvg(S, true, k);
   $('#rooms').innerHTML = h;

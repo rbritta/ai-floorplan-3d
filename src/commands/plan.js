@@ -54,10 +54,12 @@ const EDGE_KEYS = ['x0', 'y0', 'x1', 'y1'];
 /** A floor= (or the side of a drawn wall) must be one of the materials the scenario sees (the house's and its own). */
 function knownFloor(fields, h) {
   const mats = h.materials || {};
-  for (const k of ['floor', 'left', 'right', 'topFinish'])
-    if (fields[k] !== undefined && !Object.hasOwn(mats, fields[k]))
+  const said = ['floor', 'left', 'right', 'topFinish'].map(k => fields[k]);
+  for (const k of ['skirtingLeft', 'skirtingRight']) said.push(fields[k]?.material);
+  for (const k of said)
+    if (k !== undefined && !Object.hasOwn(mats, k))
       throw fail(
-        `no material "${fields[k]}"${fieldHint(String(fields[k]), Object.keys(mats))}: material <key> creates one; keys: ${Object.keys(mats).join(', ')}`,
+        `no material "${k}"${fieldHint(String(k), Object.keys(mats))}: material <key> creates one; keys: ${Object.keys(mats).join(', ')}`,
       );
 }
 /**
@@ -287,6 +289,15 @@ export default [
       const img = h.baseImage && h.baseImage.file;
       if (img && isInnerPath(img) && !fs.existsSync(path.join(ctx.house().folder, img)))
         p.push({ level: 'warning', id: null, code: 'base-image', msg: `baseImage ${img} is not in the house folder` });
+      for (const [k, m] of Object.entries(h.materials || {}))
+        if (m && isInnerPath(m.image) && !fs.existsSync(path.join(ctx.house().folder, m.image)))
+          p.push({
+            level: 'warning',
+            id: null,
+            code: 'no-picture',
+            path: `materials.${k}.image`,
+            msg: `material ${k}: ${m.image} is not in the house folder: drawn in its colour`,
+          });
       const models = readModels(ctx.house().folder).models;
       for (const it of c.items)
         // (an entry that is no item at all is already in the list, as an error)

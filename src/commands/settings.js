@@ -6,7 +6,8 @@ import crypto from 'node:crypto';
 import path from 'node:path';
 import { fail, looseValue, setHousePath, checkHouseChange } from '../house.js';
 import { houseFor, floorOf, COLOR, isArea, fmt, FENCE_TYPES } from '../core.js';
-import { withoutMetadata } from '../image.js';
+import { withoutMetadata, pixelSize, asciiName } from '../image.js';
+import { keepTexture } from '../textures.js';
 
 const copy = v => JSON.parse(JSON.stringify(v));
 
@@ -61,6 +62,16 @@ export function fromPoints(text, size) {
   const r = v => Math.round(v * 1000) / 1000;
   return { x: r(cx - width / 2), y: r(cy - height / 2), width: r(width), height: r(height), angle: r(deg) };
 }
+/** 0.6x0.6 or 0.6 as [width, height] or [width], in metres. */
+const sizeText = text => {
+  const p = String(text)
+    .toLowerCase()
+    .split('x')
+    .map(s => Number(s.trim().replace(',', '.')));
+  if (p.length > 2 || !p.every(v => v > 0 && v <= 100))
+    throw fail('--size is width x height in metres (e.g. --size 0.6x0.6, or 0.6)');
+  return p;
+};
 const point = (text, name) => {
   const p = String(text || '')
     .split(',')
@@ -68,45 +79,6 @@ const point = (text, name) => {
   if (p.length !== 2 || !p.every(Number.isFinite)) throw fail(`--${name} is x,y in metres (e.g. --${name} 0,12.5)`);
   return p;
 };
-
-/** Width and height in pixels of a JPEG, PNG or WebP, or null. */
-export function imageSize(file) {
-  const b = fs.readFileSync(file);
-  if (b.length > 24 && b.readUInt32BE(0) === 0x89504e47)
-    return { width: b.readUInt32BE(16), height: b.readUInt32BE(20) };
-  if (b.length > 30 && b.toString('latin1', 0, 4) === 'RIFF' && b.toString('latin1', 8, 12) === 'WEBP') {
-    const kind = b.toString('latin1', 12, 16);
-    if (kind === 'VP8X') return { width: 1 + b.readUIntLE(24, 3), height: 1 + b.readUIntLE(27, 3) };
-    if (kind === 'VP8L') {
-      const v = b.readUInt32LE(21);
-      return { width: 1 + (v & 0x3fff), height: 1 + ((v >> 14) & 0x3fff) };
-    }
-    if (kind === 'VP8 ') return { width: b.readUInt16LE(26) & 0x3fff, height: b.readUInt16LE(28) & 0x3fff };
-  }
-  if (b[0] === 0xff && b[1] === 0xd8) {
-    let i = 2;
-    while (i + 9 < b.length) {
-      if (b[i] !== 0xff) {
-        i++;
-        continue;
-      }
-      const m = b[i + 1],
-        len = b.readUInt16BE(i + 2);
-      if (m >= 0xc0 && m <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(m))
-        return { width: b.readUInt16BE(i + 7), height: b.readUInt16BE(i + 5) };
-      i += 2 + len;
-    }
-  }
-  return null;
-}
-/** A file name safe in any URL: ASCII letters, digits, "-" and "_". */
-export const asciiName = name =>
-  name
-    .normalize('NFD')
-    .replace(/[̀-ͯ]/g, '')
-    .replace(/[^A-Za-z0-9._-]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .toLowerCase() || 'image';
 
 /** How the house asks its 3D page to open (view3d), in a line. */
 const opens = v =>
@@ -122,6 +94,14 @@ const opens = v =>
   ]
     .filter(Boolean)
     .join(' · ');
+
+/** Width and height in pixels of an image file (JPEG, PNG or WebP), or null. */
+export const imageSize = file => pixelSize(fs.readFileSync(file));
+
+/** The items and defaults that wear a finish. */
+const wears = (it, key) =>
+  ['floor', 'ceilingFinish', 'left', 'right', 'topFinish'].some(k => it[k] === key) ||
+  ['skirtingLeft', 'skirtingRight'].some(k => it[k] && it[k].material === key);
 
 export default [
   {
@@ -142,7 +122,7 @@ export default [
         `materials: ${Object.entries(mats)
           .map(
             ([k, m]) =>
-              `${k}${m.color ? ' ' + m.color : ''}${m.pattern ? ' ' + m.pattern : ''}${used.has(k) ? '*' : ''}`,
+              `${k}${m.color ? ' ' + m.color : ''}${m.image ? ' ' + m.image : ''}${m.pattern ? ' ' + m.pattern : ''}${used.has(k) ? '*' : ''}`,
           )
           .join(', ')}  (* = a floor in use)`,
         `fences: ${(eff.fences || []).map((f, i) => `${i} ${f.name || f.type} (${f.type || 'railing'})`).join(', ') || 'none'}`,
@@ -220,18 +200,66 @@ export default [
     group: 'House',
     writes: true,
     usage:
-      'material <key> [--color #rrggbb] [--name "..."] [--source "..."] [--glossy] [--pattern relief|none] [--in-scenario]',
-    help: 'creates or changes a finish (floors use it by key: set <room> floor=<key>)',
+      'material <key> [--color #rrggbb] [--image <file>|none] [--size 0.6x0.6] [--angle 45] [--offset x,y] [--name "..."] [--source "..."] [--glossy] [--pattern relief|none] [--in-scenario]',
+    help: 'creates or changes a finish: a colour or a picture (floors use it by key: set <room> floor=<key>)',
+    more:
+      '--image is a photo of the tile, the wood or the fabric (JPEG, PNG, WebP, BMP, TGA or GIF): a copy goes into the\n' +
+      "house folder's textures/ and it is repeated over the surface. --size is how big one picture is, in metres:\n" +
+      'width x height, or the width alone (the height follows its proportions; 1 m wide when nothing is said).\n' +
+      '--angle turns it (degrees, clockwise seen from in front) and --offset moves where it starts (metres to the right\n' +
+      'and up). On a floor it lies along the plan; on a wall it starts at the ground. --color shows while it loads.\n' +
+      '--image none goes back to the colour.',
     args: [1, 1],
-    options: { color: 'text', name: 'text', source: 'text', glossy: 'bool', pattern: 'text', 'in-scenario': 'bool' },
+    options: {
+      color: 'text',
+      image: 'text',
+      size: 'text',
+      angle: 'number',
+      offset: 'text',
+      name: 'text',
+      source: 'text',
+      glossy: 'bool',
+      pattern: 'text',
+      'in-scenario': 'bool',
+    },
     run: ctx => {
       const key = ctx.args[0],
         o = ctx.opts;
       if (!/^[A-Za-z][A-Za-z0-9_-]{0,40}$/.test(key)) throw fail('material key: letters, digits, "-" and "_"');
       if (o.color != null && !COLOR.test(o.color)) throw fail('--color like #8a5a35');
       if (o.pattern != null && !['relief', 'none'].includes(o.pattern)) throw fail('--pattern relief or none');
+      const size = o.size != null ? sizeText(o.size) : null,
+        offset = o.offset != null ? point(o.offset, 'offset') : null,
+        folder = ctx.house().folder;
+      let bytes = null;
+      if (o.image != null && o.image !== 'none') {
+        const src = path.resolve(o.image);
+        if (!fs.existsSync(src) || !fs.statSync(src).isFile()) throw fail(`${src} does not exist`, 404);
+        bytes = fs.readFileSync(src);
+      }
       const r = edit(ctx, (t, eff) => {
         const m = { ...((eff.materials || {})[key] || {}) };
+        if (o.image === 'none') for (const k of ['image', 'size', 'angle', 'offset']) delete m[k];
+        else if (bytes) {
+          const kept = keepTexture(folder, bytes, path.basename(o.image));
+          if (!kept) throw fail(`${o.image} is not an image that can be read (JPEG, PNG, WebP, BMP, TGA or GIF)`);
+          m.image = kept.image;
+          // another picture has its own proportions: the size of the old one is not its size
+          if (!size) delete m.size;
+          if (!m.color) m.color = '#cccccc';
+        }
+        if (!m.image && (size || o.angle != null || offset))
+          throw fail(`--size, --angle and --offset are of a picture: ${key} has none (--image <file>)`);
+        if (size) {
+          const px = size.length < 2 ? pixelSize(fs.readFileSync(path.join(folder, m.image))) : null;
+          m.size = px
+            ? [size[0], Math.round((size[0] * px.height * 1e4) / px.width) / 1e4]
+            : [size[0], size[1] ?? size[0]];
+        }
+        if (o.angle != null) m.angle = o.angle;
+        if (m.angle === 0) delete m.angle;
+        if (offset) m.offset = offset;
+        if (m.offset && !m.offset.some(Boolean)) delete m.offset;
         if (o.color != null) m.color = o.color;
         if (o.name != null) m.name = o.name;
         if (o.source != null) m.source = o.source;
@@ -241,7 +269,7 @@ export default [
         }
         if (o.pattern === 'relief') m.pattern = 'relief';
         if (o.pattern === 'none') delete m.pattern;
-        if (!m.color && !m.pattern) throw fail(`${key} needs --color (or --pattern relief)`);
+        if (!m.color && !m.pattern) throw fail(`${key} needs --color (or --image <file>, or --pattern relief)`);
         t.materials = { ...(t.materials || {}), [key]: m };
       });
       ctx.done(`material ${key} saved${where(ctx)}`, r);
@@ -266,12 +294,14 @@ export default [
             ctx
               .house()
               .scenario(s.id)
-              .items.filter(it => it.floor === key || it.ceilingFinish === key)
+              .items.filter(it => wears(it, key))
               .map(it => `${s.id}/${it.id}`),
           );
         const d = eff.defaults || {};
         if (['wall', 'ceiling', 'beam'].some(k => d[k] === key) || Object.values(d.floors || {}).includes(key))
           users.push('defaults');
+        for (const k of ['surroundings', 'fences', 'roofs'])
+          if ((eff[k] || []).some(x => x && (x.material === key || x.lining === key))) users.push(k);
         if (users.length)
           throw fail(`${key} is in use: ${users.slice(0, 12).join(', ')}${users.length > 12 ? '...' : ''}`, 409);
         if (ctx.opts['in-scenario']) t.materials = { ...(t.materials || {}), [key]: null };

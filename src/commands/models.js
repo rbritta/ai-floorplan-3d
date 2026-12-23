@@ -1,4 +1,4 @@
-// Models: glTF files from elsewhere (a CC0 library, a model of the owner's own car) that objects use instead of the
+// Models: 3D files from elsewhere (a CC0 library, a model of the owner's own car) that objects use instead of the
 // drawn pieces. model-add brings one in (normalised to metres, y up, front to +z), models lists them, place and
 // set model=<key> use them.
 import { fail } from '../house.js';
@@ -39,11 +39,12 @@ export default [
     name: 'model-add',
     group: 'House',
     usage:
-      'model-add <file.glb|file.gltf|https://...> <key> [--name "..."] [--kind K] [--front +z|-z|+x|-x] [--up +y|+z] [--length M | --height M | --scale N] [--license "CC0"] [--author "..."] [--source "..."]',
-    help: 'brings a glTF model into the house: models/<key>.glb, in metres with its front to +z',
+      'model-add <file|https://...> <key> [--name "..."] [--kind K] [--front +z|-z|+x|-x] [--up +y|+z] [--length M | --height M | --scale N] [--license "CC0"] [--author "..."] [--source "..."]',
+    help: 'brings a 3D model into the house (.glb, .gltf, .obj, .3ds, .dae, or a .zip with one): models/<key>.glb, in metres with its front to +z',
     more:
-      "A .gltf comes in with its .bin and images packed into the one .glb. --front is the side the model's front looks\n" +
-      'to in the file (glTF: +z); --up +z for a model made z-up. The size: as the file says (glTF is in metres), or\n' +
+      'The images and other files a model needs, next to it or in the .zip, are packed into the one .glb. --front is\n' +
+      "the side the model's front looks to in the file (glTF: +z); --up +z for a model made z-up. The size: as the\n" +
+      'file says (glTF and .dae say metres; an .obj or .3ds is often in centimetres or millimetres: --scale 0.01), or\n' +
       '--length (its longest side across the floor), --height or --scale. --kind draws it on the plan, and while it\n' +
       'loads in 3D, as that piece. Record --license and --author: a CC-BY model needs its author credited.\n' +
       'Then: place <id> <key> room=... wall=..., or set <id> model=<key>. Draco, meshopt and KTX2 files are refused.',
@@ -67,7 +68,7 @@ export default [
       if (opts.front && !FRONTS.includes(opts.front)) throw fail(`--front: ${FRONTS.join(', ')}`);
       if ([opts.length, opts.height, opts.scale].filter(v => v != null).length > 1)
         throw fail('--length, --height or --scale: one of them');
-      const e = await addModel(house().folder, src, key, opts);
+      const { entry: e, missing } = await addModel(house().folder, src, key, opts);
       const big = Math.max(...e.size),
         warn =
           big > 30
@@ -76,8 +77,8 @@ export default [
               ? `; ${fmt(big)} m is very small: --length or --height give it its real size`
               : '';
       out(
-        `model ${key} saved: ${size3(e.size)} m (across × deep × height), ${Math.round(e.bytes / 1024)} KB${e.license ? '' : '; no --license recorded'}${warn}`,
-        { ok: true, key, ...e },
+        `model ${key} saved: ${size3(e.size)} m (across × deep × height), ${Math.round(e.bytes / 1024)} KB${e.license ? '' : '; no --license recorded'}${warn}${missing.length ? `; pictures not found, left out: ${missing.join(', ')}` : ''}`,
+        { ok: true, key, ...e, ...(missing.length ? { missing } : {}) },
       );
     },
   },
