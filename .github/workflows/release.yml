@@ -45,6 +45,10 @@ jobs:
       attestations: write
       artifact-metadata: write
     steps:
+      # its own node: the npm of the runner's system cannot be updated without root
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
       - uses: actions/download-artifact@v8
         with:
           name: release
