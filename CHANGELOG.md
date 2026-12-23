@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.3.2] - 2026-12-23
+
+- Fixed, on the plan: when something changed elsewhere (another tab, the CLI, the page's own previous save coming back) while a wall's corner or a group of objects was being dragged, the pieces that go along could stay behind: a corner came apart, a stool did not follow its table. Now all that is being dragged is held until it is let go, and what changed meanwhile is read right after.
+
 ## [0.3.1] - 2026-12-23
 
 On npm: `npm install -g ai-floorplan-3d`.

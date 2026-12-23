@@ -173,9 +173,23 @@ test(
     const [b0, s0] = [item('bar'), item('stool')];
     await drag(p, 'bar', 100);
     assert.ok(await until(() => item('bar').x !== b0.x && item('stool').x !== s0.x), 'both saved');
-    const [b1, s1] = [item('bar'), item('stool')];
+    let [b1, s1] = [item('bar'), item('stool')];
     assert.ok(Math.abs(b1.x - b0.x - (s1.x - s0.x)) < 0.002, 'by the same distance');
     assert.equal(s1.y, s0.y);
+    // a change from elsewhere just before it is let go does not leave the rest of the group behind
+    const spot = await p.locator('g.room[data-id="bar"] .rb').boundingBox(),
+      [mx, my] = [spot.x + spot.width / 2, spot.y + spot.height / 2];
+    await p.mouse.move(mx, my);
+    await p.mouse.down();
+    for (let i = 1; i <= 5; i++) await p.mouse.move(mx - i * 12, my);
+    const seen = await p.evaluate(() => window.floorplan3d.ready);
+    open(dir).change('current', c => void (c.items.find(i => i.id === 'stool').notes = 'to reupholster'));
+    await p.waitForFunction(n => window.floorplan3d.ready > n, seen);
+    await p.mouse.up();
+    assert.ok(await until(() => item('bar').x < b1.x - 0.1), 'the bar moved');
+    assert.ok(await until(() => Math.abs(item('bar').x - item('stool').x - (b1.x - s1.x)) < 0.002), 'the stool too');
+    assert.equal(item('stool').notes, 'to reupholster', 'and what was changed elsewhere is kept');
+    [b1, s1] = [item('bar'), item('stool')];
     await p.keyboard.down('Alt');
     await drag(p, 'stool', 80);
     await p.keyboard.up('Alt');

@@ -195,6 +195,54 @@ test(
 );
 
 test(
+  'a change from elsewhere in the middle of a drag: the corner stays whole, and what was not dragged is up to date',
+  { timeout: 60000 },
+  async t => {
+    if (skip) return t.skip(skip);
+    const p = await pageOf(base + 'plan.html?lang=en');
+    try {
+      const centre = async css => {
+          const l = p.locator(css);
+          await l.waitFor({ state: 'visible' });
+          const r = await l.boundingBox();
+          return [r.x + r.width / 2, r.y + r.height / 2];
+        },
+        // someone else writes something, and the page hears of it
+        elsewhere = async change => {
+          const seen = await p.evaluate(() => window.floorplan3d.ready);
+          open(dir).change('current', c => change(id => c.items.find(i => i.id === id)));
+          await p.waitForFunction(n => window.floorplan3d.ready > n, seen);
+        };
+      await p.evaluate(() => window.floorplan3d.select('wall-3'));
+      // the wall at the bottom, by the corner it makes with another one
+      const w = item('wall-3'),
+        mate = open(dir)
+          .scenario('current')
+          .items.flatMap(i => (i.type === 'wall' && i.id !== w.id ? ['from', 'to'].map(e => [i.id, e, i[e]]) : []))
+          .find(([, , at]) => near(at, w.to, 1e-6));
+      const at = await centre('g.room[data-id="wall-3"] [data-h="to"]');
+      await p.mouse.move(...at);
+      await p.mouse.down();
+      for (let i = 1; i <= 5; i++) await p.mouse.move(at[0], at[1] + i * 6);
+      await elsewhere(it => (it('cabinet').notes = 'moved in on Monday'));
+      await p.mouse.up();
+      assert.ok(await until(() => !near(item('wall-3').to, w.to, 0.05)), 'the corner is where it was let go');
+      assert.ok(await until(() => near(item(mate[0])[mate[1]], item('wall-3').to, 1e-6)), 'with both walls');
+      // pressed and let go without moving: nothing to save, and what changed meanwhile is taken in
+      const c = await centre('g.room[data-id="cabinet"]');
+      await p.mouse.move(...c);
+      await p.mouse.down();
+      await elsewhere(it => (it('cabinet').name = 'Tall cabinet'));
+      await p.mouse.up();
+      await p.waitForFunction(() => window.floorplan3d.items.find(i => i.id === 'cabinet').name === 'Tall cabinet');
+      assert.deepEqual(p.errors, []);
+    } finally {
+      await p.close();
+    }
+  },
+);
+
+test(
   '3D: the picture inside a model is shown, ceilings keep the sun out, low walls cut the windows too',
   { timeout: 60000 },
   async t => {

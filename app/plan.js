@@ -679,6 +679,9 @@ function keepCarried(originals, group) {
     }
 }
 const openingsHere = () => plan().filter(isOpening).map(cp);
+/** What the drag under way moves: the item itself and those that go along (a corner's other walls, a group, doors). */
+const dragged = id =>
+  !!drag && (drag.id === id || [...(drag.mates || []), ...(drag.carry || [])].some(m => m.id === id));
 // ---------- saving ----------
 // A change waits 300 ms (a drag saves once), and what is waiting goes in one request, all or nothing: a room and
 // the doors it carried are written together, so a conflict on one never leaves the others half saved.
@@ -1297,6 +1300,8 @@ const up = () => {
     if (d.mates) keepCarried(d.mates, group);
   }
   renderAll();
+  // what came from elsewhere during the drag was left for now: read it, for all the drag did not change
+  if (d.late && D.reload) D.reload().catch(e => status(T.error + e.message));
 };
 svg.addEventListener('pointerup', up);
 svg.addEventListener('pointercancel', up);
@@ -1719,7 +1724,10 @@ async function boot() {
         for (const d of items) {
           seen.add(d.id);
           // what the page is still changing stays as it is: saving it later finds out whether it clashes
-          if (!forced.has(d.id) && (pending(d.id) || (drag && drag.id === d.id) || d.id === editing)) continue;
+          if (!forced.has(d.id) && (pending(d.id) || dragged(d.id) || d.id === editing)) {
+            if (dragged(d.id)) drag.late = true;
+            continue;
+          }
           R[d.id] = d;
           BASE[d.id] = cp(d);
         }
