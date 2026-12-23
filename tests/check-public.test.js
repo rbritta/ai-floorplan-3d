@@ -2,7 +2,8 @@
 // The samples are split so that this file passes the guard itself.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { scanText } from '../scripts/check-public.mjs';
+import { scanText, scanSh3d } from '../scripts/check-public.mjs';
+import { zip } from './make.js';
 
 test('English text passes', () => {
   assert.deepEqual(
@@ -33,4 +34,17 @@ test('accents, Portuguese words, drive paths, real emails and private words fail
 test('a locale file skips only the language checks', () => {
   assert.deepEqual(scanText('a', 'cozinha \u00e9 grande', { language: false }), []);
   assert.equal(scanText('a', 'cozinha da Smith', { language: false, privates: ['smith'] }).length, 1);
+});
+
+test('a Sweet Home 3D file is opened: its drawing passes the whole check, its models only the private words', () => {
+  const scan = files => scanSh3d('flat.sh3d', zip(files), { privates: ['smith'] });
+  const mail = 'someone' + '@realmail.com';
+  assert.deepEqual(scan({ 'Home.xml': "<home name='flat'/>", 'm/bed.obj': `# by ${mail}`, 'm/a.jpg': 'Smith' }), []);
+  assert.match(
+    scan({ 'Home.xml': `<home name='${'coz' + 'inha'} \u00e9'/>` })[0],
+    /flat\.sh3d > Home\.xml:1: an accented/,
+  );
+  assert.match(scan({ 'Home.xml': `<label text='${mail}'/>` })[0], /real-looking email/);
+  assert.match(scan({ 'Home.xml': '<home/>', 'm/bed.mtl': 'newmtl Smith' })[0], /m\/bed\.mtl: a word from the private/);
+  assert.match(scan({ 'Home.xml': '<home/>', 'smith/bed.obj': 'v 0 0 0' })[0], /private list/);
 });

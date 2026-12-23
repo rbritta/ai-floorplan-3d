@@ -45,6 +45,8 @@ A drawn kind is a sketch; a glTF model looks like the real thing. Use one for wh
 
 ## Import a Sweet Home 3D house
 
+To see it work first: `import-sh3d examples/sweet-home-3d/example-apartment.sh3d apartment houses/apartment`, a furnished apartment that comes with the repository (not with the npm package).
+
 1. `import-sh3d <file.sh3d> <id> "<folder>" --name "..."` makes a new house from the file, which is only read. It takes a few seconds, more with many models. A file saved by a version older than 5.3 is refused: open it in Sweet Home 3D and save it again.
 2. Read the lines it answers: what it worked out, changed or left out. Rooms with no name are named by what is inside them; put the right ones with `set <id> name="..." type=...` (`summary` lists them with their sizes).
 3. `validate` says what does not fit, usually as it was drawn: a cabinet into a wall, a door that hits a wardrobe.

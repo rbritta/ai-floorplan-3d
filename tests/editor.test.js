@@ -788,6 +788,20 @@ test(
         /only look at the house/,
       );
       await off(await pageOf(`http://127.0.0.1:${files.address().port}/3d.html?lang=en`, small), /without the server/);
+      // the plan of a page that only looks has nothing that draws; the copy of one's own (?edit=1) has all of it
+      const adds = async url => {
+        const p = await pageOf(url, small);
+        try {
+          const shown = {};
+          for (const b of ['room', 'door', 'window', 'wall']) shown[b] = await p.locator('#b-' + b).isVisible();
+          return shown;
+        } finally {
+          await p.close();
+        }
+      };
+      const plan = `http://127.0.0.1:${files.address().port}/plan.html?lang=en`;
+      assert.deepEqual(await adds(plan), { room: false, door: false, window: false, wall: false });
+      assert.deepEqual(await adds(plan + '&edit=1'), { room: true, door: true, window: true, wall: true });
       // where it can be recorded, the button is the one that records
       const p = await pageOf(h.base + '3d.html?lang=en', small);
       try {

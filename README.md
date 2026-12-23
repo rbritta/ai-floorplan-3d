@@ -6,7 +6,10 @@ A toolkit that lets an AI agent build a 3D model of a house and keep it accurate
 
 [![The example house in 3D after the renovation, at night with the lights on and the roof off: a single-storey house on a corner lot with an office, three bedrooms, living room, kitchen, covered terrace, garage and pool, furnished room by room, with the layers panel on the side](docs/example-3d.jpg)](https://rbritta.github.io/ai-floorplan-3d/3d.html)
 
-**Live demo:** the example house [in 3D](https://rbritta.github.io/ai-floorplan-3d/3d.html) and [on the plan](https://rbritta.github.io/ai-floorplan-3d/plan.html), a read-only copy made by `export --static` and served as plain files (`?edit=1` edits a copy kept in your browser).
+**Live demos**, read-only copies made by `export --static` and served as plain files (`?edit=1` edits a copy kept in your browser):
+
+- **A house** drawn here from the lot up, before and after a renovation: [in 3D](https://rbritta.github.io/ai-floorplan-3d/3d.html), [on the plan](https://rbritta.github.io/ai-floorplan-3d/plan.html).
+- **An apartment imported from [Sweet Home 3D](https://www.sweethome3d.com)**, with its furniture and textures: [in 3D](https://rbritta.github.io/ai-floorplan-3d/apartment/3d.html?view=low), [on the plan](https://rbritta.github.io/ai-floorplan-3d/apartment/plan.html). The [file it comes from](examples/sweet-home-3d) is in the repository, and `import-sh3d` turns it into what you see.
 
 It has no AI model of its own: the agent you already use (Claude Code, Codex, Cursor or a script) does the looking, and the CLI gives it what the JSON does not say outright: the inside measurements of each room, which door connects which rooms, and what would look wrong on site.
 
@@ -132,7 +135,7 @@ The server listens on `127.0.0.1` and has no sign-in. Everything of a house live
 
 ## Your houses stay yours
 
-House data (photos, plans, aerial photos) lives in each house's own folder, outside the repository, listed in `config.local.json`, which git ignores. The repository holds only code, an example house with no photos and a small house for the tests. `export --static` leaves out notes and photo sources, and photos not shown on any item, unless you ask for them. Contributing: [CONTRIBUTING.md](CONTRIBUTING.md) has the guard that keeps private data out of commits.
+House data (photos, plans, aerial photos) lives in each house's own folder, outside the repository, listed in `config.local.json`, which git ignores. The repository holds only code, an example house with no photos, an example apartment as a Sweet Home 3D file and a small house for the tests. `export --static` leaves out notes and photo sources, and photos not shown on any item, unless you ask for them. Contributing: [CONTRIBUTING.md](CONTRIBUTING.md) has the guard that keeps private data out of commits.
 
 ## Background
 
@@ -140,4 +143,4 @@ ai-floorplan-3d was made to keep the plan of a real house: traced over an aerial
 
 ## License
 
-MIT. Three.js is MIT too; its license is in `app/vendor/LICENSE-three.txt`.
+MIT. Three.js is MIT too; its license is in `app/vendor/LICENSE-three.txt`. The furniture and the textures inside the example apartment are the work of others, under the licenses named in [its page](examples/sweet-home-3d/README.md#credits).

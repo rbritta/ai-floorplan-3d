@@ -34,7 +34,7 @@
     "bin/",
     "src/",
     "app/",
-    "examples/",
+    "examples/example-house/",
     "README.md",
     "AGENTS.md",
     "RECIPES.md",

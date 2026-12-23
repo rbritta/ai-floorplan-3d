@@ -7,13 +7,15 @@
 //   - personal data: drive-letter paths and email addresses outside the reserved example domains;
 //   - words from a private list that is never committed: .local/private-words.txt (one per line, # for
 //     comments), or the file named by FLOORPLAN3D_PRIVATE_WORDS. The names of real houses go there.
-// Third-party files in app/vendor/ are not scanned.
+// Third-party files in app/vendor/ are not scanned. Inside a Sweet Home 3D file, the drawing is checked like any other
+// file; the models that came with it are the work of others, so in them only the private words are looked for.
 // Usage: node scripts/check-public.mjs [--quiet]. CI runs it on every push.
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { join, resolve } from 'node:path';
+import { openZip } from '../src/zip.js';
 
 const root = resolve(fileURLToPath(new URL('..', import.meta.url)));
 
@@ -156,10 +158,13 @@ const SKIP = /^(app\/vendor\/|scripts\/check-public\.mjs$)/;
 const LOCALE = new Set(['app/strings.js', 'src/sh3d-words.js', 'tests/sh3d.test.js']);
 const escapeRe = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
+const privateRes = privates =>
+  privates.map(p => new RegExp(`(?<![\\p{L}\\p{N}])${escapeRe(p)}(?![\\p{L}\\p{N}])`, 'iu'));
+
 /** The problems in one text; `where` names it in the messages. `language: false` skips the Portuguese checks. */
 export function scanText(where, text, { words = PORTUGUESE_WORDS, privates = [], language = true } = {}) {
   const problems = [];
-  const privateRes = privates.map(p => new RegExp(`(?<![\\p{L}\\p{N}])${escapeRe(p)}(?![\\p{L}\\p{N}])`, 'iu'));
+  const hidden = privateRes(privates);
   String(text)
     .split(/\r?\n/)
     .forEach((line, i) => {
@@ -173,7 +178,7 @@ export function scanText(where, text, { words = PORTUGUESE_WORDS, privates = [],
       if (DRIVE_PATH.test(line)) problems.push(`${at}: a drive-letter path`);
       for (const m of line.matchAll(EMAIL))
         if (!EMAIL_OK.test(m[1])) problems.push(`${at}: a real-looking email address ${m[0]}`);
-      if (privateRes.some(re => re.test(line))) problems.push(`${at}: a word from the private list`);
+      if (hidden.some(re => re.test(line))) problems.push(`${at}: a word from the private list`);
     });
   return problems;
 }
@@ -186,6 +191,20 @@ export function privateWords(
     .split(/\r?\n/)
     .map(s => s.trim())
     .filter(s => s && !s.startsWith('#'));
+}
+
+/** The problems inside a .sh3d: its drawing (Home.xml) in full, and the private words in everything else. */
+export function scanSh3d(where, buf, { privates = [] } = {}) {
+  const problems = [];
+  for (const [name, file] of openZip(buf, where)) {
+    const at = `${where} > ${name}`;
+    problems.push(...scanText(`path ${at}`, name, { privates, language: false }));
+    if (BINARY.test(name)) continue;
+    const text = file.read().toString('utf8');
+    if (name === 'Home.xml') problems.push(...scanText(at, text, { privates }));
+    else if (privateRes(privates).some(re => re.test(text))) problems.push(`${at}: a word from the private list`);
+  }
+  return problems;
 }
 
 /** The JSON part of a .glb, as text. */
@@ -212,6 +231,10 @@ export function checkRepository(dir = root, { privates = privateWords() } = {}) 
   for (const f of files) {
     problems.push(...scanText(`path ${f}`, f, { privates }));
     if (BINARY.test(f) || SKIP.test(f)) continue;
+    if (/\.sh3d$/i.test(f)) {
+      problems.push(...scanSh3d(f, readFileSync(join(dir, f)), { privates }));
+      continue;
+    }
     // a 3D model: only its JSON part is text (names of meshes and materials, the generator, the copyright)
     const text = f.endsWith('.glb') ? glbJson(readFileSync(join(dir, f))) : readFileSync(join(dir, f), 'utf8');
     problems.push(...scanText(f, text, { privates, language: !LOCALE.has(f) }));

@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { main } from '../bin/cli.js';
 import { zip, png, objOf } from './make.js';
 import { readSh3d } from '../src/sh3d-read.js';
@@ -486,4 +487,35 @@ test('import-sh3d writes a whole house the other commands work on, and says why 
   // a second one leaves the first in use when asked to
   await run('import-sh3d', src, 'second', path.join(tmp, 'second'), '--keep-default', '--name', 'Second');
   assert.match((await run('house')).out, /Meu apê/);
+});
+
+test('the apartment of the examples comes in whole, and every model of it says whose it is', async () => {
+  const run = async (...a) => {
+    const lines = [];
+    const code = await main(a, t => lines.push(t));
+    return { out: lines.join('\n'), code };
+  };
+  const at = f => new URL(`../examples/sweet-home-3d/${f}`, import.meta.url),
+    dir = path.join(tmp, 'apartment');
+  const { out, code } = await run('import-sh3d', fileURLToPath(at('example-apartment.sh3d')), 'apartment', dir);
+  assert.equal(code, 0);
+  assert.match(out, /1 level, 11 rooms, 85 walls, 11 doors, 27 windows, 52 objects, 45 3D models, 3 textures/);
+  assert.match(out, /validate: 0 errors/);
+  // what each room is comes from its name in the drawing
+  const { items } = JSON.parse(fs.readFileSync(path.join(dir, 'scenarios', 'current.json'), 'utf8')),
+    type = id => items.find(i => i.id === id)?.type;
+  assert.deepEqual(['kitchen', 'suite-bathroom', 'main-bedroom', 'hallway'].map(type), [
+    'living',
+    'bathroom',
+    'private',
+    'circulation',
+  ]);
+  // anyone can take the file: the licence and the author of each model are known, and the page of credits names them
+  const models = Object.values(JSON.parse(fs.readFileSync(path.join(dir, 'models', 'models.json'), 'utf8')).models),
+    credits = fs.readFileSync(at('README.md'), 'utf8');
+  assert.equal(models.length, 45);
+  for (const m of models) {
+    assert.ok(m.license && m.author, `${m.name}: licence and author`);
+    if (m.author !== 'ai-floorplan-3d') assert.ok(credits.includes(m.author), `${m.author} is in the credits`);
+  }
 });

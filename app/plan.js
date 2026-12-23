@@ -1770,7 +1770,7 @@ async function boot() {
   vb = { ...FIT };
   $('#wrap').style.aspectRatio = `${FIT.w}/${FIT.h}`;
   document.body.classList.toggle('ro', readOnly);
-  for (const b of ['#b-undo', '#b-room', '#b-door', '#b-window']) $(b).hidden = readOnly;
+  for (const b of ['#b-undo', '#b-room', '#b-wall', '#b-door', '#b-window']) $(b).hidden = readOnly;
   background();
   setVb();
   scenarios();
