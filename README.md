@@ -9,7 +9,9 @@ A toolkit that lets an AI agent build a 3D model of a house and keep it accurate
 **Live demos**, read-only copies made by `export --static` and served as plain files (`?edit=1` edits a copy kept in your browser):
 
 - **A house** drawn here from the lot up, before and after a renovation: [in 3D](https://rbritta.github.io/ai-floorplan-3d/3d.html), [on the plan](https://rbritta.github.io/ai-floorplan-3d/plan.html).
-- **An apartment imported from [Sweet Home 3D](https://www.sweethome3d.com)**, with its furniture and textures: [in 3D](https://rbritta.github.io/ai-floorplan-3d/apartment/3d.html?view=low), [on the plan](https://rbritta.github.io/ai-floorplan-3d/apartment/plan.html). The [file it comes from](examples/sweet-home-3d) is in the repository, and `import-sh3d` turns it into what you see.
+- **An apartment imported from [Sweet Home 3D](https://www.sweethome3d.com)**, with its furniture and textures: [in 3D](https://rbritta.github.io/ai-floorplan-3d/apartment/3d.html), [on the plan](https://rbritta.github.io/ai-floorplan-3d/apartment/plan.html). The [file it comes from](examples/sweet-home-3d) is in the repository, and `import-sh3d` turns it into what you see.
+
+[![The example apartment in 3D, as it comes in from Sweet Home 3D, seen from above with the walls cut low and no roof: an enclosed terrace with a curved glass front and a brick barbecue, the kitchen, a dining table for six, the living room with sofa and curtains, and the bedrooms behind, in their wooden floors and textures](docs/example-apartment.jpg)](https://rbritta.github.io/ai-floorplan-3d/apartment/3d.html)
 
 It has no AI model of its own: the agent you already use (Claude Code, Codex, Cursor or a script) does the looking, and the CLI gives it what the JSON does not say outright: the inside measurements of each room, which door connects which rooms, and what would look wrong on site.
 
@@ -150,4 +152,4 @@ ai-floorplan-3d was made to keep the plan of a real house: traced over an aerial
 
 ## License
 
-MIT. Three.js is MIT too; its license is in `app/vendor/LICENSE-three.txt`. The furniture and the textures inside the example apartment are the work of others, under the licenses named in [its page](examples/sweet-home-3d/README.md#credits).
+MIT. Three.js is MIT too; its license is in `app/vendor/LICENSE-three.txt`. The furniture and the textures inside the example apartment, in its file and in its picture above, are the work of others, under the licenses named in [its page](examples/sweet-home-3d/README.md#credits).

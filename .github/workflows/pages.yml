@@ -20,13 +20,15 @@ jobs:
         with:
           node-version: 24
       # two houses as static copies, the same pages reading plain JSON files: the example house at the top and, under
-      # /apartment/, the Sweet Home 3D file of the examples as import-sh3d brings it in
+      # /apartment/, the Sweet Home 3D file of the examples as import-sh3d brings it in, opening at
+      # the angle of its picture in the README (docs/example-apartment.jpg): the two change together
       - name: Build the demo
         env:
           FLOORPLAN3D_CONFIG: ${{ runner.temp }}/config.json
         run: |
           node bin/cli.js export --folder examples/example-house --static site
           node bin/cli.js import-sh3d examples/sweet-home-3d/example-apartment.sh3d apartment "$RUNNER_TEMP/apartment" --name "Example apartment"
+          node bin/cli.js house-set --house apartment view3d.view=low view3d.labels=false 'view3d.camera={"from":[17.4,-3.4,9.4],"to":[8.6,5.9,0]}'
           node bin/cli.js export --house apartment --static site/apartment
           cp examples/sweet-home-3d/README.md site/apartment/CREDITS.md
       - uses: actions/configure-pages@v6

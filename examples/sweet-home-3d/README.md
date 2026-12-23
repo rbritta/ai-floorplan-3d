@@ -7,7 +7,7 @@ node bin/cli.js import-sh3d examples/sweet-home-3d/example-apartment.sh3d apartm
 node bin/cli.js serve        # http://127.0.0.1:3127/h/apartment/3d.html
 ```
 
-The live demo of the apartment ([3D](https://rbritta.github.io/ai-floorplan-3d/apartment/3d.html), [plan](https://rbritta.github.io/ai-floorplan-3d/apartment/plan.html)) is made from this file by that same command on every publication, with nothing touched by hand.
+The live demo of the apartment ([3D](https://rbritta.github.io/ai-floorplan-3d/apartment/3d.html), [plan](https://rbritta.github.io/ai-floorplan-3d/apartment/plan.html)) is made from this file by that same command on every publication, with nothing touched by hand; what is set afterwards is only how the 3D opens: the angle, the walls cut low and no labels.
 
 What was changed from the original drawing: the names are in English, and the pieces and pictures whose licence nobody could tell were replaced with free ones. The walls, the rooms, the openings and the place of every piece are as they were drawn.
 
