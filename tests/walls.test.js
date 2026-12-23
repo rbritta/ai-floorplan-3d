@@ -233,6 +233,18 @@ test('the commands: a room of five sides far from the house, its walls, a door a
   assert.equal(nearestDrawnWall(items, { x: 22, y: 0.3 }).rot, 0);
 });
 
+test('set type=: a room made a terrace leaves behind what a terrace has not, and says it', async () => {
+  await run('add', 'living', 'deck', 'outline=30,0 34,0 34,3 30,5', 'name=Deck', 'ceilingHeight=2.4');
+  await run('set', 'deck', 'walls=drawn');
+  assert.match(
+    await run('set', 'deck', 'type=outdoor'),
+    /deck changed; left behind, not of this type: .*ceilingHeight/,
+  );
+  const d = await show('deck');
+  assert.deepEqual([d.type, d.walls, d.ceilingHeight, d.points.length], ['outdoor', undefined, undefined, 4]);
+  await assert.rejects(run('set', 'deck', 'type=living', 'height=3'), /has no field "height"/);
+  await run('remove', 'deck');
+});
 test('a finish with a picture: kept once in textures/, its size from its proportions, back to a colour', async () => {
   const pic = path.join(tmp, 'Rött tegel.png');
   fs.writeFileSync(pic, png([150, 70, 40], 40, 20));

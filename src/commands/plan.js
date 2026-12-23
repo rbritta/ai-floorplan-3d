@@ -32,6 +32,7 @@ import {
   toNumber,
   beside,
   fieldHint,
+  fieldsOf,
   ITEM_ID,
   isWall,
   isDrawn,
@@ -348,6 +349,7 @@ export default [
     run: ({ args, change, done, house }) => {
       const fields = pairs(args.slice(1));
       let moved = [],
+        left = [],
         ls = '';
       if ('id' in fields)
         throw fail(`an id does not change: add the item again under the new id and remove ${args[0]}`);
@@ -355,11 +357,15 @@ export default [
         const before = { ...need(c, args[0]) },
           all = c.items.map(x => ({ ...x }));
         knownFloor(fields, houseFor(house().house, c));
-        setFields(c, args[0], fromEdges(fields, before));
+        // another type keeps only the fields it has, as on the plan editor
+        if (TYPES[fields.type])
+          left = Object.keys(before).filter(k => !(k in fields) && !fieldsOf(fields.type).includes(k));
+        setFields(c, args[0], { ...fromEdges(fields, before), ...Object.fromEntries(left.map(k => [k, undefined])) });
         moved = carry(c, before, house().house);
         ls = lShapes(all, c.items);
       });
-      done(`${args[0]} changed${carried(moved)}${ls}`, r, { carried: moved });
+      const gone = left.length ? `; left behind, not of this type: ${left.join(', ')}` : '';
+      done(`${args[0]} changed${gone}${carried(moved)}${ls}`, r, { carried: moved, ...(left.length ? { left } : {}) });
     },
   },
   {
