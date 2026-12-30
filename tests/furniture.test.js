@@ -320,7 +320,13 @@ test('a quarter turn draws the same piece turned: an L sofa keeps its end, a pie
 });
 
 test('lamps that stand close together shine as one; far ones stay, a spot stays alone, and there are never too many', async () => {
-  const { mergeLamps } = await import('../src/furniture.js');
+  const { mergeLamps, lampPower, brightnessOf } = await import('../src/furniture.js');
+  // a light shines as its kind does, times its own brightness
+  assert.equal(lampPower({ kind: 'light' }), 0.8);
+  assert.equal(lampPower({ kind: 'strip' }), 0.35);
+  assert.equal(lampPower({ kind: 'light', brightness: 0.25 }), 0.2);
+  assert.equal(brightnessOf({ kind: 'floodlight', brightness: 2 }), 2);
+  assert.equal(brightnessOf({ kind: 'light', brightness: 'x' }), 1);
   const lamp = (x, y, more = {}) => ({ x, y, h: 2.5, power: 0.8, reach: 6, ...more });
   // three pendants over a table, 60 cm apart, and a lamp in another room
   const out = mergeLamps([lamp(1, 1), lamp(1, 1.6), lamp(1, 2.2), lamp(8, 8, { power: 0.35, reach: 12 })]);

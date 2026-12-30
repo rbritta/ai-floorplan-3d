@@ -89,6 +89,7 @@ Each feature has a fixed number. A new feature goes at the end of its group with
 | F3.25 | Doors and windows drawn with a 3D model that fills their opening | `door.model`, `window.model` | ✅ |
 | F3.26 | Mezzanine: a floor part-way up a tall room, and one button that hides it with all that stands on it (worked out from where each piece is, not from a mark on it), to show what is under it in every view; the stairs stay; on the plan each press shows one of the two floors; a video records the switch | `kind: mezzanine`, *Mezzanine* button, `?mezzanine=0`, `render --no-mezzanine`, `summary` (*on*) | ✅ |
 | F3.27 | The fences of the lot (walls, railings, gates) switched off in 3D, to see the house from the street as from its door; kept in the browser and recorded in a video like a layer | *Fences* in *Layers*, `?fences=0`, `render --no-fences`, `layer: fences` | ✅ |
+| F3.28 | A light's own strength in the night view: many small spots in one ceiling take a share each, and the room is lit as by one good lamp instead of washed out | `brightness` | ✅ |
 
 ## F4 Scenarios
 

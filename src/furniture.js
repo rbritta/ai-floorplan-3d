@@ -1834,6 +1834,14 @@ export function furnitureParts(item, bounds0) {
 // ---------- the lamps of the night view ----------
 
 /**
+ * How strong the lamp of a piece shines by night: the light of its kind (a strip gives less than a bulb) times the
+ * piece's own `brightness`, 1 if absent. Many small spots in one ceiling take a share each (0.3), so the room is lit
+ * as by one good lamp and not washed out.
+ */
+export const lampPower = item => (item.kind === 'strip' ? 0.35 : 0.8) * brightnessOf(item);
+/** A light's own strength by night, as a factor of the light of its kind: its `brightness`, 1 if absent. */
+export const brightnessOf = item => (Number(item.brightness) > 0 ? Number(item.brightness) : 1);
+/**
  * Lamps that stand close together count as one, with their light added up, where their light is centred. Every lamp is
  * worked out at every point of the picture, so three pendants over a table cost three times one lamp for a picture that
  * looks the same. `lamps` is [{ x, y, h, power, reach }]; one within `near` metres of a group joins it, and when more

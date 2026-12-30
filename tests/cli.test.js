@@ -1283,6 +1283,13 @@ test('the small print of add, set, place and import: what is refused says what t
     runIn(d, 'add', 'object', 'cam', 'kind=camera', 'x=1', 'y=13', 'w=0.1', 'h=0.1', 'fov=400'),
     /fov is in degrees, from 1 to 360 \(got 400\)$/,
   );
+  // a light's own strength is a factor, not a length: no guess of centimetres
+  await assert.rejects(
+    runIn(d, 'add', 'object', 'spot', 'kind=light', 'x=1', 'y=13', 'w=0.3', 'h=0.3', 'z=2.5', 'brightness=30'),
+    /brightness is a factor of the usual light, from 0\.05 to 5 \(got 30\)$/,
+  );
+  await runIn(d, 'add', 'object', 'spot', 'kind=light', 'x=1', 'y=13', 'w=0.3', 'h=0.3', 'z=2.5', 'brightness=0.3');
+  assert.equal((await jsonIn(d, 'show', 'spot')).brightness, 0.3);
   await assert.rejects(runIn(d, 'set', 'bedroom', 'ceilingHeight=280'), /ceilingHeight is in metres.*: 2\.8\?/);
   // the word after history and restore
   await assert.rejects(runIn(d, 'restore', 'scenario', 'v1'), /"scenario" is not something with versions here/);

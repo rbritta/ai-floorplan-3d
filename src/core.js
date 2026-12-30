@@ -517,6 +517,7 @@ const KIND = table({
   target: 'point',
   fov: 'positive',
   range: 'positive',
+  brightness: 'positive',
   opens: DOOR_KINDS,
   corner: WALLS,
   basins: 'positive',
@@ -568,6 +569,7 @@ export const FIELDS = table({
     'target',
     'fov',
     'range',
+    'brightness',
     'group',
     'model',
     'opens',
@@ -684,6 +686,7 @@ const ITEM_RANGES = table({
   z: { '*': [0, 50] },
   fov: { '*': [1, 360] },
   range: { '*': [0.1, 200] },
+  brightness: { '*': [0.05, 5] },
   top: { '*': [-20, 20] },
   w: { door: [0.1, 10], window: [0.1, 30] },
   x: { '*': [-2000, 2000] },
@@ -897,12 +900,12 @@ export function checkItem(item) {
     else if (typeof v === 'number' && ITEM_RANGES[k]) {
       const r = ITEM_RANGES[k][group] || ITEM_RANGES[k][item.type] || ITEM_RANGES[k]['*'];
       if (r && !(v >= r[0] && v <= r[1])) {
-        // an angle is not centimetres typed as metres: only a length gets that guess
-        const angle = k === 'fov',
-          cmHint = !angle && Math.abs(v) > r[1] && Math.abs(v / 100) >= r[0] && Math.abs(v / 100) <= r[1];
+        // an angle or a factor is not centimetres typed as metres: only a length gets that guess
+        const unit = k === 'fov' ? 'in degrees' : k === 'brightness' ? 'a factor of the usual light' : 'in metres',
+          cmHint = unit === 'in metres' && Math.abs(v) > r[1] && Math.abs(v / 100) >= r[0] && Math.abs(v / 100) <= r[1];
         out.push({
           field: k,
-          msg: `${k} is in ${angle ? 'degrees' : 'metres'}, from ${r[0]} to ${r[1]} (got ${v})${cmHint ? `: ${r3(v / 100)}?` : ''}`,
+          msg: `${k} is ${unit}, from ${r[0]} to ${r[1]} (got ${v})${cmHint ? `: ${r3(v / 100)}?` : ''}`,
         });
       }
     }

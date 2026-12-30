@@ -38,9 +38,11 @@ import {
 } from './core.js';
 import {
   FURNITURE,
+  brightnessOf,
   furnitureParts,
   heightOf,
   kindOf,
+  lampPower,
   layerOf,
   mergeLamps,
   partsBox,
@@ -492,14 +494,21 @@ function nightLights() {
     x: (p.x0 + p.x1) / 2,
     y: (p.y0 + p.y1) / 2,
     h: z + p.z0 - 0.05,
-    power: r.kind === 'strip' ? 0.35 : 0.8,
+    power: lampPower(r),
     reach: r.kind === 'floodlight' ? 12 : 6,
     ...(r.kind === 'floodlight' && r.target ? { alone: true, r, z } : {}),
   }));
   for (const l of mergeLamps(all)) {
     let o;
     if (l.alone) {
-      o = new THREE.SpotLight('#fff1d0', 2.2, l.r.range || 14, ((l.r.fov || 60) * Math.PI) / 360, 0.4, 1.2);
+      o = new THREE.SpotLight(
+        '#fff1d0',
+        2.2 * brightnessOf(l.r),
+        l.r.range || 14,
+        ((l.r.fov || 60) * Math.PI) / 360,
+        0.4,
+        1.2,
+      );
       o.target.position.set(l.r.target[0], l.z, l.r.target[1]);
       G.add(o.target);
     } else o = new THREE.PointLight('#ffe9c4', l.power, l.reach, 1.6);
