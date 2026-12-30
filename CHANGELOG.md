@@ -12,6 +12,7 @@
 - `3d-printer` (enclosed, with its spool unit on top from 0.6 m high) and `monitor` (a computer screen on its stand). `import-sh3d` recognises them by name.
 - `bathtub`: a hollow tub with its rim, drain and filler. `import-sh3d` recognises it by name.
 - Security, behind a proxy that keeps copies (a CDN or a tunnel, such as Cloudflare): photos, models and textures of the house went out with `max-age` alone, so the proxy could keep one and hand it to someone who had not signed in. Everything of the house is now `private`. Copies already kept last up to a day, or until the proxy's cache is purged.
+- Fixed: a page opened on a scenario that had been removed (its address still in a tab or a bookmark) showed the lot with its fences and nothing else, with no way to pick another scenario. It now opens the scenario the house usually opens on.
 - Fixed: behind such a proxy a browser could go on with the pages' old code for hours, and drew a new kind of furniture as a box. The scripts now carry the version of the code in their address.
 
 ## [0.3.2] - 2026-12-23

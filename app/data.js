@@ -60,7 +60,8 @@ function server(info, onChange, onStatus, text, onBack, first) {
   house._photos = info.photos;
   house._models = info.models || {};
   let scenarios = info.scenarios,
-    sid = param('scenario') || known(first(house), info.scenarios) || info.defaultScenario,
+    // a scenario the address names and the house no longer has (removed, renamed) opens the usual one, not an empty lot
+    sid = known(param('scenario'), info.scenarios) || known(first(house), info.scenarios) || info.defaultScenario,
     es = null,
     t = 0;
   const load = async () => {
@@ -188,7 +189,7 @@ function server(info, onChange, onStatus, text, onBack, first) {
 
 function staticCopy(house, site, onChange, onStatus, text, first) {
   const edit = param('edit') === '1';
-  let sid = param('scenario') || known(first(house), site.scenarios) || site.defaultScenario;
+  let sid = known(param('scenario'), site.scenarios) || known(first(house), site.scenarios) || site.defaultScenario;
   const key = () => `floorplan3d:${house.id}:${sid}`;
   // the visitor's copy says which version of the file it started from: a newer file wins, and the page says so
   let version = null;

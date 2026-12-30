@@ -457,6 +457,33 @@ async function pageOf(url, viewport = { width: 1400, height: 900 }, more = {}) {
   return p;
 }
 
+test('an address that names a scenario the house no longer has opens the usual one', { timeout: 60000 }, async t => {
+  if (skip || noWebgl) return t.skip(skip || noWebgl);
+  const h = await ownHouse('gone', (d, cli) => cli('copy', 'draft', 'Draft'));
+  const drawn = async p => {
+    await p.waitForFunction(() => !window.floorplan3d.loading);
+    return p.evaluate(() => window.floorplan3d.drawn);
+  };
+  let p = await pageOf(h.base + '3d.html?lang=en&scenario=draft');
+  try {
+    const items = await drawn(p);
+    assert.ok(items.length > 0);
+    assert.equal(await p.locator('#scenario').inputValue(), 'draft');
+    await p.close();
+    // the draft is removed while its address is still in a tab, a bookmark or a message
+    await main(['scenario-remove', 'draft', '--folder', h.dir], () => {});
+    p = await pageOf(h.base + '3d.html?lang=en&scenario=draft');
+    assert.deepEqual(await drawn(p), items);
+    assert.deepEqual(p.errors, []);
+    await p.goto(h.base + 'plan.html?lang=en&scenario=draft');
+    await p.waitForFunction(() => window.floorplan3d && window.floorplan3d.ready > 0);
+    await p.waitForFunction(() => document.querySelector('g.room'));
+    assert.deepEqual(p.errors, []);
+  } finally {
+    await p.close();
+  }
+});
+
 test(
   'the Fences line of the layers takes the fences of the lot out of the 3D view; the address does too',
   { timeout: 60000 },
