@@ -151,6 +151,14 @@ test('scenario settings go over the house; null removes', () => {
   );
   assert.deepEqual(h, { name: 'A', defaults: { ceilingHeight: 3 } });
   assert.equal(houseFor(house, { items: [] }), house);
+  // a null where the house has nothing to remove leaves nothing behind, whatever the depth
+  assert.deepEqual(
+    houseFor({ name: 'A' }, { house: { layers: { pool: null, shed: { name: 'Shed', color: null } } } }),
+    {
+      name: 'A',
+      layers: { shed: { name: 'Shed' } },
+    },
+  );
 });
 
 test('item checks: unknown fields, wrong values, a door has no h', () => {

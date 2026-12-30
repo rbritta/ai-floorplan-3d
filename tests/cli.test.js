@@ -860,6 +860,10 @@ test('edges as summary gives them, known floors, busy files, photo links on rest
   await runIn(d, 'house-set', 'defaults.parapet=', '--in-scenario');
   const sc = JSON.parse(fs.readFileSync(f, 'utf8'));
   assert.equal(sc.house.defaults.parapet, null);
+  // the same for a layer of the scenario's own, in a house with no layers: it was refused as "not an object"
+  await runIn(d, 'house-set', 'layers.shed={"name":"Shed"}', '--in-scenario');
+  await runIn(d, 'house-set', 'layers.shed=', '--in-scenario');
+  assert.equal(JSON.parse(fs.readFileSync(f, 'utf8')).house.layers.shed, null);
   // copy checks the version of what it copies
   const now = (await jsonIn(d, 'history')).now.version;
   await assert.rejects(

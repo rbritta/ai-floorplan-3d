@@ -13,6 +13,7 @@
 - `bathtub`: a hollow tub with its rim, drain and filler. `import-sh3d` recognises it by name.
 - Security, behind a proxy that keeps copies (a CDN or a tunnel, such as Cloudflare): photos, models and textures of the house went out with `max-age` alone, so the proxy could keep one and hand it to someone who had not signed in. Everything of the house is now `private`. Copies already kept last up to a day, or until the proxy's cache is purged.
 - Fixed: a page opened on a scenario that had been removed (its address still in a tab or a bookmark) showed the lot with its fences and nothing else, with no way to pick another scenario. It now opens the scenario the house usually opens on.
+- Fixed: `house-set layers.<key>= --in-scenario` (or any key under a setting the house itself does not have) was refused with "is an object". It now takes the key out of that scenario, as it does for the others.
 - Fixed: behind such a proxy a browser could go on with the pages' old code for hours, and drew a new kind of furniture as a box. The scripts now carry the version of the code in their address.
 
 ## [0.3.2] - 2026-12-23

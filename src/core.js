@@ -108,7 +108,8 @@ function merge(base, over) {
   const out = { ...base };
   for (const [k, v] of Object.entries(over)) {
     if (v === null) delete out[k];
-    else out[k] = isPlain(v) && isPlain(base[k]) ? merge(base[k], v) : v;
+    // merged over nothing too: a null inside hides nothing there, and is not left in the result
+    else out[k] = isPlain(v) ? merge(isPlain(base[k]) ? base[k] : {}, v) : v;
   }
   return out;
 }
