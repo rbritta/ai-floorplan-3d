@@ -71,6 +71,27 @@ test('serves the pages, the core and the house', async () => {
   assert.equal(c.defaultScenario, 'current');
 });
 
+test('a proxy in front keeps no copy of the house, and new code has a new address', async () => {
+  const get = async f => {
+    const r = await fetch(base + f);
+    return { cache: r.headers.get('cache-control'), body: await r.text() };
+  };
+  fs.mkdirSync(path.join(dir, 'photos'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'photos', 'p.jpg'), 'x');
+  for (const f of ['photos/p.jpg', '3d.html', 'plan.html', '3d.js', 'core.js', 'vendor/three.min.js', 'api/house'])
+    assert.match((await get(f)).cache, /^(private|no-store)\b/, f);
+  const page = (await get('3d.html')).body,
+    v = page.match(/src="3d\.js\?v=([0-9a-f]{12})"/)?.[1];
+  assert.ok(v, 'the page asks for its script by version');
+  for (const f of ['3d.js', 'plan.js', 'drawing.js']) {
+    const froms = [...(await get(`${f}?v=${v}`)).body.matchAll(/^(?:import|export|\}).*\bfrom '(\.[^']+)'/gm)].map(
+      m => m[1],
+    );
+    assert.ok(froms.length, `${f} imports`);
+    for (const a of froms) assert.ok(a.endsWith(`.js?v=${v}`), `${f}: ${a}`);
+  }
+});
+
 test('only known hosts get an answer', async () => {
   assert.equal((await raw('/h/example/plan.html', { host: 'evil.example.com' })).status, 421);
   assert.equal((await raw('/h/example/plan.html', { host: 'plans.example.org' })).status, 200);

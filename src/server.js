@@ -43,6 +43,17 @@ function codeStamp() {
         h.update(f).update(fs.readFileSync(path.join(dir, f)));
   return h.digest('hex').slice(0, 12);
 }
+/**
+ * The code of the pages with that stamp in the address of each script (`3d.js?v=...`): a browser or a proxy that keeps
+ * a script longer than told (Cloudflare turns `no-cache` into hours) still asks for the new one.
+ */
+function stampedCode(f) {
+  const v = codeStamp(),
+    text = fs.readFileSync(f, 'utf8');
+  return f.endsWith('.html')
+    ? text.replace(/(<script\b[^>]*\bsrc=")([\w-]+\.js)"/g, `$1$2?v=${v}"`)
+    : text.replace(/(\bfrom\s*'\.\/[\w-]+\.js)'/g, `$1?v=${v}'`);
+}
 const FROM_APP =
   /^(plan\.html|3d\.html|plan\.js|3d\.js|data\.js|strings\.js|layers\.js|record\.js|vendor\/[A-Za-z0-9_.-]+\.(js|txt))$/;
 // house folders that may be served: images and models, any file name without control characters
@@ -204,12 +215,14 @@ export function createServer({ config = readConfig(), videos = false } = {}) {
     });
     res.end(Buffer.isBuffer(body) || typeof body === 'string' ? body : JSON.stringify(body));
   };
-  const file = (res, f, cache = 'no-cache') => {
+  // private: a proxy in front (a tunnel, a CDN) must not keep a copy, which it would hand to who has not signed in
+  const file = (res, f, cache = 'private, no-cache', read = fs.readFileSync) => {
     if (!fs.existsSync(f) || !fs.statSync(f).isFile()) throw fail('not found', 404);
-    reply(res, 200, fs.readFileSync(f), MIME[path.extname(f).toLowerCase()] || 'application/octet-stream', {
+    reply(res, 200, read(f), MIME[path.extname(f).toLowerCase()] || 'application/octet-stream', {
       'cache-control': cache,
     });
   };
+  const code = (res, f) => file(res, f, undefined, /[\\/]vendor[\\/]/.test(f) ? undefined : stampedCode);
   /** A write comes from a page of this server: another origin is refused. */
   const sameOrigin = req => {
     const host = String(req.headers.host || ''),
@@ -250,7 +263,7 @@ export function createServer({ config = readConfig(), videos = false } = {}) {
     if (!f || !fs.existsSync(f)) throw fail('not found', 404);
     const size = fs.statSync(f).size,
       m = String(req.headers.range || '').match(/^bytes=(\d*)-(\d*)$/);
-    const head = { 'content-type': MIME['.mp4'], 'accept-ranges': 'bytes', 'cache-control': 'no-cache' };
+    const head = { 'content-type': MIME['.mp4'], 'accept-ranges': 'bytes', 'cache-control': 'private, no-cache' };
     // a player that goes away mid file (it seeks, the tab closes) lets go of the file: pipe alone would keep it open
     const send = range => {
       const s = fs.createReadStream(f, range);
@@ -329,8 +342,8 @@ export function createServer({ config = readConfig(), videos = false } = {}) {
           res.writeHead(303, { location: 'plan.html' });
           return res.end();
         }
-        if (SHARED_FILES.includes(rest)) return file(res, path.join(SRC, rest));
-        if (FROM_APP.test(rest)) return file(res, path.join(APP, rest));
+        if (SHARED_FILES.includes(rest)) return code(res, path.join(SRC, rest));
+        if (FROM_APP.test(rest)) return code(res, path.join(APP, rest));
         if (rest === 'house.json') return reply(res, 200, H.house);
         if (rest === 'photos/photos.json') return reply(res, 200, readCatalog(H.folder));
         if (rest === 'models/models.json') return reply(res, 200, readModels(H.folder));
@@ -338,7 +351,7 @@ export function createServer({ config = readConfig(), videos = false } = {}) {
           const f = insideFolder(H.folder, rest);
           if (!f) throw fail('not found', 404);
           // the aerial photo can be replaced under the same name: always asked again; photos keep their names
-          return file(res, f, rest.startsWith('base/') ? 'no-cache' : 'max-age=86400');
+          return file(res, f, rest.startsWith('base/') ? undefined : 'private, max-age=86400');
         }
         let q;
         // the page gets no path of this machine: not the file's, and not one inside the error of a video that failed

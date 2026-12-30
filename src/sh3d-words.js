@@ -19,8 +19,13 @@ const words = list => new RegExp(`\\b(?:${list})\\b`);
  */
 const PIECES = [
   ['cooker hood|range hood|(kitchen|extractor) (hood|fan)|hood|coifa|exaustor|hotte|campana', 'hood', 'kitchen'],
-  ['(wash|clothes|laundry)[a-z ]* (machine|dryer|washer)|washing machine|washer|dryer|tumble dryer', null, 'laundry'],
-  ['lava (e seca|roupas?)|maquina de lavar( roupas?)?|lavadora|secadora|lave linge|seche linge', null, 'laundry'],
+  [
+    '(wash|clothes|laundry)[a-z ]* (machine|dryer|washer)|washing machine|washer|dryer|tumble dryer',
+    'washer',
+    'laundry',
+  ],
+  ['lava (e seca|roupas?)|maquina de lavar( roupas?)?|lavadora|secadora|lave linge|seche linge', 'washer', 'laundry'],
+  ['robot (vacuum|cleaner)( cleaner)?|roomba|robo aspirador|aspirador robo', 'robot-vacuum', null],
   ['laundry (basket|sink|tub)|tanque( de lavar)?', null, 'laundry'],
   ['dish ?washer|lava loucas?|lave vaisselle|lavavajillas', 'dishwasher', 'kitchen'],
   ['micro ?wave( oven)?|micro ?ondas|micro onde', 'microwave', 'kitchen'],
@@ -30,7 +35,7 @@ const PIECES = [
   ['fridge|refrigerator|freezer|geladeira|refrigerador|frigobar|frigo|nevera', 'fridge', 'kitchen'],
   ['barbecue|bbq|grill|churrasqueira|parrilla', 'grill', 'terrace'],
   ['toilets?|wc|water closet|vaso sanitario|privada|bacia sanitaria|bidet?|urinal|inodoro', 'toilet', 'bathroom'],
-  ['bath ?tub|bath|banheira|baignoire|banera|jacuzzi|hot tub', null, 'bathroom'],
+  ['bath ?tub|bath|banheira|baignoire|banera|jacuzzi|hot tub', 'bathtub', 'bathroom'],
   ['shower( (cabin|tray|box|screen))?|chuveiro|box de banho|ducha|douche', 'shower', 'bathroom'],
   [
     'wash ?basin|vanity|lavatorio|lavabo|cuba|bathroom (sink|cabinet|furniture)|gabinete de banheiro',
@@ -64,6 +69,8 @@ const PIECES = [
     'cabinet',
     null,
   ],
+  ['d printer|impressora d|imprimante d', '3d-printer', 'office'], // "3D printer": the digits are gone by here
+  ['((computer|pc) )?(monitor|screen)|monitor de (pc|computador)', 'monitor', 'office'],
   ['tv|television|televisao|televisor|smart ?tv|flat ?tv', 'tv', 'living'],
   ['mirrors?|espelhos?|miroir|espejo', 'mirror', null],
   ['shag( rug)?|tapete felpudo', 'shag-rug', null],
@@ -84,6 +91,7 @@ const PIECES = [
   ['guitars?|guitarra|violao', 'guitar', null],
   ['gas (bottle|cylinder)|botijao', 'gas-bottle', 'kitchen'],
   ['water (filter|dispenser|purifier)|purificador|bebedouro', 'water-filter', 'kitchen'],
+  ['bamboos?|bambus?|bambou', 'bamboo', null],
   ['palms?( tree)?|palmeira|coqueiro|palmier', 'palm', null],
   ['pine( tree)?|cypress|fir( tree)?|conifer|pinheiro|cipreste', 'pine', null],
   ['hedge|cerca viva|haie|seto', 'hedge', null],

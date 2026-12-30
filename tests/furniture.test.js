@@ -152,6 +152,101 @@ test('a dishwasher with open: true lies its door in front of its box', () => {
   assert.deepEqual(variantsOf({ kind: 'sofa' }), []);
 });
 
+test('a counter with open: true is hollow, with its doors swung out in pairs', () => {
+  const at = (item = {}) =>
+    furnitureParts(
+      { id: 'c', type: 'object', kind: 'counter', facing: 'x+', x: 0.5, y: 2, w: 0.6, h: 0.8, leaves: 2, ...item },
+      [0.2, 1.6, 0.8, 2.4],
+    );
+  const shut = at(),
+    open = at({ open: true }),
+    doors = open.filter(p => p.part === 'door');
+  assert.equal(shut.filter(p => p.part === 'door').length, 2, 'as many doors as leaves');
+  assert.ok(
+    shut.every(p => p.x1 <= 0.8 + 1e-6),
+    'shut: within its box',
+  );
+  assert.ok(!open.some(p => p.part === 'body'), 'open: nothing fills it');
+  assert.equal(doors.length, 2);
+  assert.ok(
+    doors.every(p => p.x1 > 1.1 && p.y1 - p.y0 < 0.03),
+    'the doors stand out in front, facing x+',
+  );
+  assert.ok(Math.abs(doors[0].y0 - doors[1].y0) > 0.7, 'hinged at the two ends');
+  assert.deepEqual(variantsOf({ kind: 'counter' }), ['open']);
+});
+
+test('a counter with undercut is open under its doors, shut or open', () => {
+  const item = { id: 'c', type: 'object', kind: 'counter', facing: 'x+', x: 0.5, y: 2, w: 0.6, h: 0.5, undercut: 0.14 },
+    at = more => furnitureParts({ ...item, ...more }, [0.2, 1.75, 0.8, 2.25]),
+    // what stands in the way of a robot 10 cm high leaving through the front
+    inTheWay = parts => parts.filter(p => p.z0 < 0.1 && p.x1 > 0.3 && p.y0 < 1.95 && p.y1 > 2.05);
+  for (const open of [undefined, true]) {
+    const parts = at({ open }),
+      door = parts.filter(p => p.part === 'door');
+    assert.deepEqual(inTheWay(parts), [], 'nothing at the floor');
+    assert.equal(door.length, 1);
+    assert.equal(door[0].z0, 0.14, 'the door stops above the gap');
+    assert.ok(!parts.some(p => p.part === 'body'), 'hollow');
+  }
+  assert.ok(inTheWay(at({ undercut: undefined })).length, 'without it, the plinth is there');
+  assert.ok(
+    at({ undercut: 5 }).every(p => p.z1 > p.z0),
+    'more than the height still leaves a door',
+  );
+  assert.deepEqual(checkItem({ ...item, name: 'C' }), []);
+  assert.ok(checkItem({ ...item, name: 'C', undercut: -1 }).some(p => p.field === 'undercut'));
+});
+
+test('a 3D printer has its spool unit on top when it is high enough for one', () => {
+  const at = height =>
+    furnitureParts(
+      { id: 'p', type: 'object', kind: '3d-printer', facing: 'x+', x: 1, y: 1, w: 0.41, h: 0.39, height, z: 0.75 },
+      [0.795, 0.805, 1.205, 1.195],
+    );
+  assert.equal(at(0.7).filter(p => p.part === 'spool').length, 4);
+  assert.ok(!at(0.46).some(p => p.part === 'spool' || p.part === 'spool unit'));
+  assert.ok(
+    at(0.46).some(p => p.part === 'door' && p.x0 > 1.1),
+    'the door is at its front, facing x+',
+  );
+});
+
+test('a grill with a corner is open in front and at that end, inside its box', () => {
+  const b = [0.2, 1.6, 0.85, 2.35],
+    item = { id: 'g', type: 'object', kind: 'grill', facing: 'x+', x: 0.525, y: 1.975, w: 0.65, h: 0.75 },
+    grate = furnitureParts({ ...item, corner: 'y-' }, b).find(p => p.part === 'grate').z0,
+    // what stands beside the grate at each end of the firebox
+    ends = corner => {
+      const parts = furnitureParts({ ...item, corner }, b);
+      assert.ok(
+        parts.every(p => p.x0 >= b[0] - E && p.x1 <= b[2] + E && p.y0 >= b[1] - E && p.y1 <= b[3] + E),
+        `${corner}: inside its box`,
+      );
+      const walls = parts.filter(p => p.z0 < grate && p.z1 > grate + 0.1 && p.x1 > 0.6);
+      return [walls.some(p => p.y0 < 1.65), walls.some(p => p.y1 > 2.3)];
+    };
+  assert.deepEqual(ends('y-'), [false, true], 'open at y-');
+  assert.deepEqual(ends('y+'), [true, false], 'open at y+');
+  assert.deepEqual(ends(undefined), [true, true], 'only the front');
+});
+
+test('a bathtub is hollow: nothing over its bottom but the filler', () => {
+  const [w, d, h] = FURNITURE.bathtub.size,
+    parts = furnitureParts({ id: 't', type: 'object', kind: 'bathtub', facing: 'y+', x: 0, y: 0, w, h: d }, [
+      -w / 2,
+      -d / 2,
+      w / 2,
+      d / 2,
+    ]),
+    over = parts.filter(p => p.x0 < 0.4 && p.x1 > 0.4 && p.y0 < 0 && p.y1 > 0);
+  assert.deepEqual(
+    over.map(p => p.part),
+    ['bottom'],
+  );
+  assert.ok(over[0].z1 < h / 2, 'deep enough to lie in');
+});
+
 test('every kind and every state has a name on the pages, in each language', async () => {
   const { stringsFor } = await import('../app/strings.js');
   for (const l of ['en', 'pt-BR']) {

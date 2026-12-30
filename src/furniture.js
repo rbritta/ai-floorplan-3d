@@ -88,7 +88,9 @@ export const FURNITURE = table({
     accent: '#9a9a9a',
   },
   counter: {
-    about: 'base cabinets with doors, dark plinth and a top; color = fronts, accent = top',
+    about:
+      'base cabinets with doors (one per ~0.6 m, or `leaves`), dark plinth and a top; color = fronts, accent = top; `open: true` draws the doors open and the inside empty, so what stands in it (gas cylinders) shows; `undercut: 0.14` leaves that much open under the doors, for a robot vacuum to drive in and out',
+    variants: ['open'],
     size: [2.0, 0.6, 0.9],
     color: '#d8c4a6',
     accent: '#262626',
@@ -100,6 +102,18 @@ export const FURNITURE = table({
     size: [0.6, 0.6, 0.9],
     color: '#d8c4a6',
     accent: '#262626',
+  },
+  washer: {
+    about: 'front-loading washing machine or washer-dryer: a round glass door, controls and a drawer above it',
+    size: [0.6, 0.6, 0.85],
+    color: '#f1f2f2',
+    accent: '#1f2224',
+  },
+  'robot-vacuum': {
+    about: 'robot vacuum at its dock: the tower at the back, the round robot in front of it; accent = robot',
+    size: [0.42, 0.55, 0.45],
+    color: '#e9eaea',
+    accent: '#2b2d2f',
   },
   oven: {
     about:
@@ -186,6 +200,21 @@ export const FURNITURE = table({
     color: '#121314',
     accent: '#121314',
   },
+  monitor: {
+    about: 'computer monitor on its stand; z = the height of the desk',
+    size: [0.61, 0.2, 0.46],
+    z: 0.75,
+    color: '#17181a',
+    accent: '#2c2e31',
+  },
+  '3d-printer': {
+    about:
+      'enclosed 3D printer: dark body, a glass door with the plate and the head behind it; from 0.6 m high with its spool unit on top, four spools (accent = the first) under a clear lid; z = the height of the bench',
+    size: [0.39, 0.41, 0.7],
+    z: 0.75,
+    color: '#3a3d41',
+    accent: '#e07b39',
+  },
   mirror: {
     about: 'flat mirror; give z for one on a wall',
     size: [0.8, 0.03, 1.0],
@@ -211,6 +240,13 @@ export const FURNITURE = table({
       'shower area: a floor tray with a drain, the mixer, riser and head on the back wall; color = tray, accent = metal; add a glass screen apart',
     size: [0.9, 0.9, 2.1],
     color: '#cfc8bc',
+    accent: '#c3c8cc',
+  },
+  bathtub: {
+    about:
+      'bathtub: hollow, with a rim, a drain and the filler in the middle of its back; color = tub, accent = metal; height counts the filler (the rim is 0.14 below it)',
+    size: [1.7, 0.75, 0.7],
+    color: '#f4f4f2',
     accent: '#c3c8cc',
   },
   toilet: {
@@ -250,7 +286,8 @@ export const FURNITURE = table({
     accent: '#c9ccce',
   },
   grill: {
-    about: 'built-in barbecue: base, firebox, hood and chimney up to `height`',
+    about:
+      'built-in barbecue: base, firebox, hood and chimney up to `height`; with `corner` (the plan side of one end) the firebox is open at that end too, so the grate slides out over a counter beside it',
     size: [1.0, 0.6, 2.6],
     color: '#3a3a3a',
     accent: '#1d1d1d',
@@ -266,6 +303,12 @@ export const FURNITURE = table({
   tree: { about: 'trunk and a round crown', size: [3.0, 3.0, 5.0], color: '#4e7a3a', accent: '#6b5040' },
   pine: { about: 'conifer: short trunk and a cone', size: [1.4, 1.4, 4.5], color: '#2f5a34', accent: '#5b4332' },
   palm: { about: 'tall thin trunk and a crown of fronds', size: [2.5, 2.5, 6.0], color: '#5f8c3e', accent: '#8a7a62' },
+  bamboo: {
+    about: 'potted bamboo: thin canes and sprays of narrow leaves; accent = pot',
+    size: [0.6, 0.6, 1.9],
+    color: '#5f8f3c',
+    accent: '#e6e2d9',
+  },
   car: {
     about: 'body, cabin glass, roof and wheels; across = width, deep = length, front = nose',
     size: [1.8, 4.3, 1.5],
@@ -423,9 +466,9 @@ export const FURNITURE = table({
     z: 2.2,
   },
 });
-for (const k of ['plant', 'bush', 'hedge', 'tree', 'pine', 'palm']) FURNITURE[k].layer = 'garden';
+for (const k of ['plant', 'bush', 'hedge', 'tree', 'pine', 'palm', 'bamboo']) FURNITURE[k].layer = 'garden';
 export const KINDS = Object.keys(FURNITURE);
-/** The states a piece can be switched between, as fields of the item: ['open'] for a dishwasher. */
+/** The states a piece can be switched between, as fields of the item: ['open'] for a dishwasher or a counter. */
 export const variantsOf = item => (item && FURNITURE[item.kind] && FURNITURE[item.kind].variants) || [];
 
 /**
@@ -812,15 +855,36 @@ const SHAPES = {
       }),
     ];
   },
-  counter(W, D, H, c, a) {
+  counter(W, D, H, c, a, o) {
     const t = 0.04,
-      pl = m(0.1, H * 0.12);
-    return [
-      P(0, W, 0, D - 0.07, 0, pl, DARK, { part: 'plinth' }),
-      P(0, W, 0, D - 0.03, pl, H - t, c, { part: 'body' }),
-      ...doors(0, W, D - 0.03, D - 0.01, pl + 0.01, H - t - 0.01, 0.6, shade(c, 0.06)),
-      P(0, W, 0, D, H - t, H, a, { part: 'top' }),
-    ];
+      pl = m(0.1, H * 0.12),
+      n = Math.max(1, Math.round(o.leaves || W / 0.6)),
+      // open under the doors, down to the floor: no plinth and no base there
+      cut = o.undercut > 0 ? m(o.undercut, H - t - 0.1) : 0,
+      low = cut || pl + 0.01,
+      shut = () => doors(0, W, D - 0.03, D - 0.01, low, H - t - 0.01, W / n, shade(c, 0.06)),
+      top = P(0, W, 0, D, H - t, H, a, { part: 'top' }),
+      plinth = P(0, W, 0, D - 0.07, 0, pl, DARK, { part: 'plinth' });
+    if (!o.open && !cut) return [plinth, P(0, W, 0, D - 0.03, pl, H - t, c, { part: 'body' }), ...shut(), top];
+    // open, or seen into from below: only the shell
+    const f = 0.018,
+      dw = W / n,
+      inner = shade(c, 0.2),
+      foot = cut ? 0 : pl + f,
+      out = [
+        ...(cut ? [] : [plinth, P(0, W, f, D - 0.03, pl, pl + f, inner, { part: 'base' })]),
+        P(0, W, 0, f, cut ? 0 : pl, H - t, inner, { part: 'back' }),
+        P(0, f, f, D - 0.03, foot, H - t, c, { part: 'side' }),
+        P(W - f, W, f, D - 0.03, foot, H - t, c, { part: 'side' }),
+        top,
+      ];
+    if (!o.open) return [...out, ...shut()];
+    // the doors at a right angle to it, hinged in pairs (left, right, left...)
+    for (let i = 0; i < n; i++) {
+      const u = i % 2 ? (i + 1) * dw - 0.025 : i * dw + 0.005;
+      out.push(P(u, u + 0.02, D - 0.03, D - 0.03 + dw - 0.01, low, H - t - 0.01, shade(c, 0.06), { part: 'door' }));
+    }
+    return out;
   },
   dishwasher(W, D, H, c, a, o) {
     const t = 0.04,
@@ -875,6 +939,99 @@ const SHAPES = {
       );
     }
     return out;
+  },
+  washer(W, D, H, c, a) {
+    const r = m(W, H) * 0.31,
+      z = H * 0.44,
+      disc = (k, v0, v1, col, part, o = {}) =>
+        P(W / 2 - r * k, W / 2 + r * k, v0, v1, z - r * k, z + r * k, col, {
+          shape: 'cylinder',
+          axis: 'v',
+          part,
+          ...o,
+        });
+    return [
+      P(0, W, 0, D - 0.03, 0, H, c, { gloss: true, part: 'body' }),
+      disc(1, D - 0.03, D - 0.01, CHROME, 'door', { gloss: true }),
+      disc(0.8, D - 0.01, D, a, 'window', { gloss: true }),
+      P(0.03, W * 0.36, D - 0.03, D - 0.022, H * 0.86, H * 0.96, shade(c, -0.12), { part: 'drawer' }),
+      P(W * 0.42, W - 0.03, D - 0.03, D - 0.022, H * 0.86, H * 0.96, a, { part: 'controls' }),
+    ];
+  },
+  monitor(W, D, H, c, a) {
+    const t = m(0.045, D * 0.3),
+      v = D * 0.55,
+      b = 0.012,
+      foot = H * 0.24;
+    return [
+      P(W * 0.32, W * 0.68, 0, D, 0, 0.012, a, { part: 'foot' }),
+      P(W / 2 - 0.025, W / 2 + 0.025, v - t - 0.02, v - t, 0.012, H * 0.65, a, { part: 'stand' }),
+      P(0, W, v - t, v, foot, H, c, { part: 'body' }),
+      P(b, W - b, v, v + 0.004, foot + b * 1.6, H - b, shade(c, 0.12), { gloss: true, part: 'screen' }),
+    ];
+  },
+  '3d-printer'(W, D, H, c, a) {
+    const unit = H >= 0.6 ? H * 0.32 : 0, // the spool unit on top
+      h = H - unit,
+      f = W * 0.09, // the frame around the door
+      z0 = h * 0.12,
+      z1 = h * 0.86,
+      front = D - 0.02,
+      dark = shade(c, -0.55),
+      out = [
+        P(0, W, 0, D * 0.16, 0, h, c, { part: 'body' }),
+        P(0, W, D * 0.16, front, 0, z0, c, { part: 'body' }),
+        P(0, W, D * 0.16, front, z1, h, c, { part: 'body' }),
+        P(0, f, D * 0.16, front, z0, z1, c, { part: 'side' }),
+        P(W - f, W, D * 0.16, front, z0, z1, c, { part: 'side' }),
+        P(f, W - f, D * 0.16, D * 0.18, z0, z1, dark, { part: 'chamber' }),
+        P(W * 0.18, W * 0.82, D * 0.24, D * 0.86, h * 0.34, h * 0.36, '#b08d3c', { part: 'plate' }),
+        P(W * 0.4, W * 0.6, D * 0.42, D * 0.62, h * 0.36, h * 0.52, a, { part: 'print' }),
+        P(f, W - f, D * 0.48, D * 0.52, h * 0.76, h * 0.78, CHROME, { part: 'rail' }),
+        P(W * 0.42, W * 0.58, D * 0.44, D * 0.62, h * 0.62, h * 0.8, shade(c, 0.35), { part: 'head' }),
+        P(f * 0.6, W - f * 0.6, front, D - 0.012, z0 - 0.01, z1 + 0.01, '#cfe0e6', {
+          opacity: 0.22,
+          gloss: true,
+          part: 'door',
+        }),
+        P(W * 0.56, W * 0.94, front, D - 0.01, h * 0.9, h * 0.97, dark, { gloss: true, part: 'screen' }),
+      ];
+    if (!unit) return out;
+    const u0 = W * 0.03,
+      u1 = W - u0,
+      v0 = D * 0.12,
+      v1 = D * 0.84,
+      base = h + unit * 0.34,
+      r = m((v1 - v0) / 2, (H - h) * 0.46) - 0.004,
+      mid = (v0 + v1) / 2,
+      dw = (u1 - u0) / 4;
+    out.push(P(u0, u1, v0, v1, h, base, shade(c, 0.25), { part: 'spool unit' }));
+    [a, '#f2f2f0', '#2f6fb0', '#1c1c1e'].forEach((col, i) =>
+      out.push(
+        P(u0 + i * dw + 0.012, u0 + (i + 1) * dw - 0.012, mid - r, mid + r, H - 0.012 - 2 * r, H - 0.012, col, {
+          shape: 'cylinder',
+          axis: 'u',
+          part: 'spool',
+        }),
+      ),
+    );
+    out.push(P(u0, u1, v0, v1, base, H, '#cfe0e6', { opacity: 0.22, gloss: true, part: 'lid' }));
+    return out;
+  },
+  'robot-vacuum'(W, D, H, c, a) {
+    const t = D * 0.42,
+      r = m(W, D - t * 0.5) / 2 - 0.01,
+      h = m(0.1, H * 0.3),
+      v = D - r,
+      disc = (k, z0, z1, col, part) =>
+        P(W / 2 - k, W / 2 + k, v - k, v + k, z0, z1, col, { shape: 'cylinder', gloss: true, part });
+    return [
+      P(0, W, 0, t, h * 1.3, H, c, { gloss: true, part: 'dock' }),
+      P(0, W, 0, t * 0.45, 0, h * 1.3, shade(c, -0.2), { part: 'dock' }),
+      P(0.02, W - 0.02, t * 0.45, t, 0, 0.012, shade(c, -0.2), { part: 'ramp' }),
+      disc(r, 0.012, h, a, 'robot'),
+      disc(m(0.045, r * 0.3), h, h + 0.015, shade(a, 0.25), 'sensor'),
+    ];
   },
   oven(W, D, H, c, a) {
     return [
@@ -1104,6 +1261,38 @@ const SHAPES = {
       P(mu - 0.1, mu + 0.1, head - 0.1, head + 0.1, H - 0.14, H - 0.1, a, { shape: 'cylinder', part: 'head' }),
     ];
   },
+  bathtub(W, D, H, c, a) {
+    const r = m(0.08, D * 0.12),
+      base = m(0.12, H * 0.2),
+      top = H - m(0.14, H * 0.2),
+      rim = top - 0.03,
+      inner = shade(c, -0.05),
+      mid = W / 2;
+    return [
+      P(0.02, W - 0.02, 0.02, r - 0.01, 0, rim, c, { part: 'side' }),
+      P(0.02, W - 0.02, D - r + 0.01, D - 0.02, 0, rim, c, { part: 'side' }),
+      P(0.02, r - 0.01, r - 0.01, D - r + 0.01, 0, rim, c, { part: 'side' }),
+      P(W - r + 0.01, W - 0.02, r - 0.01, D - r + 0.01, 0, rim, c, { part: 'side' }),
+      P(r - 0.01, W - r + 0.01, r - 0.01, D - r + 0.01, 0, base, inner, { gloss: true, part: 'bottom' }),
+      P(0, W, 0, r, rim, top, c, { gloss: true, part: 'rim' }),
+      P(0, W, D - r, D, rim, top, c, { gloss: true, part: 'rim' }),
+      P(0, r, r, D - r, rim, top, c, { gloss: true, part: 'rim' }),
+      P(W - r, W, r, D - r, rim, top, c, { gloss: true, part: 'rim' }),
+      P(mid - 0.03, mid + 0.03, D / 2 - 0.03, D / 2 + 0.03, base, base + 0.006, a, {
+        shape: 'cylinder',
+        part: 'drain',
+      }),
+      P(mid - 0.018, mid + 0.018, 0.02, 0.056, top, H, a, { gloss: true, part: 'filler' }),
+      P(mid - 0.018, mid + 0.018, 0.056, r + 0.1, H - 0.025, H, a, { gloss: true, part: 'filler' }),
+      ...[-0.12, 0.12].map(u =>
+        P(mid + u - 0.02, mid + u + 0.02, 0.02, 0.06, top, top + (H - top) * 0.4, a, {
+          shape: 'cylinder',
+          gloss: true,
+          part: 'tap',
+        }),
+      ),
+    ];
+  },
   toilet(W, D, H, c) {
     const seat = m(0.42, H * 0.55),
       tank = m(0.2, D * 0.3);
@@ -1194,10 +1383,30 @@ const SHAPES = {
       P(W * 0.3, W * 0.7, 0, m(D, 0.3), can, H, c, { gloss: true, part: 'chimney' }),
     ];
   },
-  grill(W, D, H, c, a) {
+  grill(W, D, H, c, a, o) {
     const b = m(0.85, H * 0.35),
       f = m(1.55, H * 0.62),
       hd = m(1.95, H * 0.78);
+    if (o.corner) {
+      // open in front and at the end u = W: only the back and the other end stand between the base and the hood
+      const g = b + m(0.2, (f - b) * 0.3),
+        bars = Math.max(4, Math.round((D - 0.14) / 0.045)),
+        step = (D - 0.14 - 0.012) / bars,
+        parts = [
+          P(0, W, 0, D, 0, b, c, { part: 'base' }),
+          P(0, W, 0, 0.07, b, f, a, { part: 'back' }),
+          P(0, 0.07, 0.07, D, b, f, c, { part: 'side' }),
+          P(0.09, W - 0.02, 0.1, D - 0.06, b, b + 0.03, '#5a2a1c', { part: 'embers' }),
+          P(0.08, 0.1, 0.09, D - 0.04, g, g + 0.015, CHROME, { part: 'grate' }),
+          P(W - 0.03, W - 0.01, 0.09, D - 0.04, g, g + 0.015, CHROME, { part: 'grate' }),
+          ...Array.from({ length: bars + 1 }, (_, i) =>
+            P(0.08, W - 0.01, 0.09 + i * step, 0.1 + i * step, g + 0.004, g + 0.014, CHROME, { part: 'grate' }),
+          ),
+          P(0, W, 0, D, f, hd, c, { part: 'hood' }),
+          P(W * 0.25, W * 0.75, 0, D * 0.65, hd, H, c, { part: 'chimney' }),
+        ];
+      return o.mirror ? parts.map(p => ({ ...p, u0: W - p.u1, u1: W - p.u0 })) : parts;
+    }
     return [
       P(0, W, 0, D, 0, b, c, { part: 'base' }),
       P(0, 0.07, 0, D, b, f, c, { part: 'side' }),
@@ -1301,6 +1510,51 @@ const SHAPES = {
     out.push(
       P(W * 0.3, W * 0.7, D * 0.3, D * 0.7, top - dz * 0.5, H, shade(c, 0.08), { shape: 'ball', part: 'frond' }),
     );
+    return out;
+  },
+  bamboo(W, D, H, c, a) {
+    // canes at uneven places and heights, each with its rings and sprays of leaves, flat and long, up its top half
+    const pot = m(0.38, H * 0.22),
+      cane = m(0.022, W * 0.05),
+      wood = '#a3a552',
+      out = [
+        P(W * 0.24, W * 0.76, D * 0.24, D * 0.76, 0, pot, a, { shape: 'cylinder', part: 'pot' }),
+        P(W * 0.27, W * 0.73, D * 0.27, D * 0.73, pot, pot + 0.01, '#4a3a2c', { shape: 'cylinder', part: 'soil' }),
+      ];
+    [
+      [0.5, 0.5, 0.97],
+      [0.38, 0.42, 0.86],
+      [0.62, 0.4, 0.9],
+      [0.42, 0.62, 0.8],
+      [0.6, 0.6, 0.74],
+    ].forEach(([fu, fv, fh], i) => {
+      const u = W * fu,
+        v = D * fv,
+        h = H * fh,
+        disc = (r, z0, z1, col, part) => P(u - r, u + r, v - r, v + r, z0, z1, col, { shape: 'cylinder', part });
+      out.push(disc(cane / 2, pot, h, wood, 'cane'));
+      for (let k = 1; k < 6; k++) {
+        const z = pot + ((h - pot) * k) / 6;
+        out.push(disc(cane * 0.7, z, z + 0.008, shade(wood, -0.25), 'ring'));
+      }
+      for (let k = 0; k < 6; k++) {
+        const z = pot + (h - pot) * (0.42 + 0.1 * k),
+          long = 0.3 - 0.02 * k,
+          thin = 0.055,
+          alongU = (i + k) % 2 === 0,
+          way = (i + (k >> 1)) % 2 ? 1 : -1,
+          lu = W * (alongU ? long : thin),
+          lv = D * (alongU ? thin : long),
+          cu = Math.max(lu, m(W - lu, u + (alongU ? way * lu * 0.8 : 0))),
+          cv = Math.max(lv, m(D - lv, v + (alongU ? 0 : way * lv * 0.8)));
+        out.push(
+          P(cu - lu, cu + lu, cv - lv, cv + lv, z, m(H, z + H * 0.035), shade(c, ((i + k) % 3) * 0.1 - 0.1), {
+            shape: 'ball',
+            part: 'leaf',
+          }),
+        );
+      }
+    });
     return out;
   },
   car(W, D, H, c, a) {
@@ -1530,14 +1784,18 @@ export function furnitureParts(item, bounds0) {
         : facing === 'x+'
           ? [x0 + v, y1 - u]
           : [x1 - v, y0 + u];
-  // the plan side at u = W; an L sofa turns at its `corner` end, the x+ or y+ end when it has none
+  // the plan side at u = W; an L sofa turns at its `corner` end, the x+ or y+ end when it has none (a grill without
+  // one is open only in front)
   const endU = { 'y+': 'x+', 'y-': 'x-', 'x+': 'y-', 'x-': 'y+' }[facing],
-    corner = FACINGS.includes(item.corner) && item.corner[0] !== facing[0] ? item.corner : alongX ? 'x+' : 'y+';
+    given = FACINGS.includes(item.corner) && item.corner[0] !== facing[0],
+    corner = given ? item.corner : alongX ? 'x+' : 'y+';
   return SHAPES[kind](W, D, H, color, accent, {
     opens: item.opens,
     leaves: item.leaves,
+    undercut: item.undercut,
     basins: item.basins,
     open: item.open,
+    corner: given,
     mirror: corner !== endU,
   }).map(p => {
     const [ax, ay] = at(p.u0, p.v0),

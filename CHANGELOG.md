@@ -1,5 +1,17 @@
 # Changelog
 
+## [Unreleased]
+
+- A `counter` opens too: `open: true` draws its doors open and the inside empty, so what stands in it (gas cylinders) shows. Switched in the 3D panel and the plan editor like a dishwasher. `leaves` sets how many doors it has, and `undercut` leaves the bottom open under them, for a robot vacuum to drive in and out.
+- `washer`: a front-loading washing machine or washer-dryer. `import-sh3d` recognises it by name.
+- `bamboo`: a potted bamboo, with thin canes and narrow leaves.
+- A `grill` with `corner` has its firebox open at that end too, so the grate slides out over a counter beside it.
+- `robot-vacuum`: a robot vacuum at its dock. `import-sh3d` recognises it by name.
+- `3d-printer` (enclosed, with its spool unit on top from 0.6 m high) and `monitor` (a computer screen on its stand). `import-sh3d` recognises them by name.
+- `bathtub`: a hollow tub with its rim, drain and filler. `import-sh3d` recognises it by name.
+- Security, behind a proxy that keeps copies (a CDN or a tunnel, such as Cloudflare): photos, models and textures of the house went out with `max-age` alone, so the proxy could keep one and hand it to someone who had not signed in. Everything of the house is now `private`. Copies already kept last up to a day, or until the proxy's cache is purged.
+- Fixed: behind such a proxy a browser could go on with the pages' old code for hours, and drew a new kind of furniture as a box. The scripts now carry the version of the code in their address.
+
 ## [0.3.2] - 2026-12-23
 
 - Fixed, on the plan: when something changed elsewhere (another tab, the CLI, the page's own previous save coming back) while a wall's corner or a group of objects was being dragged, the pieces that go along could stay behind: a corner came apart, a stool did not follow its table. Now all that is being dragged is held until it is let go, and what changed meanwhile is read right after.
