@@ -1181,6 +1181,41 @@ export const insideOf = (item, x, y) => {
   );
 };
 
+/** A mezzanine: an object of kind `mezzanine`, a floor part-way up a room, from its `z` (its underside) up. */
+export const isMezzanine = item => isObject(item) && item.kind === 'mezzanine';
+/**
+ * What goes with the mezzanines of a house, by where it stands and not by a mark on each piece. An object is `on` a
+ * mezzanine when its middle is over the slab and its base is at the slab's underside or higher: the furniture and the
+ * railing on it, the lamp and the air conditioner above it. It is `under` one when its middle is under the slab and it
+ * ends below it. What starts on the floor and comes up past the slab (the stairs, a curtain two storeys high) is
+ * neither, and neither is anything beside the slab. Returns { on, under }, each a Map from the object's id to its
+ * mezzanine's; a slab is `on` itself.
+ */
+export function mezzanineTiers(items) {
+  const on = new Map(),
+    under = new Map(),
+    objects = items.filter(
+      r => isObject(r) && onPlan(r) && [r.x, r.y, r.w, r.h].every(Number.isFinite) && r.w > 0 && r.h > 0,
+    ),
+    slabs = objects.filter(isMezzanine);
+  if (!slabs.length) return { on, under };
+  const byId = index(items),
+    base = r => Number(r.z) || 0,
+    // a railing along the very edge of the slab is on it: 2 cm of slack
+    over = (s, r) => insideOf({ ...s, w: s.w + 0.04, h: s.h + 0.04 }, r.x, r.y);
+  for (const s of slabs) on.set(s.id, s.id);
+  for (const r of objects) {
+    if (on.has(r.id)) continue;
+    for (const s of slabs) {
+      if (levelOf(r, byId) !== levelOf(s, byId) || !over(s, r)) continue;
+      if (base(r) >= base(s) - 0.01) on.set(r.id, s.id);
+      else if (base(r) + heightOf(r) <= base(s) + 0.01 && !under.has(r.id)) under.set(r.id, s.id);
+    }
+    if (on.has(r.id)) under.delete(r.id);
+  }
+  return { on, under };
+}
+
 /**
  * Area of the union of the items that pass the filter (m²). Exact for items at 0° or 90° and for turned items or
  * outlines that touch no other; what these share with the others is taken off once, sampled every 2 cm (coarser when
@@ -2880,7 +2915,7 @@ export function validate(house, items) {
         add(
           'warning',
           B.id,
-          `its floor (level ${lb}) is inside the height of ${A.id} below it, whose ceiling is at ${r3(top)}: raise ${B.id} or lower that ceiling`,
+          `its floor (level ${lb}) is inside the height of ${A.id} below it, whose ceiling is at ${r3(top)}: raise ${B.id} or lower that ceiling (a mezzanine is not a level: it is an object of kind mezzanine in the room, with z)`,
           'level-cut',
           { other: A.id },
         );
@@ -3074,7 +3109,8 @@ export function summaryData(house, items, scenario = null) {
     return null;
   };
   const usable = Object.assign({}, ...builds.map(b => b.usable)),
-    inside = Object.assign({}, ...builds.map(b => b.inside));
+    inside = Object.assign({}, ...builds.map(b => b.inside)),
+    tiers = mezzanineTiers(items);
   // the rooms and areas on a door's level, the smaller first (in an L, the smaller room takes the overlap)
   const placedHere = d =>
     items
@@ -3145,6 +3181,8 @@ export function summaryData(house, items, scenario = null) {
         height: heightOf(r),
         ...(r.kind ? { kind: r.kind, facing: r.facing || 'y+' } : {}),
         ...(r.z ? { z: r.z } : {}),
+        // the mezzanine it stands on, or over: it goes with that one when the pages hide the mezzanine
+        ...(tiers.on.has(r.id) && tiers.on.get(r.id) !== r.id ? { on: tiers.on.get(r.id) } : {}),
         ...(r.layer || r.kind ? { layer: layerOf(r) } : {}),
         ...(r.target ? { target: r.target } : {}),
         ...(r.group ? { group: r.group } : {}),
@@ -3248,6 +3286,7 @@ export function summary(house, items, scenario) {
       ` height ${r.height}` +
       (r.kind ? ` ${r.kind} facing ${r.facing}` : '') +
       (r.z ? ` z ${r.z}` : '') +
+      (r.on ? ` on ${r.on}` : '') +
       (r.layer && r.layer !== 'furniture' ? ` layer ${r.layer}` : '') +
       (r.target ? ` looks at ${r.target.join(',')}` : '') +
       (r.group ? ` group ${r.group}` : '') +

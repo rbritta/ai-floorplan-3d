@@ -327,6 +327,15 @@ export const FURNITURE = table({
     color: '#a5654a',
     accent: '#a5654a',
   },
+  mezzanine: {
+    about:
+      'a floor part-way up a tall room (a mezzanine, a loft, a platform): a slab from `z`, its underside, up by `height`, its thickness; `floor` gives it a finish. What stands over it from that height up (furniture, a railing, the lamp and the air conditioner above it) goes with it when the pages hide the mezzanine to show what is under it',
+    size: [3.0, 3.0, 0.15],
+    color: '#b98a5e',
+    accent: '#b98a5e',
+    layer: 'structure',
+    z: 2.5,
+  },
   box: {
     about: 'a plain block (the same as no kind): equipment, a water tank, anything else',
     size: [0.6, 0.6, 0.8],
@@ -487,6 +496,8 @@ export const LAYERS = table({
   plumbing: { color: '#39c5cf' },
   climate: { color: '#79c0ff' },
   structure: { color: '#8b8f93' },
+  // the fences of the lot (house.json `fences`) and the objects that are part of them: a gate post, an electric fence
+  fences: { color: '#8d8e8a' },
 });
 /** The layer an object is in. */
 export const layerOf = item =>
@@ -1584,6 +1595,7 @@ const SHAPES = {
     ];
   },
   box: (W, D, H, c) => [P(0, W, 0, D, 0, H, c, { part: 'block' })],
+  mezzanine: (W, D, H, c) => [P(0, W, 0, D, 0, H, c, { part: 'slab' })],
   'wicker-chair'(W, D, H, c, a) {
     const recl = D >= 0.95,
       seat = 0.4,

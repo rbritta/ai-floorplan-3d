@@ -25,13 +25,15 @@ export default [
     name: 'render',
     group: 'See (JPEG image)',
     usage:
-      'render [--view open|top|front|low] [--camera "x,y,h x,y,h"] [--inside ID [--from x-y-]] [--highlight ID] [--level M] [--hide L,L | --only L,L] [--night] [--scene-only] [--page plan] [--phone] [--out file.jpg]',
+      'render [--view open|top|front|low] [--camera "x,y,h x,y,h"] [--inside ID [--from x-y-]] [--highlight ID] [--level M] [--hide L,L | --only L,L] [--no-mezzanine] [--no-fences] [--night] [--scene-only] [--page plan] [--phone] [--out file.jpg]',
     help: 'picture of the 3D view or of the plan (renders/ in the house folder unless --out)',
     more:
       `--inside walks into a room and looks across it from a corner: --from ${CORNERS.join(', ')} (x-y- by default sees the x+ and y+ walls).\n` +
       '--camera looks from one point at another, each x,y,height in metres: where a photo of the house was taken from\n' +
       'and what it shows (--camera "19,-5,1.6 9,4,2.5" is someone on the far sidewalk looking at the front).\n' +
-      '--hide and --only take layers (furniture, garden, cameras, lights...: furniture lists them); --night turns the lights on (3D).',
+      '--hide and --only take layers (furniture, garden, cameras, lights...: furniture lists them); --night turns the lights on (3D).\n' +
+      '--no-mezzanine leaves out the mezzanine (an object of that kind) and what stands on it, to show what is under it.\n' +
+      '--no-fences leaves out the fences of the lot (walls, railings, gates), to see the house from the street (3D).',
     options: {
       view: 'text',
       inside: 'text',
@@ -42,6 +44,8 @@ export default [
       'scene-only': 'bool',
       hide: 'text',
       only: 'text',
+      'no-mezzanine': 'bool',
+      'no-fences': 'bool',
       night: 'bool',
       page: 'text',
       phone: 'bool',
@@ -74,6 +78,8 @@ export default [
         sceneOnly: !!o['scene-only'],
         hide: o.hide,
         only: o.only,
+        mezzanine: !o['no-mezzanine'],
+        fences: !o['no-fences'],
         night: !!o.night,
         out: o.out,
         phone: !!o.phone,

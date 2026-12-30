@@ -87,6 +87,8 @@ Each feature has a fixed number. A new feature goes at the end of its group with
 | F3.23 | Picture quality, chosen on the page and kept in the browser: high (every point of the screen, the default), medium (fewer points, lighter) or auto (fewer only while the camera moves, on a machine that takes long over a frame) | *Quality* selector | ✅ |
 | F3.24 | Finishes with a picture (a tile, wood, brick, fabric) at its real size on floors and walls | `material --image --size --angle --offset` | ✅ |
 | F3.25 | Doors and windows drawn with a 3D model that fills their opening | `door.model`, `window.model` | ✅ |
+| F3.26 | Mezzanine: a floor part-way up a tall room, and one button that hides it with all that stands on it (worked out from where each piece is, not from a mark on it), to show what is under it in every view; the stairs stay; on the plan each press shows one of the two floors; a video records the switch | `kind: mezzanine`, *Mezzanine* button, `?mezzanine=0`, `render --no-mezzanine`, `summary` (*on*) | ✅ |
+| F3.27 | The fences of the lot (walls, railings, gates) switched off in 3D, to see the house from the street as from its door; kept in the browser and recorded in a video like a layer | *Fences* in *Layers*, `?fences=0`, `render --no-fences`, `layer: fences` | ✅ |
 
 ## F4 Scenarios
 

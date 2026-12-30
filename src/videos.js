@@ -29,7 +29,9 @@ const layers = s =>
   typeof s === 'object' &&
   Array.isArray(s.hide) &&
   s.hide.length <= 64 &&
-  s.hide.every(k => typeof k === 'string' && KEY.test(k));
+  s.hide.every(k => typeof k === 'string' && KEY.test(k)) &&
+  (s.mezzanine == null || typeof s.mezzanine === 'boolean') &&
+  (s.fences == null || typeof s.fences === 'boolean');
 
 /** What is wrong with a take, or null: { w, h, duration, start: { scenario, view, layers, cam, ... }, events }. */
 export function takeProblem(t) {
@@ -40,7 +42,8 @@ export function takeProblem(t) {
   const s = t.start;
   if (!s || typeof s !== 'object' || !cam(s.cam)) return 'take.start needs cam { p, q, f }';
   if (s.scenario != null && !KEY.test(String(s.scenario))) return 'take.start.scenario: a scenario id';
-  if (s.layers != null && !layers(s.layers)) return 'take.start.layers: { hide: [...], night, labels }';
+  if (s.layers != null && !layers(s.layers))
+    return 'take.start.layers: { hide: [...], night, labels, mezzanine, fences }';
   if (s.narrow != null && typeof s.narrow !== 'boolean') return 'take.start.narrow: true or false';
   if (!Array.isArray(t.events) || t.events.length > 100000) return 'take.events: a list of at most 100000';
   let last = 0;

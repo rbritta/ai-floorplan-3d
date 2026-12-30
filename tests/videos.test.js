@@ -47,6 +47,15 @@ const take = (more = {}) => ({
 
 test('a take says where the camera was and what was switched; anything else is refused', () => {
   assert.equal(takeProblem(take()), null);
+  // the mezzanine hidden or shown goes with the layers
+  const layers = (mezzanine, fences) => ({ hide: [], night: false, labels: true, mezzanine, fences });
+  assert.equal(takeProblem(take({ start: { cam: cam(4), layers: layers(false) } })), null);
+  assert.equal(takeProblem(take({ events: [{ t: 0.3, act: 'layers', state: layers(true) }] })), null);
+  assert.match(takeProblem(take({ start: { cam: cam(4), layers: layers('no') } })), /take\.start\.layers/);
+  assert.match(takeProblem(take({ events: [{ t: 0.3, act: 'layers', state: layers(0) }] })), /layers event/);
+  // and so do the fences of the lot
+  assert.equal(takeProblem(take({ start: { cam: cam(4), layers: layers(true, false) } })), null);
+  assert.match(takeProblem(take({ start: { cam: cam(4), layers: layers(true, 'no') } })), /take\.start\.layers/);
   assert.match(takeProblem(take({ w: 10 })), /take\.w/);
   assert.match(takeProblem(take({ duration: 5000 })), /duration/);
   assert.match(takeProblem(take({ start: { cam: { p: [0, 0], q: [0, 0, 0], f: 50 } } })), /cam/);

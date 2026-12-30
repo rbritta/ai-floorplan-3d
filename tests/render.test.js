@@ -212,6 +212,17 @@ test('a layer nobody knows is refused, instead of a picture with everything hidd
     return true;
   });
   await assert.rejects(render({ house: 'example', config, hide: 'furniture,nope', out }), /--hide nope: no such layer/);
+  // and so is leaving out a mezzanine the house does not have
+  await assert.rejects(render({ house: 'example', config, mezzanine: false, out }), e => {
+    assert.match(e.message, /--no-mezzanine: current has no mezzanine \(an object of kind mezzanine/);
+    assert.equal(e.status, 404);
+    return true;
+  });
+  // the fences are left out in 3D only: the plan draws none
+  await assert.rejects(
+    render({ house: 'example', config, fences: false, page: 'plan', out }),
+    /--no-fences goes with the 3D page/,
+  );
   assert.equal(fs.existsSync(out), false);
   // the layers there are, in any case
   jpeg(await render({ house: 'example', config, hide: 'Furniture, lights', out }));

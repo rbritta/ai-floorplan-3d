@@ -36,7 +36,17 @@ import {
   lotBox,
   groundBox,
 } from './core.js';
-import { furnitureParts, heightOf, layerOf, mergeLamps, partsBox, turnOf, variantsOf } from './furniture.js';
+import {
+  FURNITURE,
+  furnitureParts,
+  heightOf,
+  kindOf,
+  layerOf,
+  mergeLamps,
+  partsBox,
+  turnOf,
+  variantsOf,
+} from './furniture.js';
 import { layersMenu, layerInfo, keepOpen } from './layers.js';
 import {
   takeRecorder,
@@ -119,10 +129,13 @@ scene.add(lamp);
 let G = new THREE.Group();
 scene.add(G);
 // the layers menu (app/layers.js): hidden layers are not built; night turns the lights on
-// the layers live in the side panel, under the house
+// the layers live in the side panel, under the house; the Mezzanine button, in the header, hides the mezzanine and
+// what stands on it, so what is under it shows in every view; the fences of the lot are one more line of the layers
 const lyBox = document.createElement('div');
 const LY = layersMenu(lyBox, {
   inline: true,
+  mezzanine: $('#b-mez'),
+  fences: true,
   onChange: what => {
     nightButton();
     rebuild();
@@ -139,6 +152,8 @@ $('#b-night').addEventListener('click', () => LY.setNight(!LY.night));
 function layerCaption(w) {
   if (w.layer) return fill(w.on ? T.capLayerOn : T.capLayerOff, layerInfo(w.layer, H, T).name);
   if ('night' in w) return w.night ? T.capNight : T.capDay;
+  if ('mezzanine' in w) return w.mezzanine ? T.capMezzanineOn : T.capMezzanineOff;
+  if ('fences' in w) return fill(w.fences ? T.capLayerOn : T.capLayerOff, layerInfo('fences', H, T).name);
   return fill(w.labels ? T.capLayerOn : T.capLayerOff, T.labelsLayer);
 }
 // a video: REC keeps the take while recording; REPLAY plays one back, frame by frame, for the server to film
@@ -778,10 +793,12 @@ function build() {
         }
       }
       const t = turnOf(r);
-      if (!r.kind || r.kind === 'box') {
+      // one block: a plain one, or the slab of a mezzanine; `floor` gives either a finish
+      if (!r.kind || r.kind === 'box' || r.kind === 'mezzanine') {
         const [a, bb, c, e] = partsBox(r, box(r)),
           z0 = z + (Number(r.z) || 0),
-          m = cube(a, c, z0, z0 + heightOf(r), bb, e, r.floor ? finish(r.floor) : mat(r.color || '#8b8f93'));
+          skin = r.floor ? finish(r.floor) : mat(r.color || FURNITURE[kindOf(r)].color),
+          m = cube(a, c, z0, z0 + heightOf(r), bb, e, skin);
         tag(m, r.id);
         if (t && m) turn([m], r.x, r.y, t);
         continue;
@@ -870,11 +887,11 @@ function build() {
       if (u) wedge(p.x0, p.x1, p.y0, p.y1, p.axis, p.z0, p.z1, p.z0 + u, p.z1 + u, finish(rf.lining));
     }
   });
-  // fences: where the house touches the line, its own wall does the job
+  // fences: where the house touches the line, its own wall does the job; none while the Fences layer is off
   part = 'fence';
   const taken = (x, y) => !!ground && ground.occupied(x, y);
   const bars = [];
-  for (const c of H.fences || []) {
+  for (const c of LY.fences ? H.fences || [] : []) {
     const [x0, y0] = c.from,
       [x1, y1] = c.to,
       len = Math.hypot(x1 - x0, y1 - y0);
@@ -1900,6 +1917,14 @@ window.floorplan3d = {
   /** Models still loading: a picture waits for them. */
   get loading() {
     return loadingModels + (pendingBuild ? 1 : 0);
+  },
+  /** The ids of the items drawn in the scene now: one in a hidden layer, or on a hidden mezzanine, is not there. */
+  get drawn() {
+    return [...meshBoxes(THREE, G).keys()];
+  },
+  /** How many pieces of fence are drawn now: none while the Fences layer is off. */
+  get fences() {
+    return G.children.filter(o => o.name === 'fence' || o.name === 'fence bars').length;
   },
   get items() {
     return Object.values(R);

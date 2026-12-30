@@ -36,6 +36,8 @@ import {
   pitchAt,
   wallsUnderRoof,
   lotBox,
+  mezzanineTiers,
+  isMezzanine,
 } from '../src/core.js';
 
 const house = JSON.parse(fs.readFileSync(new URL('./fixtures/small-house/house.json', import.meta.url)));
@@ -643,4 +645,58 @@ test('a lot whose corner is not the plan’s 0, 0: the checks against the lot li
   assert.deepEqual(at({ width: 15, depth: 25, y: -1.4 }, room('a', 1, 20, 5, 23.5)), ['past-lot'], 'its wall does');
   assert.deepEqual(at({ width: 15, depth: 25, y: -1.4 }, room('a', 1, -1, 5, 3)), [], 'in front of the plan’s 0');
   assert.match(checkHouse({ ...house, lot: { width: 15, depth: 25, y: 'front' } })[0].msg, /lot.y must be a number/);
+});
+
+test('a mezzanine takes with it what stands over it, by where each piece is; what goes past it stays', () => {
+  const piece = (id, x, y, z, height, more = {}) => ({
+    id,
+    name: id,
+    type: 'object',
+    x,
+    y,
+    w: 0.6,
+    h: 0.6,
+    ...(z ? { z } : {}),
+    height,
+    ...more,
+  });
+  // a slab over x 2–5, y 1–4, from 2.5 to 2.65 m
+  const loft = { id: 'loft', name: 'Loft', type: 'object', kind: 'mezzanine', x: 3.5, y: 2.5, w: 3, h: 3, z: 2.5 },
+    plan = [
+      room('a', 1, 1, 6, 5, { ceilingHeight: 5 }),
+      loft,
+      piece('desk', 3, 2, 2.65, 0.75, { kind: 'desk' }),
+      piece('screen', 3, 2, 3.4, 0.5, { kind: 'monitor' }),
+      piece('lamp', 4, 3, 4.9, 0.05, { kind: 'light' }),
+      piece('rail', 3.5, 4.01, 2.65, 1.1, { w: 3, h: 0.04 }), // along the very edge of the slab
+      piece('stool', 3, 2, 0, 0.75, { kind: 'stool' }),
+      piece('pendant', 4, 3, 1.9, 0.6, { kind: 'pendant' }), // hung under the slab
+      piece('stairs', 2.5, 3, 0, 2.65, { kind: 'steps' }), // from the floor up to it
+      piece('wardrobe', 4.5, 1.5, 0, 2.6, { kind: 'wardrobe' }), // comes up past the underside
+      piece('sofa', 5.6, 2, 0, 0.9, { kind: 'sofa' }), // beside the slab
+      piece('spot', 5.6, 2, 4.9, 0.05, { kind: 'light' }), // over the open part of the room
+      piece('upstairs', 3, 2, 0.5, 0.75, { level: 3 }),
+      { ...piece('away', 3, 2, 2.65, 0.75), onPlan: false },
+    ];
+  const { on, under } = mezzanineTiers(plan);
+  assert.deepEqual([...on.keys()].sort(), ['desk', 'lamp', 'loft', 'rail', 'screen']);
+  assert.ok([...on.values()].every(id => id === 'loft'));
+  assert.deepEqual([...under.keys()].sort(), ['pendant', 'stool']);
+  assert.ok(isMezzanine(loft) && !isMezzanine(plan[2]) && !isMezzanine(room('m', 1, 1, 2, 2, { kind: 'mezzanine' })));
+  // a slab turned 90° covers its box as turned; two slabs side by side are one floor
+  const turned = { ...loft, w: 1, h: 3, rot: 90 }; // x 2–5, y 2–3
+  assert.deepEqual(
+    [...mezzanineTiers([turned, piece('in', 4.8, 2.5, 2.65, 1), piece('out', 3.5, 1.5, 2.65, 1)]).on.keys()],
+    ['loft', 'in'],
+  );
+  const corner = { ...loft, id: 'corner', x: 1.5, w: 1 }; // x 1–2
+  assert.equal(mezzanineTiers([loft, corner, piece('printer', 1.6, 2, 2.65, 0.5)]).on.get('printer'), 'corner');
+  // no mezzanine, nothing goes with it; the summary says what stands on one
+  const none = mezzanineTiers(plan.filter(r => r.id !== 'loft'));
+  assert.deepEqual([none.on.size, none.under.size], [0, 0]);
+  const data = summaryData(house, plan).objects;
+  assert.equal(data.find(o => o.id === 'desk').on, 'loft');
+  assert.ok(!('on' in data.find(o => o.id === 'loft')) && !('on' in data.find(o => o.id === 'stool')));
+  assert.match(summary(house, plan), /desk "desk" object: .* desk facing y\+ z 2\.65 on loft/);
+  assert.match(summary(house, plan), /loft "Loft" object: .* mezzanine facing y\+ z 2\.5 layer structure/);
 });

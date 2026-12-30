@@ -269,7 +269,7 @@ export function fitProblems(house, items) {
     }
 
   for (const p of solids) {
-    if (p.kind === 'wall') continue; // a piece of wall joins the walls
+    if (p.kind === 'wall' || p.kind === 'mezzanine') continue; // a piece of wall joins the walls, and so does a slab
     const b = builds.find(w => w.level === p.level);
     let most = 0;
     for (const w of b ? b.walls : []) {

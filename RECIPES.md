@@ -135,6 +135,15 @@ The house may say what its 3D page shows first to whoever opens it with no addre
 2. Doors and the rooms of that floor take the same `level`; windows follow their room.
 3. `summary` and `area` count every level; `render --page plan --level 3` shows that floor alone; `render --level 3` shows the 3D up to that floor, with the ones above it hidden, to look inside.
 
+## A mezzanine
+
+A floor half way up a tall room, with something else under it. It is an object, not a level: the room keeps its walls and its one ceiling.
+
+1. The room is tall enough for two: `set office ceilingHeight=5`.
+2. The slab: `add object loft kind=mezzanine x0=8.1 x1=11.8 y0=4.6 y1=6.7 z=2.5 name="Mezzanine"` (`z` is its underside, 2.5 m of room under it; 15 cm thick unless `height=` says). `floor=<material>` gives it a finish. A floor of another shape is two slabs side by side.
+3. What stands on it has `z` at the top of the slab: `place desk-up desk room=office wall=x+ z=2.65`. The lamp and the air conditioner above it keep their own `z` and layer. The stairs start on the floor (`kind=steps`, `height=2.65`) and a railing is one more object with `z=2.65`.
+4. `summary` marks each piece the mezzanine takes with it (`on loft`): its middle is over the slab and its base at the slab or higher. `render --inside office` shows it, and `render --inside office --no-mezzanine` what is under it. On the pages that is the *Mezzanine* button (`?mezzanine=0` in the address).
+
 ## Take the house to other tools
 
 - `export --svg plan.svg` and `export --dxf plan.dxf` (one level above the other in the DXF) for drawing programs.

@@ -41,6 +41,18 @@ test('two pieces drawn into each other are told once, on the smaller one', () =>
   assert.equal(fit(bed, stub)[0].id, 'bed');
 });
 
+test('a mezzanine rests in the walls and carries what stands on it; what comes up into it is told', () => {
+  // drawn to the lines of the room, half a wall into each side
+  const loft = obj('loft', 'mezzanine', 0.925, 0.925, 5.075, 3, { z: 2.5 });
+  assert.deepEqual(codes(loft), []);
+  assert.deepEqual(codes(obj('block', 'box', 0.925, 2, 2, 3, { height: 1 })), ['block object-in-wall']);
+  assert.deepEqual(
+    codes(loft, obj('desk', 'desk', 1.2, 1.2, 2.6, 1.8, { z: 2.65 }), obj('sofa', 'sofa', 1.2, 2, 3.2, 2.9)),
+    [],
+  );
+  assert.deepEqual(codes(loft, obj('tall', 'wardrobe', 1.2, 2.2, 3, 2.8, { height: 2.6 })), ['tall object-overlap']);
+});
+
 test('what does not touch is not told: under a table top, in the corner of an L sofa, beside a turned armchair', () => {
   const sofa = obj('sofa', 'corner-sofa', 1, 2, 4, 4.2, { corner: 'x+' });
   assert.deepEqual(codes(sofa, obj('coffee', 'table', 1.4, 3.3, 2.4, 3.9, { height: 0.4 })), []);

@@ -51,7 +51,12 @@ import { pickLocale, stringsFor, applyStrings, fill } from './strings.js';
 
 const $ = s => document.querySelector(s);
 // the layers menu (app/layers.js): objects in a hidden layer are not drawn
-const LY = layersMenu(document.querySelector('#layers'), { onChange: () => drawSoon() });
+// seen from above, a mezzanine covers what is under it: its button shows one of the two floors at a time
+const LY = layersMenu(document.querySelector('#layers'), {
+  onChange: () => drawSoon(),
+  mezzanine: document.querySelector('#b-mez'),
+  fromAbove: true,
+});
 const U = 100; // 1 m = 100 SVG units
 const cp = o => JSON.parse(JSON.stringify(o));
 const snap = (v, st) => Math.round(v / st) * st;

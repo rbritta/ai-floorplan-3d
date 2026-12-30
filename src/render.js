@@ -9,7 +9,7 @@ import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
 import { readConfig, open, fail, pickHouse } from './house.js';
 import { createServer } from './server.js';
-import { esc, levels, isObject, isRoom, isOutdoor } from './core.js';
+import { esc, levels, isMezzanine, isObject, isRoom, isOutdoor } from './core.js';
 import { LAYERS, layerOf } from './furniture.js';
 
 /** Chrome through playwright-core: the one FLOORPLAN3D_CHROME (or "chrome" in the config) names, else Chrome, else Edge. */
@@ -125,6 +125,8 @@ export async function render({
   hide = null,
   only = null,
   night = false,
+  mezzanine = true,
+  fences = true,
   config = readConfig(),
   size = null,
 } = {}) {
@@ -156,6 +158,17 @@ export async function render({
       );
     if (level != null && !levels(c.items).includes(level))
       throw fail(`no level ${level}; levels: ${levels(c.items).join(', ')}`, 404);
+    if (!mezzanine && !c.items.some(isMezzanine))
+      throw fail(
+        `--no-mezzanine: ${sid} has no mezzanine (an object of kind mezzanine; set <id> kind=mezzanine makes its slab one)`,
+        404,
+      );
+    // the fences of the lot (3D draws them) and the objects in the layer `fences` (both pages do)
+    if (!fences && !c.items.some(r => isObject(r) && layerOf(r) === 'fences')) {
+      if (page !== '3d') throw fail('--no-fences goes with the 3D page (the plan draws no fences)');
+      if (!(H.houseFor(sid).fences || []).length)
+        throw fail(`--no-fences: ${sid} has no fences (house.json fences: fence-add <name> --from x,y --to x,y)`, 404);
+    }
     // a layer nobody knows is a typo: --only with it would hide everything and still give a picture
     const used = [...new Set(c.items.filter(isObject).map(layerOf))],
       known = new Set([...Object.keys(LAYERS), ...Object.keys(H.house.layers || {}), ...used]);
@@ -178,6 +191,8 @@ export async function render({
       hide: hide || '',
       ...(only ? { only } : {}),
       ...(night ? { night: '1' } : { night: '0' }),
+      mezzanine: mezzanine ? '1' : '0',
+      fences: fences ? '1' : '0',
       labels: '1',
     });
     await p.goto(`${base}${page === 'plan' ? 'plan' : '3d'}.html?${q}`);
@@ -194,7 +209,7 @@ export async function render({
       await p.waitForTimeout(400);
     }
     await p.waitForTimeout(page === 'plan' ? 300 : 700);
-    const name = `${house}-${sid}-${page === 'plan' ? 'plan' : inside ? `inside-${inside}${from && from !== 'x-y-' ? '-from-' + from : ''}` : view}${camera ? '-camera' : ''}${level != null ? '-level' + level : ''}${only ? '-only-' + only.replace(/,/g, '-') : hide ? '-hide-' + hide.replace(/,/g, '-') : ''}${night ? '-night' : ''}${phone ? '-phone' : ''}.jpg`;
+    const name = `${house}-${sid}-${page === 'plan' ? 'plan' : inside ? `inside-${inside}${from && from !== 'x-y-' ? '-from-' + from : ''}` : view}${camera ? '-camera' : ''}${level != null ? '-level' + level : ''}${only ? '-only-' + only.replace(/,/g, '-') : hide ? '-hide-' + hide.replace(/,/g, '-') : ''}${mezzanine ? '' : '-no-mezzanine'}${fences ? '' : '-no-fences'}${night ? '-night' : ''}${phone ? '-phone' : ''}.jpg`;
     const f = path.resolve(out || defaultOut(H.folder, name));
     fs.mkdirSync(path.dirname(f), { recursive: true });
     // an image for a model to look at: no on-screen help in it

@@ -458,6 +458,155 @@ async function pageOf(url, viewport = { width: 1400, height: 900 }, more = {}) {
 }
 
 test(
+  'the Fences line of the layers takes the fences of the lot out of the 3D view; the address does too',
+  { timeout: 60000 },
+  async t => {
+    if (skip || noWebgl) return t.skip(skip || noWebgl);
+    // a gate post, an object, is part of the front railing: its layer says so
+    const h = await ownHouse('fences', (d, cli) =>
+      cli('add', 'object', 'post', 'kind=pole', 'x=7', 'y=0', 'w=0.12', 'h=0.12', 'layer=fences'),
+    );
+    const p = await pageOf(h.base + '3d.html?lang=en');
+    try {
+      const line = p.locator('#pn input[data-fences]'),
+        fences = async () => {
+          await p.waitForFunction(() => !window.floorplan3d.loading);
+          return p.evaluate(() => window.floorplan3d.fences);
+        };
+      assert.equal(await line.isChecked(), true);
+      assert.equal(await p.locator('#pn label:has(input[data-fences])').textContent(), 'Fences');
+      assert.ok((await fences()) > 0, 'the fences of the lot are drawn');
+      const drawn = () => p.evaluate(() => window.floorplan3d.drawn),
+        items = await drawn();
+      assert.ok(items.includes('post'));
+      await line.uncheck();
+      assert.equal(await fences(), 0);
+      // the post goes with them and nothing else does, in any view
+      assert.deepEqual(
+        await drawn(),
+        items.filter(id => id !== 'post'),
+      );
+      for (const view of ['front', 'low', 'top']) {
+        await p.selectOption('#view', view);
+        assert.equal(await fences(), 0, view);
+      }
+      // the browser keeps the choice; the address wins over it
+      await p.goto(h.base + '3d.html?lang=en');
+      await p.waitForFunction(() => window.floorplan3d && window.floorplan3d.ready > 0);
+      assert.equal(await p.locator('#pn input[data-fences]').isChecked(), false);
+      assert.equal(await fences(), 0);
+      await p.goto(h.base + '3d.html?lang=en&fences=1');
+      await p.waitForFunction(() => window.floorplan3d && window.floorplan3d.ready > 0);
+      assert.ok((await fences()) > 0);
+      // hidden as a layer is the line switched off
+      await p.goto(h.base + '3d.html?lang=en&hide=fences');
+      await p.waitForFunction(() => window.floorplan3d && window.floorplan3d.ready > 0);
+      assert.equal(await fences(), 0);
+      assert.equal(await p.locator('#pn input[data-fences]').isChecked(), false);
+      // the plan draws no fences of the lot: its line is there for the post alone
+      await p.goto(h.base + 'plan.html?lang=en&fences=1');
+      await p.waitForFunction(() => window.floorplan3d && window.floorplan3d.ready > 0);
+      await p.waitForFunction(() => document.querySelector('g.room[data-id="post"]'));
+      await p.locator('#layers summary').click();
+      await p.locator('#layers input[data-fences]').uncheck();
+      await p.waitForFunction(() => !document.querySelector('g.room[data-id="post"]'));
+      // a house with no fences and no piece of one has no such line
+      await main(['remove', 'post', '--folder', h.dir], () => {});
+      fs.writeFileSync(path.join(h.dir, 'house.json'), JSON.stringify({ ...h.house(), fences: [] }));
+      await p.goto(h.base + '3d.html?lang=en&fences=1');
+      await p.waitForFunction(() => window.floorplan3d && window.floorplan3d.ready > 0);
+      await p.locator('#pn details.sec .lyrb').waitFor();
+      assert.equal(await p.locator('input[data-fences]').count(), 0);
+      assert.deepEqual(p.errors, []);
+    } finally {
+      await p.close();
+      await h.close();
+    }
+  },
+);
+
+test(
+  'the Mezzanine button hides the mezzanine and what stands on it, in 3D and on the plan; the address does too',
+  { timeout: 90000 },
+  async t => {
+    if (skip || noWebgl) return t.skip(skip || noWebgl);
+    const h = await ownHouse('mezzanine', d => {
+      const f = path.join(d, 'scenarios', 'current.json'),
+        sc = JSON.parse(fs.readFileSync(f, 'utf8')),
+        piece = (id, kind, x, y, w, hh, more = {}) => ({
+          id,
+          name: id,
+          type: 'object',
+          onPlan: true,
+          kind,
+          x,
+          y,
+          w,
+          h: hh,
+          rot: 0,
+          ...more,
+        });
+      // the living room (x 0.2–5, y 3–8) made 5 m high, with a floor half way up over one end of it
+      sc.items.find(i => i.id === 'living').ceilingHeight = 5;
+      sc.items.push(
+        piece('loft', 'mezzanine', 1.65, 4.55, 2.7, 2.9, { z: 2.5 }),
+        piece('desk', 'desk', 1.2, 3.6, 1.4, 0.6, { z: 2.65 }),
+        piece('lamp', 'light', 2, 5, 0.3, 0.3, { z: 4.9 }),
+        piece('stool', 'stool', 1, 5, 0.4, 0.4),
+        piece('stairs', 'steps', 2.5, 4.5, 0.9, 2.6, { height: 2.65 }),
+      );
+      fs.writeFileSync(f, JSON.stringify(sc));
+    });
+    const p = await pageOf(h.base + '3d.html?lang=en&view=top');
+    try {
+      const btn = p.locator('#b-mez'),
+        all = ['loft', 'desk', 'lamp', 'stool', 'stairs', 'table'],
+        drawn = async () => {
+          await p.waitForFunction(() => !window.floorplan3d.loading);
+          const ids = await p.evaluate(() => window.floorplan3d.drawn);
+          return all.filter(id => ids.includes(id));
+        };
+      assert.deepEqual([await btn.textContent(), await btn.getAttribute('aria-pressed')], ['Mezzanine', 'true']);
+      assert.deepEqual(await drawn(), all);
+      // one press: the slab and what is on it or above it go; the stairs and what is under it stay
+      await btn.click();
+      assert.equal(await btn.getAttribute('aria-pressed'), 'false');
+      assert.deepEqual(await drawn(), ['stool', 'stairs', 'table']);
+      for (const view of ['front', 'low', 'open']) {
+        await p.selectOption('#view', view);
+        assert.deepEqual(await drawn(), ['stool', 'stairs', 'table'], view);
+      }
+      await btn.click();
+      assert.deepEqual(await drawn(), all);
+      await btn.click();
+      // the browser keeps the choice, and the plan of the same house opens on the floor under the mezzanine
+      await p.goto(h.base + 'plan.html?lang=en');
+      await p.waitForFunction(() => window.floorplan3d && window.floorplan3d.ready > 0);
+      const onPlan = () => p.evaluate(ids => ids.filter(id => document.querySelector(`g.room[data-id="${id}"]`)), all);
+      assert.equal(await p.locator('#b-mez').getAttribute('aria-pressed'), 'false');
+      assert.deepEqual(await onPlan(), ['stool', 'stairs', 'table']);
+      // seen from above, the mezzanine covers what is under it: each press shows one of the two floors
+      await p.locator('#b-mez').click();
+      await p.waitForFunction(() => document.querySelector('g.room[data-id="loft"]'));
+      assert.deepEqual(await onPlan(), ['loft', 'desk', 'lamp', 'stairs', 'table']);
+      // the address wins over what the browser kept
+      await p.goto(h.base + '3d.html?lang=en&mezzanine=0');
+      await p.waitForFunction(() => window.floorplan3d && window.floorplan3d.ready > 0);
+      assert.deepEqual(await drawn(), ['stool', 'stairs', 'table']);
+      assert.equal(await p.locator('#b-mez').getAttribute('aria-pressed'), 'false');
+      // a house with no mezzanine has no such button
+      await p.goto(base + '3d.html?lang=en');
+      await p.waitForFunction(() => window.floorplan3d && window.floorplan3d.ready > 0);
+      assert.equal(await p.locator('#b-mez').isHidden(), true);
+      assert.deepEqual(p.errors, []);
+    } finally {
+      await p.close();
+      await h.close();
+    }
+  },
+);
+
+test(
   'a field typed and left by a click on another item is saved to the item it was typed on',
   { timeout: 60000 },
   async t => {
