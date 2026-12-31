@@ -4,6 +4,7 @@
 
 - The picture under the plan is called a base image by the editor's slider and by the answers of `base` and `house`: it is a scanned plan as often as an aerial photo.
 - README: how an agent works with the tool comes before the quick start; a short "Show it to someone" (a static copy and `npx serve` for a phone on the same Wi-Fi); when to script a BIM tool instead, and that there is no IFC export. It said there were no stairs: there is the `steps` piece.
+- Windows: a process killed while its browser was open (a test stopped half-way, a server restarted in the middle of a video) left the temporary profile of that browser behind, ten megabytes or more each time, in a folder Windows does not clear. A profile now names the process that made it, and the next start of a browser removes those whose process is gone.
 
 ## [0.5.0] - 2026-12-31
 

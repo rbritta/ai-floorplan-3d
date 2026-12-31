@@ -3,10 +3,11 @@
 /* global document -- the WebGL check runs in the page */
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { browser, render, exportGltf, sheet } from '../src/render.js';
+import { browser, render, exportGltf, sheet, sweepProfiles } from '../src/render.js';
 import { main } from '../bin/cli.js';
 
 let tmp,
@@ -251,6 +252,7 @@ test(
       assert.match(path.basename(dir), /^floorplan3d-chrome-/);
       const state = JSON.parse(fs.readFileSync(path.join(dir, 'Local State'), 'utf8'));
       assert.equal(state.password_manager.os_password_blank, false, 'the profile says the password is not blank');
+      assert.equal(fs.readFileSync(path.join(dir, 'floorplan3d.pid'), 'utf8'), String(process.pid), 'and whose it is');
     } finally {
       await b.close();
     }
@@ -258,3 +260,34 @@ test(
     assert.equal(fs.existsSync(dir), false, `${dir} is removed`);
   },
 );
+
+test('a profile whose process is gone is removed at the next start; one in use, or just made, stays', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'f3d-profiles-'));
+  try {
+    const make = (name, pid) => {
+      const p = path.join(dir, `floorplan3d-chrome-${name}`);
+      fs.mkdirSync(path.join(p, 'Default'), { recursive: true });
+      fs.writeFileSync(path.join(p, 'Local State'), '{}');
+      if (pid !== undefined) fs.writeFileSync(path.join(p, 'floorplan3d.pid'), String(pid));
+      return p;
+    };
+    // a process that has ended: its number is nobody's now
+    const ended = spawnSync(process.execPath, ['-e', ''], { windowsHide: true }).pid;
+    const killed = make('killed', ended),
+      mine = make('mine', process.pid),
+      unnamed = make('unnamed'),
+      halfWritten = make('half', ''),
+      other = path.join(dir, 'something-else');
+    fs.mkdirSync(other);
+    assert.deepEqual(await sweepProfiles(dir), [killed]);
+    assert.equal(fs.existsSync(killed), false, 'the one of the process that ended is gone');
+    for (const p of [mine, unnamed, halfWritten, other])
+      assert.equal(fs.existsSync(p), true, `${path.basename(p)} stays`);
+    // two days later the ones that name no process are left over too
+    assert.deepEqual((await sweepProfiles(dir, Date.now() + 2 * 86400000)).sort(), [halfWritten, unnamed].sort());
+    assert.deepEqual(fs.readdirSync(dir).sort(), ['floorplan3d-chrome-mine', 'something-else']);
+    assert.deepEqual(await sweepProfiles(path.join(dir, 'not-there')), [], 'no folder, nothing to remove');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

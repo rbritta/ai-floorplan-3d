@@ -17,29 +17,74 @@ import { LAYERS, layerOf } from './furniture.js';
 // "Local State" already holds the answer is not asked, so on Windows the browser starts on a temporary one that does.
 const ANSWERED = '{"password_manager":{"os_password_blank":false,"os_password_last_changed":"9223372036854775807"}}';
 
+// Each profile names the process that made it. A process killed before its browser closed leaves the profile behind, ten
+// megabytes or more of it, and no one clears the temporary folder of Windows: the next start removes it.
+const PROFILE = 'floorplan3d-chrome-',
+  OWNER = 'floorplan3d.pid',
+  // a profile that names no process (one of version 0.5.0, or one being made right now) is left over after a day
+  PROFILE_STALE = 86400000;
+const runs = pid => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    return e.code === 'EPERM'; // it exists, it is just not ours to signal
+  }
+};
+// Chrome lets go of its files a moment after the browser is gone, hence the retries; what stays goes at a later start
+const drop = dir =>
+  fs.promises.rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }).catch(() => {});
+
+/** Removes the profiles in `tmp` whose process is gone. Answers with the folders it took for left behind. */
+export async function sweepProfiles(tmp = os.tmpdir(), now = Date.now()) {
+  let names;
+  try {
+    names = fs.readdirSync(tmp);
+  } catch {
+    return [];
+  }
+  const left = names
+    .filter(name => name.startsWith(PROFILE))
+    .map(name => path.join(tmp, name))
+    .filter(dir => {
+      try {
+        const pid = Number(fs.readFileSync(path.join(dir, OWNER), 'utf8'));
+        if (Number.isInteger(pid) && pid > 0) return !runs(pid);
+      } catch {
+        // no process named in it: its age says
+      }
+      try {
+        return now - fs.statSync(dir).mtimeMs > PROFILE_STALE;
+      } catch {
+        return false;
+      }
+    });
+  await Promise.all(left.map(drop));
+  return left;
+}
+
 /** Starts the browser. On Windows, on a temporary profile Chrome asks Windows nothing about, removed when it closes. */
 async function start(chromium, options) {
   if (process.platform !== 'win32') return chromium.launch(options);
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'floorplan3d-chrome-'));
-  // Chrome lets go of its files a moment after the browser is gone, hence the retries; what stays is the system's to clear
-  const drop = () =>
-    fs.promises.rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }).catch(() => {});
+  sweepProfiles();
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), PROFILE));
   let context;
   try {
+    fs.writeFileSync(path.join(dir, OWNER), String(process.pid));
     fs.writeFileSync(path.join(dir, 'Local State'), ANSWERED);
     context = await chromium.launchPersistentContext(dir, options);
   } catch (e) {
-    await drop();
+    await drop(dir);
     throw e;
   }
   const b = context.browser();
   if (b) {
-    b.on('disconnected', drop);
+    b.on('disconnected', () => drop(dir));
     return b;
   }
   // a playwright-core too old to give the browser of a profile: the plain start, which Chrome does ask about
   await context.close();
-  await drop();
+  await drop(dir);
   return chromium.launch(options);
 }
 
