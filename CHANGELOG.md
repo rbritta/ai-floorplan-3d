@@ -16,7 +16,11 @@
 - A folder that refuses the write (no permission, a read-only disk) is said so after 2 seconds, with the system's error, where it was "busy: another process holds the lock" after the whole 20 seconds.
 - A JSON file saved with a byte order mark (an editor on Windows) reads like any other.
 - Server: a page keeps getting live updates after the `scenarios/` folder of its house is deleted and put back (a checkout, a backup restored) and after the house moves to another folder in the config; before, both stopped them until a restart.
-- Server: a body over the size limit always gets its 413 (it could get a cut connection, which a page takes for a bad network), `GET //` is a 400 instead of a server error, and an error sent to a page no longer leaves part of a folder name when the path has a space in it (`C:\\Users\\Jane Doe\\...`).
+- Server: a body over the size limit always gets its 413 (it could get a cut connection, which a page takes for a bad network), `GET //` is a 400 instead of a server error, and an error sent to a page no longer leaves part of a folder name when the path has a space in it (`C:\Users\Jane Doe\...`).
+- Videos: stopping a video (a delete, the server closing) ends an ffmpeg that does not end by itself after 3 seconds, where the delete never answered and no later video was made. A file left half made by a killed render (`.mp4.part.mp4`) goes after 7 days like the rest. A take is kept with the fields the replay reads and no other, and `start.view`, `inside`, `sel` and `level` are checked like the rest.
+- `base` and `material --image` measure a photo taken with the phone on its side as it is shown (EXIF orientations 5 to 8), where the aerial photo came out squashed.
+- `move-photo --if-version` between a room and a street refuses a stale version before it writes anything; it wrote `house.json` and then said the scenario had changed.
+- Reading a `.sh3d` or a `.dae`: a very long tag no longer takes seconds (the attributes are read in one pass), and `&constructor;` stays as written.
 - `--version` prints the version of the package (`--version --json` as data).
 - 3D page: with no room picked, the panel speaks of photos only in a house that has some (the example house has none, and the demo promised them).
 - The answer of `move`, `resize` and `edge` names the right rooms in "a now cuts b" when an id has a `>` in it (a file edited by hand).

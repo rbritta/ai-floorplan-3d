@@ -163,7 +163,7 @@ export function withoutMetadata(b) {
   return null;
 }
 
-/** Width and height in pixels of a JPEG, PNG or WebP (its bytes), or null. */
+/** Width and height in pixels of a JPEG, PNG or WebP (its bytes) as it is shown, or null. */
 export function pixelSize(b) {
   if (b.length > 24 && b.readUInt32BE(0) === 0x89504e47)
     return { width: b.readUInt32BE(16), height: b.readUInt32BE(20) };
@@ -177,7 +177,8 @@ export function pixelSize(b) {
     if (kind === 'VP8 ') return { width: b.readUInt16LE(26) & 0x3fff, height: b.readUInt16LE(28) & 0x3fff };
   }
   if (b[0] === 0xff && b[1] === 0xd8) {
-    let i = 2;
+    let i = 2,
+      turn = 0;
     while (i + 9 < b.length) {
       if (b[i] !== 0xff) {
         i++;
@@ -185,8 +186,14 @@ export function pixelSize(b) {
       }
       const m = b[i + 1],
         len = b.readUInt16BE(i + 2);
-      if (m >= 0xc0 && m <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(m))
-        return { width: b.readUInt16BE(i + 7), height: b.readUInt16BE(i + 5) };
+      if (m === 0xe1 && !turn) turn = orientation(b.subarray(i + 4, i + 2 + len));
+      if (m >= 0xc0 && m <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(m)) {
+        const w = b.readUInt16BE(i + 7),
+          h = b.readUInt16BE(i + 5);
+        // a photo a phone took on its side is stored lying down and says so (orientations 5 to 8): every viewer
+        // shows it upright, so that is its size
+        return turn >= 5 ? { width: h, height: w } : { width: w, height: h };
+      }
       i += 2 + len;
     }
   }

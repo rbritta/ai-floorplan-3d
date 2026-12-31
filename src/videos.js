@@ -12,6 +12,8 @@ import { fail, readConfig, pickHouse, writeAtomic } from './house.js';
 import { withPage, ready } from './render.js';
 
 export const KEEP_DAYS = 7;
+/** How long ffmpeg has to end by itself once a video is stopped, in milliseconds. */
+const STOP_WAIT = 3000;
 export const FPS = 30;
 const ACTS = new Set(['scenario', 'layers', 'view', 'enter', 'select', 'level', 'variant']);
 /** The longest take, in seconds: the page stops recording there. */
@@ -45,6 +47,9 @@ export function takeProblem(t) {
   if (s.layers != null && !layers(s.layers))
     return 'take.start.layers: { hide: [...], night, labels, mezzanine, fences }';
   if (s.narrow != null && typeof s.narrow !== 'boolean') return 'take.start.narrow: true or false';
+  if (!text(s.view, 16) || !text(s.inside, 64) || !text(s.sel, 64))
+    return 'take.start.view, inside and sel: a view, a room id and an item id';
+  if (s.level != null && !num(s.level, -1000, 1000)) return 'take.start.level: a level in metres';
   if (!Array.isArray(t.events) || t.events.length > 100000) return 'take.events: a list of at most 100000';
   let last = 0;
   for (const e of t.events) {
@@ -105,13 +110,44 @@ const record = (dir, id) => {
   }
 };
 
-/** Takes and videos older than 7 days go away. */
+const pick = (o, keys) => Object.fromEntries(keys.filter(k => o[k] != null).map(k => [k, o[k]]));
+const camOf = c => ({ p: c.p, q: c.q, f: c.f });
+const layersOf = s => ({
+  ...pick(s, ['mezzanine', 'fences']),
+  hide: s.hide,
+  night: !!s.night,
+  labels: s.labels !== false,
+});
+/** A take with the fields the replay reads and no other: what a page sent besides them is not kept. */
+export function tidyTake(t) {
+  const s = t.start;
+  return {
+    v: 1,
+    w: t.w,
+    h: t.h,
+    duration: t.duration,
+    ...pick(t, ['glide']),
+    start: {
+      ...pick(s, ['scenario', 'view', 'inside', 'level', 'sel', 'narrow']),
+      ...(s.layers ? { layers: layersOf(s.layers) } : {}),
+      cam: camOf(s.cam),
+    },
+    events: t.events.map(e => ({
+      t: e.t,
+      ...(e.cam ? { cam: camOf(e.cam) } : {}),
+      ...pick(e, ['cap', 'act', 'id', 'k', 'v']),
+      ...(e.act === 'layers' ? { state: layersOf(e.state) } : {}),
+    })),
+  };
+}
+
+/** Takes and videos older than 7 days go away, and so does a file left half made by a process that was killed. */
 export function sweep(folder, now = Date.now()) {
   const dir = videosDir(folder);
   if (!fs.existsSync(dir)) return 0;
   let n = 0;
   for (const f of fs.readdirSync(dir)) {
-    const m = f.match(/^(v[0-9]{8}-[0-9]{6}-[a-z0-9]{4})\.(json|mp4)$/);
+    const m = f.match(/^(v[0-9]{8}-[0-9]{6}-[a-z0-9]{4})\.(json|mp4|mp4\.part\.mp4)$/);
     if (!m) continue;
     const meta = read(metaFile(dir, m[1])),
       born = Date.parse(meta && meta.created) || fs.statSync(path.join(dir, f)).mtimeMs;
@@ -145,6 +181,7 @@ export function listVideos(folder) {
 export function addTake(folder, take, now = new Date(), { mine = false } = {}) {
   const bad = takeProblem(take);
   if (bad) throw fail(bad);
+  take = tidyTake(take);
   const dir = videosDir(folder);
   fs.mkdirSync(dir, { recursive: true });
   const id = `v${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}-${Math.random().toString(36).slice(2, 6).padEnd(4, '0')}`;
@@ -297,6 +334,8 @@ export async function renderVideo({ house, id, config = readConfig(), onProgress
       // stop, and the video ends as failed instead of taking the process down
       let broke = false;
       done.catch(() => (broke = true));
+      // a stop is heard also while the frames wait for ffmpeg to take the last one
+      const stopped = new Promise(ok => signal && signal.addEventListener('abort', ok, { once: true }));
       ff.stdin.on('error', () => {});
       let stop = null;
       try {
@@ -308,7 +347,7 @@ export async function renderVideo({ house, id, config = readConfig(), onProgress
           await p.evaluate(t => window.floorplan3d.replay.frame(t), i / FPS);
           const jpg = await p.screenshot({ type: 'jpeg', quality: 92 });
           if (broke) break;
-          if (!ff.stdin.write(jpg)) await Promise.race([once(ff.stdin, 'drain'), done.catch(() => {})]);
+          if (!ff.stdin.write(jpg)) await Promise.race([once(ff.stdin, 'drain'), done.catch(() => {}), stopped]);
           if (i % 15 === 0) {
             const pr = Math.round((i / n) * 100) / 100;
             // the take was deleted meanwhile: nothing left to make
@@ -322,9 +361,13 @@ export async function renderVideo({ house, id, config = readConfig(), onProgress
       } finally {
         ff.stdin.end();
       }
-      // stopped: ffmpeg lets go of the half made file before it is taken away
+      // stopped: ffmpeg lets go of the half made file before it is taken away. It ends by itself when its input
+      // closes; one that does not (stuck on a disk, a build that hangs) is ended, or the stop would never return
+      // and no later video would be made
       if (stop) {
+        const end = setTimeout(() => ff.kill('SIGKILL'), STOP_WAIT);
         await done.catch(() => {});
+        clearTimeout(end);
         throw stop;
       }
       await done;

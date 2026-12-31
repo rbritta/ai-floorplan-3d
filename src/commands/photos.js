@@ -176,6 +176,11 @@ export default [
       // between leaves the photo on both, never on neither.
       const from = out(fromId) ? outside(house().house, fromId) : need({ items }, fromId);
       if (!(from.photos || []).includes(photo)) throw fail(`${fromId} does not have ${photo}`, 404);
+      // --if-version is about the scenario, which is written second: a stale one is refused before the first write,
+      // so "the scenario changed" means nothing was written
+      const had = ctx.guard().ifVersion,
+        now = house().scenario(scenarioId()).version;
+      if (had != null && had !== now) throw fail(`the scenario changed (version ${now}, you had ${had})`, 409);
       if (out(toId)) {
         house().changeHouse(h => put(outside(h, toId)), { ...ctx.guard(), ifVersion: null });
         return done(

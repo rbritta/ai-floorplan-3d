@@ -12,6 +12,7 @@ import {
   beingMade,
   listVideos,
   sweep,
+  tidyTake,
   frameSize,
   renderVideo,
   removeVideo,
@@ -99,6 +100,51 @@ test('takes wait in videos/ in the house folder, and go away after 7 days', () =
   assert.equal(sweep(dir, now.getTime() + 8 * 86400000), 1);
   assert.equal(fs.existsSync(path.join(dir, 'videos', id + '.json')), false);
   assert.throws(() => addTake(dir, { w: 1 }), /take/);
+});
+
+test('a take is kept with the fields the replay reads and no other; a file left half made is swept too', () => {
+  const sent = take({
+    junk: 'x',
+    start: { scenario: 'current', cam: { ...cam(4), more: 1 }, extra: { deep: true }, inside: 'kitchen', level: 3 },
+    events: [
+      { t: 0.3, act: 'layers', state: { hide: ['furniture'], night: 1, other: 'y' }, cap: 'Layer Furniture off', z: 9 },
+      { t: 0.5, cam: cam(5), note: 'n' },
+    ],
+  });
+  assert.equal(takeProblem(sent), null);
+  assert.deepEqual(tidyTake(sent), {
+    v: 1,
+    w: 640,
+    h: 400,
+    duration: 1,
+    start: { scenario: 'current', inside: 'kitchen', level: 3, cam: cam(4) },
+    events: [
+      {
+        t: 0.3,
+        cap: 'Layer Furniture off',
+        act: 'layers',
+        state: { hide: ['furniture'], night: true, labels: true },
+      },
+      { t: 0.5, cam: cam(5) },
+    ],
+  });
+  // what the replay reads from the start is checked like the rest
+  assert.match(takeProblem(take({ start: { cam: cam(4), level: 'up' } })), /take\.start\.level/);
+  assert.match(takeProblem(take({ start: { cam: cam(4), sel: { id: 1 } } })), /take\.start\.view, inside and sel/);
+  // and the record holds the tidy take
+  const id = addTake(dir, sent),
+    vd = path.join(dir, 'videos');
+  assert.equal(JSON.parse(fs.readFileSync(path.join(vd, id + '.json'), 'utf8')).take.junk, undefined);
+  // a render that was killed leaves <id>.mp4.part.mp4: it goes with the rest after 7 days
+  const part = path.join(vd, 'v20200101-000000-dead.mp4.part.mp4'),
+    old = new Date(Date.now() - (KEEP_DAYS + 1) * 86400000);
+  fs.writeFileSync(part, 'half');
+  sweep(dir);
+  assert.equal(fs.existsSync(part), true, 'not yet');
+  fs.utimesSync(part, old, old);
+  sweep(dir);
+  assert.equal(fs.existsSync(part), false);
+  removeVideo(dir, id);
 });
 
 test('the video is drawn 1920 pixels on its long side, in even sizes', () => {

@@ -2,7 +2,8 @@
 // models, the Home.xml of Sweet Home 3D). It follows no reference to anything outside the text: a DOCTYPE is skipped.
 import { fail } from './house.js';
 
-const NAMED = { lt: '<', gt: '>', amp: '&', quot: '"', apos: "'" };
+// no names but these five: "constructor" is not an entity
+const NAMED = Object.assign(Object.create(null), { lt: '<', gt: '>', amp: '&', quot: '"', apos: "'" });
 const plain = s =>
   s.includes('&')
     ? s.replace(/&(#x[0-9a-f]+|#\d+|\w+);/gi, (all, e) => {
@@ -93,9 +94,22 @@ export function parseXml(text, name = 'the XML') {
         inside = text.slice(lt + 1, closed ? j - 1 : j),
         [, tag] = /^\s*([^\s/>]+)/.exec(inside) || [];
       if (!tag) throw broken(`an empty tag at character ${lt}`);
-      const attrs = {};
-      for (const m of inside.slice(inside.indexOf(tag) + tag.length).matchAll(/([^\s=]+)\s*=\s*("[^"]*"|'[^']*')/g))
-        attrs[m[1].replace(/^.*:/, '')] = plain(m[2].slice(1, -1));
+      // read from left to right, each character once: a name, then its value if one follows. (Looked for anywhere,
+      // a tag of 80,000 characters with no "=" took seconds, and a .sh3d or .dae comes from outside.)
+      const attrs = {},
+        rest = inside.slice(inside.indexOf(tag) + tag.length),
+        name = /[\s=]*([^\s=]+)/y,
+        value = /\s*=\s*("[^"]*"|'[^']*')/y;
+      for (let at = 0; ;) {
+        name.lastIndex = at;
+        const n = name.exec(rest);
+        if (!n) break;
+        value.lastIndex = at = name.lastIndex;
+        const v = value.exec(rest);
+        if (!v) continue;
+        attrs[n[1].replace(/^.*:/, '')] = plain(v[1].slice(1, -1));
+        at = value.lastIndex;
+      }
       const el = new Element(tag.replace(/^.*:/, ''), attrs);
       into.kids.push(el);
       if (!closed) open.push(el);

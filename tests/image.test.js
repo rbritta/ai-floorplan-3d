@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { withoutMetadata } from '../src/image.js';
+import { withoutMetadata, pixelSize } from '../src/image.js';
 import { main } from '../bin/cli.js';
 
 const FIXTURE = fileURLToPath(new URL('./fixtures/small-house', import.meta.url));
@@ -116,6 +116,11 @@ test('a JPEG keeps its picture, its colours and which way up it is; where and wh
   assert.deepEqual([short.includes('GPS'), short.includes(Buffer.from(SCAN)), short.at(-1)], [false, true, 0xd9]);
   // stripping what is already stripped changes nothing
   assert.deepEqual(withoutMetadata(out), out);
+  // its size is the one it is shown at: stored 20 × 10 and turned on its side, it is 10 wide, before and after
+  assert.deepEqual(pixelSize(jpeg()), { width: 10, height: 20 });
+  assert.deepEqual(pixelSize(out), { width: 10, height: 20 });
+  assert.deepEqual(pixelSize(jpeg({ turn: 3 })), { width: 20, height: 10 }, 'upside down keeps its sides');
+  assert.deepEqual(pixelSize(withoutMetadata(jpeg({ turn: 1 }))), { width: 20, height: 10 });
 });
 
 test('a PNG and a WebP lose their text and EXIF blocks; what is none of the three is refused', () => {

@@ -1501,6 +1501,19 @@ test('a photo moves between a room and a street; a video named to import is left
   await assert.rejects(runIn(d, 'move-photo', 'f-01', 'kitchen', 'sidewalk'), /kitchen does not have f-01/);
   await assert.rejects(runIn(d, 'move-photo', 'f-01', 'sidewalk', 'nowhere'), /nowhere does not exist/);
   assert.deepEqual(await street(), ['f-01'], 'a move that fails takes nothing away');
+  // a stale --if-version is refused before anything is written, in either direction
+  await assert.rejects(
+    runIn(d, 'move-photo', 'f-01', 'sidewalk', 'living', '--if-version', '0'),
+    /the scenario changed \(version \d+, you had 0\)/,
+  );
+  assert.deepEqual([await street(), (await show2(d, 'living')).photos], [['f-01'], []], 'nothing moved');
+  await runIn(d, 'move-photo', 'f-01', 'sidewalk', 'living');
+  await assert.rejects(
+    runIn(d, 'move-photo', 'f-01', 'living', 'sidewalk', '--if-version', '0'),
+    /the scenario changed \(version \d+, you had 0\)/,
+  );
+  assert.deepEqual([await street(), (await show2(d, 'living')).photos], [undefined, ['f-01']], 'nor back');
+  await runIn(d, 'move-photo', 'f-01', 'living', 'sidewalk');
   // a video is not a photo: frames pulls photos from it
   const clip = path.join(tmp, 'clip.mp4');
   fs.writeFileSync(clip, 'not really a video');

@@ -72,6 +72,14 @@ test('xml: attributes, text, namespaces, entities and what is not XML', () => {
   assert.equal(x.deep('b').length, 3);
   for (const bad of ['<a><b></a>', '<a>', '', '<a', '</a>', '<!-- x'])
     assert.throws(() => parseXml(bad), /not XML/, bad);
+  // only the five named entities are names: one that is a name of every object stays as it was written
+  assert.equal(parseXml('<a>&constructor; &toString; &lt;</a>').text, '&constructor; &toString; <');
+  // names and values as they come, whatever stands between them
+  assert.deepEqual(parseXml(`<a  x  y = "1"z='2' w=3 n:k="4" =  q="5"/>`).attrs, { y: '1', z: '2', k: '4', q: '5' });
+  // a very long tag is read in the time it takes to go through it once
+  const t0 = Date.now();
+  assert.deepEqual(parseXml(`<a ${'x'.repeat(300000)} k="v"/>`).attrs, { k: 'v' });
+  assert.ok(Date.now() - t0 < 3000, `a long tag took ${Date.now() - t0} ms`);
 });
 
 test('pictures: PNG, BMP, TGA and GIF decoded; colours, transparency and size of what the pages get', () => {
