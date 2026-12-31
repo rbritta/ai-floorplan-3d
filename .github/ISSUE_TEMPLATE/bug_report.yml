@@ -1,0 +1,42 @@
+name: Bug report
+description: Something does not work the way the README, AGENTS.md or FORMAT.md say it does.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time. Please search the open issues first. A security problem goes through [SECURITY.md](https://github.com/rbritta/ai-floorplan-3d/blob/main/SECURITY.md), not here.
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: The ai-floorplan-3d version (`ai-floorplan-3d --version`) or commit.
+      placeholder: 1.2.3 or a commit hash
+    validations:
+      required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: How to reproduce
+      description: The commands that show it, from `new-house` or the example house on. Made-up houses only.
+      render: shell
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: Node version and OS; for the pages, `render` or a video, also the browser.
+      placeholder: Node 24, Windows 11, Chrome 140
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else
+      description: The output of `validate`, a screenshot or a render. Remove addresses, names and photos of a real house first.

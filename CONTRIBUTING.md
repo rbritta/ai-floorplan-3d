@@ -26,3 +26,5 @@ npm run check:public     # the publication guard
 ## The publication guard
 
 `npm run check:public` (and CI) fails on Portuguese text, drive paths, email addresses and the words in your own private list (`.local/private-words.txt`, ignored by git), such as the names of your houses. It cannot catch everything: look at what you commit. A house folder lives outside the repository; `houses/` and `config.local.json` are ignored for that reason.
+
+By taking part you agree to the [code of conduct](CODE_OF_CONDUCT.md).

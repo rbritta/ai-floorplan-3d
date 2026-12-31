@@ -1,0 +1,27 @@
+name: Feature request
+description: An idea or a change that would make ai-floorplan-3d more useful.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please check [FEATURES.md](https://github.com/rbritta/ai-floorplan-3d/blob/main/FEATURES.md) (what exists and what is planned) and the open issues first.
+  - type: textarea
+    id: problem
+    attributes:
+      label: The problem
+      description: What you are trying to model or to have an agent do, and what gets in the way today.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: The proposal
+      description: What you would like to happen. A command line, a field of the JSON or a sketch helps.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives
+      description: Other ways you considered, including what you do now.
