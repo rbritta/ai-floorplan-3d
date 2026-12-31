@@ -160,6 +160,7 @@ Each feature has a fixed number. A new feature goes at the end of its group with
 | F8.3 | New command: one file in `src/commands/`, found by the CLI | `AGENTS.md` | ✅ |
 | F8.4 | JSON output for any command | `--json` | ✅ |
 | F8.5 | Tests that never touch a real house | `npm test` | ✅ |
+| F8.6 | The version of the package, for a bug report or a script that needs a feature | `--version` | ✅ |
 
 ## F9 Export
 

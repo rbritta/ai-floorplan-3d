@@ -126,7 +126,7 @@ function help(commands) {
     `\nphoto catalog) and keep the previous one in the history; --note "..." says why (history shows it; without it,` +
     `\nthe command itself is noted) and --if-version N refuses if that version is no longer N.` +
     `\nExit codes: 0 done, 1 error, 2 validate found errors (or a change brought one), 3 not found, 4 conflict,` +
-    `\n5 busy. Recipes: RECIPES.md.`
+    `\n5 busy. --version prints the version of the package. Recipes: RECIPES.md.`
   );
 }
 function helpFor(c) {
@@ -150,6 +150,13 @@ function helpFor(c) {
 export async function main(argv = process.argv.slice(2), print = console.log) {
   const commands = await loadCommands(),
     name = commandName(argv);
+  // --version, alone (or with --json): which package this is, for a bug report or a script that needs a feature
+  if (!name && argv.includes('--version')) {
+    const { opts } = parse(argv, { json: 'bool', version: 'bool' }),
+      { version } = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
+    print(opts.json ? JSON.stringify({ ok: true, version }) : version);
+    return 0;
+  }
   // options with no command: an option that takes a value took the command's name (--house validate); --help
   // alone asks for the list
   if (!name && argv.length && !argv.some(a => /^--help(=(true|yes|1))?$/i.test(a)))

@@ -535,6 +535,22 @@ test('edge --inside takes a tape measure; add, open and validate --strict say wh
   assert.match((await runIn(d, 'show', 'bedroom')).out, /^\{"id":"bedroom"/);
 });
 
+test('--version prints the version of the package, as text and as JSON, and takes nothing else', async () => {
+  const { version } = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+  const said = async (...a) => {
+    const lines = [];
+    assert.equal(await main(a, t => lines.push(t)), 0);
+    return lines.join('\n');
+  };
+  assert.equal(await said('--version'), version);
+  assert.deepEqual(JSON.parse(await said('--version', '--json')), { ok: true, version });
+  await assert.rejects(
+    main(['--version', '--house', 'x'], () => {}),
+    /unknown option --house/,
+  );
+  assert.match(await said('help'), /--version prints the version/);
+});
+
 test('who cuts whom names each room whole, also with an id a hand-edited file should not have', async () => {
   const d = copyOf('cuts');
   const f = path.join(d, 'scenarios', 'current.json');
