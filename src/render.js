@@ -191,9 +191,9 @@ export const ready = (p, page) =>
  * Starts a temporary server just for this. Returns the file path.
  *
  * `guides` (some of GUIDES: depth, lines) also writes, from the same camera, the pictures an image model takes as a
- * guide: PNG files beside the picture, named after it (`-depth.png`, `-lines.png`). The picture is then of the scene
- * alone and without the names of the rooms, so that all of them have one size and show the same, and the answer is
- * { file, guides: { depth, lines } }.
+ * guide: PNG files beside the picture, named after it (`-depth.png`, `-lines.png`). The picture is then the drawing
+ * of the scene itself, without the page around it or the names of the rooms over it, so that all of them have one
+ * size and show the same, and the answer is { file, guides: { depth, lines } }.
  */
 export async function render({
   house,
@@ -224,7 +224,6 @@ export async function render({
       throw fail(`--guides: ${GUIDES.join(', ')}${no.length ? ` (not ${no.join(', ')})` : ''}`);
     if (page !== '3d') throw fail('--guides goes with the 3D page (the plan has no depth)');
     if (phone) throw fail('--guides is for a picture of the scene alone: not with --phone');
-    sceneOnly = true;
   }
   if (night && page !== '3d') throw fail('--night goes with the 3D page');
   if (!['open', 'top', 'front', 'low'].includes(view)) throw fail('--view: open, top, front or low');
@@ -288,8 +287,7 @@ export async function render({
       ...(night ? { night: '1' } : { night: '0' }),
       mezzanine: mezzanine ? '1' : '0',
       fences: fences ? '1' : '0',
-      // a picture that goes to an image model with its guides has no names written over it
-      labels: guides ? '0' : '1',
+      labels: '1',
     });
     await p.goto(`${base}${page === 'plan' ? 'plan' : '3d'}.html?${q}`);
     await ready(p, page);
@@ -311,11 +309,23 @@ export async function render({
     // an image for a model to look at: no on-screen help in it
     if (sceneOnly) await p.addStyleTag({ content: '#hint{display:none!important}' });
     const target = sceneOnly ? p.locator(page === 'plan' ? '#wrap' : '#stage') : p;
-    await target.screenshot({ path: f, ...(/\.jpe?g$/i.test(f) ? { type: 'jpeg', quality: 85 } : {}) });
-    if (!guides) return f;
-    // from the camera of the picture just taken: the page draws the house once more and works them out
-    const made = await p.evaluate(kinds => window.floorplan3d.guides(kinds), guides),
+    const jpeg = /\.jpe?g$/i.test(f);
+    if (!guides) {
+      await target.screenshot({ path: f, ...(jpeg ? { type: 'jpeg', quality: 85 } : {}) });
+      return f;
+    }
+    // with guides the picture is what the page drew, point for point: a screenshot is of the page as laid out, which
+    // can be a row taller than the drawing and has the names of the rooms over it. The guides come from the same
+    // camera: the page draws the house once more and works them out
+    const made = await p.evaluate(
+        ([kinds, type]) => ({
+          picture: document.querySelector('#stage canvas').toDataURL(type, 0.85),
+          ...window.floorplan3d.guides(kinds),
+        }),
+        [guides, jpeg ? 'image/jpeg' : 'image/png'],
+      ),
       files = {};
+    fs.writeFileSync(f, Buffer.from(made.picture.split(',')[1], 'base64'));
     for (const kind of GUIDES.filter(k => guides.includes(k))) {
       files[kind] = f.replace(/(\.[A-Za-z0-9]+)?$/, `-${kind}.png`);
       fs.writeFileSync(files[kind], Buffer.from(made[kind].split(',')[1], 'base64'));

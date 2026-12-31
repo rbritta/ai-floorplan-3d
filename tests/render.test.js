@@ -83,7 +83,10 @@ test('render with guides: depth and lines beside the picture, each of its size',
     file: out,
     guides: { depth: path.join(tmp, 'guided-depth.png'), lines: path.join(tmp, 'guided-lines.png') },
   });
-  // the picture is of the scene alone, without the header and the panel of the page (1400 × 900)
+  // the picture is of the scene alone, without the header and the panel of the page (1400 × 900), and it is the
+  // drawing itself, of the size of the guides: where the page lays the scene out half a point taller than it is drawn
+  // (Chrome on Linux), a screenshot of it has one row more
+  jpeg(out);
   const size = pixelSize(fs.readFileSync(out));
   assert.ok(size.width < 1400 && size.height < 900, JSON.stringify(size));
   for (const f of Object.values(made.guides)) {
@@ -101,22 +104,23 @@ test('render with guides: depth and lines beside the picture, each of its size',
   assert.deepEqual(said, [
     `${two}\ndepth: ${path.join(tmp, 'two-depth.png')}\nlines: ${path.join(tmp, 'two-lines.png')}`,
   ]);
-  // the names of the rooms are left out of it: asked without guides, the same picture has them, and the answer is
-  // the file alone, as it always was
+  // asked without guides, the answer is the file alone, as it always was; and that picture has the names of the
+  // rooms over it, which the one with guides leaves out
   const named = path.join(tmp, 'named.jpg'),
     plain = [];
   await main(['render', '--view', 'low', '--scene-only', '--folder', folder, '--out', named], l => plain.push(l));
   assert.deepEqual(plain, [named]);
   assert.ok(!fs.readFileSync(named).equals(fs.readFileSync(two)));
-  // as JSON, and one guide asked for is one written: the picture is the same one
-  const one = path.join(tmp, 'one.jpg'),
+  // as JSON, with one guide asked for and one written; a picture asked as PNG is one
+  const one = path.join(tmp, 'one.png'),
     json = [];
   await main(['render', '--view', 'low', '--guides', 'depth', '--json', '--folder', folder, '--out', one], l =>
     json.push(l),
   );
   assert.deepEqual(JSON.parse(json.join('\n')), { file: one, guides: { depth: path.join(tmp, 'one-depth.png') } });
   assert.ok(!fs.existsSync(path.join(tmp, 'one-lines.png')));
-  assert.ok(fs.readFileSync(one).equals(fs.readFileSync(two)));
+  assert.equal(fs.readFileSync(one).toString('latin1', 1, 4), 'PNG');
+  assert.deepEqual(pixelSize(fs.readFileSync(one)), pixelSize(fs.readFileSync(two)));
   // what cannot be: said before the browser starts
   const no = more => render({ house: 'example', config, out: path.join(tmp, 'no.jpg'), ...more });
   await assert.rejects(no({ guides: ['depth', 'colour'] }), /--guides: depth, lines \(not colour\)/);
