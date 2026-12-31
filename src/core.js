@@ -90,6 +90,6 @@ export { areas, STEP, DRAWN, grid, build, nearestDrawnWall, wallBox, buildLevels
 export { roofPitches, pitchAt, wallsUnderRoof } from './roofs.js';
 export { edgePairs, carryOpenings, proposeAlignment } from './edges.js';
 export { validate } from './validate.js';
-export { summaryData, summary } from './summary.js';
+export { summaryData, summaryPart, summary } from './summary.js';
 export { toGeo, headingOnPlan, mapLinks } from './geo.js';
 export { cellFaces, gapCells, wallPath } from './walls.js';

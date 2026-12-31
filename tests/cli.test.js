@@ -94,6 +94,48 @@ test('summary, items, area', async () => {
   assert.ok(a.usable < a.rooms && a.built > a.rooms);
 });
 
+test('summary --plan leaves the objects out and counts them by room; --room gives one room and what is in it', async () => {
+  const all = await run('summary'),
+    plan = await run('summary', '--plan');
+  // every line of the plan is in the whole summary, but the objects: one line counts them where they stand
+  assert.match(all, /\n {2}table "Table" object:/);
+  assert.doesNotMatch(plan, /"Table"/);
+  assert.match(plan, /\nobjects: 1, not listed here \(kitchen 1\): summary --room <id> lists a room's/);
+  const rest = plan.split('\n').filter(l => !l.startsWith('objects: '));
+  for (const l of rest) assert.ok(all.split('\n').includes(l), l);
+  assert.equal(rest.length, all.split('\n').length - 2);
+  const pj = await json('summary', '--plan');
+  assert.equal(pj.objects, undefined);
+  assert.deepEqual(pj.objectCount, { total: 1, byRoom: { kitchen: 1 } });
+  assert.equal(pj.rooms.length, 6);
+  // the whole summary says the room each object stands in
+  assert.equal((await json('summary')).objects.find(o => o.id === 'table').room, 'kitchen');
+
+  // one room: itself, its objects, the doors that lead to it and its windows; the areas of the house stay out
+  const k = await run('summary', '--room', 'kitchen');
+  assert.match(k, /^Example house · scenario As it is v1/);
+  assert.doesNotMatch(k, /\nareas: /);
+  assert.match(k, /\nrooms:\n {2}kitchen "Kitchen"[^\n]*\nobjects:\n {2}table "Table"/);
+  assert.doesNotMatch(k, /living "Living room"|doors:|windows:/);
+  const l = await json('summary', '--room', 'living');
+  assert.equal(l.only, 'living');
+  assert.deepEqual(
+    [l.rooms, l.objects, l.doors, l.windows, l.outdoor].map(x => x.map(i => i.id)),
+    [['living'], [], ['d-bedroom', 'd-entry'], ['w-living'], []],
+  );
+  // an outdoor area is asked for the same way
+  assert.deepEqual(
+    (await json('summary', '--room', 'yard')).outdoor.map(r => r.id),
+    ['yard'],
+  );
+  await assert.rejects(
+    run('summary', '--room', 'kitchn'),
+    /no room or outdoor area "kitchn" \(did you mean kitchen\?\)/,
+  );
+  await assert.rejects(run('summary', '--room', 'table'), /no room or outdoor area "table"/);
+  await assert.rejects(run('summary', '--plan', '--room', 'kitchen'), /--plan or --room, not both/);
+});
+
 test('set saves a new version, keeps the previous one, and restore brings it back', async () => {
   const r = await json('set', 'bedroom', 'w=5', 'notes=test', '--note', 'measured on site');
   assert.equal(r.version, 2);

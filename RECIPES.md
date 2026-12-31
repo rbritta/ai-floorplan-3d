@@ -167,7 +167,7 @@ A floor half way up a tall room, with something else under it. It is an object, 
 
 ## Save tokens
 
-- Start with `summary`, not with the JSON.
+- Start with `summary --plan`, not with the JSON; then `summary --room <id>` for the room you will work in. Plain `summary` lists every piece of furniture of the house.
 - Use `--json` only when a program will read the output; to read it yourself, the text is shorter.
 - Put images together: use `sheet` and `compare` instead of opening file after file.
 - Describe what you looked at: next time the description is read for free.

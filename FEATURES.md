@@ -42,11 +42,11 @@ Each feature has a fixed number. A new feature goes at the end of its group with
 | F2.2 | Validation: duplicate id, type and fields, house settings, nearly aligned edges, door off any wall, window without a room, room outside the lot | `validate` | ✅ |
 | F2.3 | Proposed and applied alignment in one pass (doors go to the new line; a chain of steps is left alone) | `align [--keep ID] [--apply]` | ✅ |
 | F2.4 | Move one wall without touching the opposite one | `edge` | ✅ |
-| F2.5 | Short text summary to put in a prompt | `summary` | ✅ |
+| F2.5 | Short text summary to put in a prompt: the whole plan, the plan without the furniture (counted by room), or one room with what is in it | `summary`, `summary --plan`, `summary --room` | ✅ |
 | F2.6 | Unknown fields and wrong values refused with "did you mean" | `set`, `add`, `validate` | ✅ |
 | F2.7 | Plan walls layer: the walls the 3D view builds, drawn on the plan | `plan.html`, "Walls" | ✅ |
 | F2.8 | Every room has a way in from outside; a door on its wall line, no wider than the wall; openings not drawn over each other; window top under the ceiling; outer walls inside the lot | `validate` | ✅ |
-| F2.9 | The plan as data | `summary --json` | ✅ |
+| F2.9 | The plan as data; each object says the room it stands in | `summary --json` | ✅ |
 | F2.10 | Each problem with a code and its numbers; warnings that fail a script | `validate --json`, `validate --strict` | ✅ |
 | F2.11 | Storeys: a floor inside the room below, a step inside one storey, an upper room over nothing | `validate` | ✅ |
 | F2.12 | A dragged room snaps to the edges of the rooms beside it | `plan.html` | ✅ |

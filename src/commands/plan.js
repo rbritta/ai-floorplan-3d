@@ -15,6 +15,8 @@ import {
   validate,
   summary,
   summaryData,
+  summaryPart,
+  suggest,
   proposeAlignment,
   carryOpenings,
   isArea,
@@ -213,12 +215,27 @@ export default [
   {
     name: 'summary',
     group: 'Read',
-    usage: 'summary',
+    usage: 'summary [--plan | --room ID]',
     help: 'the plan as short text (to paste into a prompt); with --json, as data',
+    more:
+      'A furnished house is mostly furniture. --plan leaves the objects out and counts them by room: rooms, outdoor\n' +
+      'areas, doors and windows, the place to start. --room ID gives one room or outdoor area with the objects in\n' +
+      'it, the doors that lead to it and its windows. Without either, everything.',
+    options: { plan: 'bool', room: 'text' },
     run: ctx => {
-      const { c, h } = scenarioHouse(ctx);
-      if (ctx.json) return ctx.out(null, summaryData(h, c.items, c));
-      ctx.out(summary(h, c.items, c));
+      const { c, h } = scenarioHouse(ctx),
+        { plan, room } = ctx.opts;
+      if (plan && room != null) throw fail('summary takes --plan or --room, not both');
+      if (room != null && !c.items.some(r => r.id === room && (isRoom(r) || isOutdoor(r)))) {
+        const near = suggest(
+          room,
+          c.items.filter(r => isRoom(r) || isOutdoor(r)).map(r => r.id),
+        );
+        throw fail(`no room or outdoor area "${room}"${near ? ` (did you mean ${near}?)` : ''}`, 404);
+      }
+      const part = { plan: !!plan, room: room ?? null };
+      if (ctx.json) return ctx.out(null, summaryPart(summaryData(h, c.items, c), part));
+      ctx.out(summary(h, c.items, c, part));
     },
   },
   {

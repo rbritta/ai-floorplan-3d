@@ -60,7 +60,8 @@ function swing(d, rooms) {
 
 /**
  * The plan as data: house, scenario (with its version), lot, levels, areas, and each room, outdoor area, object, door
- * and window with its position, area and where it stands. `summary` writes it as text; `summary --json` prints it.
+ * and window with its position, area and where it stands (an object says the `room` it is in). `summary` writes it as
+ * text; `summary --json` prints it.
  */
 export function summaryData(house, items, scenario = null) {
   const lot = (house && house.lot) || {},
@@ -78,6 +79,13 @@ export function summaryData(house, items, scenario = null) {
     items
       .filter(r => (isRoom(r) || isOutdoor(r)) && onPlan(r) && levelOf(r, byId) === levelOf(d, byId))
       .sort((a, b) => a.w * a.h - b.w * b.h);
+  // the room an object stands in, or the outdoor area: the one its middle is over (in an L, the smaller room)
+  const standsIn = r => {
+    const has = a => (shaped(a) ? insideOf(a, r.x, r.y) : inBox(box(a), r.x, r.y)),
+      here = placedHere(r),
+      a = here.find(a => isRoom(a) && has(a)) || here.find(a => isOutdoor(a) && has(a));
+    return a ? { room: a.id } : {};
+  };
   const placed = r => {
     const [a, b, c, e] = box(r),
       cut = holes(r, items);
@@ -140,6 +148,7 @@ export function summaryData(house, items, scenario = null) {
       .filter(r => isObject(r) && onPlan(r))
       .map(r => ({
         ...placed(r),
+        ...standsIn(r),
         height: heightOf(r),
         ...(r.kind ? { kind: r.kind, facing: r.facing || 'y+' } : {}),
         ...(r.z ? { z: r.z } : {}),
@@ -198,9 +207,39 @@ export function summaryData(house, items, scenario = null) {
   };
 }
 
-/** Short text of the plan, to paste into a prompt. */
-export function summary(house, items, scenario) {
-  const d = summaryData(house, items, scenario),
+/**
+ * A part of the plan's data, for a shorter answer. `plan`: everything but the objects, which are only counted, by the
+ * room they stand in (`objectCount`; furniture is most of a furnished house's summary). `room`: one room or outdoor
+ * area with the objects in it, the doors that lead to it and its windows (`only` names it).
+ */
+export function summaryPart(d, { plan = false, room = null } = {}) {
+  if (room != null) {
+    const mine = r => r.id === room;
+    return {
+      ...d,
+      only: room,
+      rooms: d.rooms.filter(mine),
+      walls: [],
+      outdoor: d.outdoor.filter(mine),
+      objects: d.objects.filter(o => o.room === room),
+      doors: d.doors.filter(x => (x.between || []).includes(room)),
+      windows: d.windows.filter(j => j.room === room),
+      offPlan: [],
+    };
+  }
+  if (!plan) return d;
+  const byRoom = {};
+  for (const o of d.objects) byRoom[o.room || ''] = (byRoom[o.room || ''] || 0) + 1;
+  const { objects, ...rest } = d;
+  return { ...rest, objectCount: { total: objects.length, byRoom } };
+}
+
+/**
+ * Short text of the plan, to paste into a prompt. `part` asks for less: { plan: true } leaves the objects out,
+ * { room: id } gives one room and what is in it (see `summaryPart`).
+ */
+export function summary(house, items, scenario, part = {}) {
+  const d = summaryPart(summaryData(house, items, scenario), part),
     multi = d.levels.length > 1,
     ar = d.areas,
     lines = [];
@@ -208,17 +247,20 @@ export function summary(house, items, scenario) {
     `${d.house.name} · scenario ${d.scenario ? `${d.scenario.name} v${d.scenario.version}` : '?'} · lot ${d.lot.width} × ${d.lot.depth} m · walls ${cm(d.wallThickness)} cm` +
       (multi ? ` · levels ${d.levels.join(', ')} m` : ''),
   );
-  for (const n of d.notes) lines.push(`note: ${n}`);
-  const ref = d.reference;
-  lines.push(
-    `areas: rooms ${fmt(ar.rooms)} m², usable ${fmt(ar.usable)}, built ${fmt(ar.built)}, rooms + garage ${fmt(ar.roomsAndGarage)}` +
-      (ref
-        ? ` (reference: ${Object.entries(ref)
-            .filter(([k]) => k !== 'source')
-            .map(([k, v]) => `${k} ${fmt(v)}`)
-            .join(', ')})`
-        : ''),
-  );
+  // one room: the notes and the areas of the whole house are left to the whole summary
+  if (d.only == null) {
+    for (const n of d.notes) lines.push(`note: ${n}`);
+    const ref = d.reference;
+    lines.push(
+      `areas: rooms ${fmt(ar.rooms)} m², usable ${fmt(ar.usable)}, built ${fmt(ar.built)}, rooms + garage ${fmt(ar.roomsAndGarage)}` +
+        (ref
+          ? ` (reference: ${Object.entries(ref)
+              .filter(([k]) => k !== 'source')
+              .map(([k, v]) => `${k} ${fmt(v)}`)
+              .join(', ')})`
+          : ''),
+    );
+  }
   const at = r => (multi ? ` level ${r.level}` : '');
   const line = r =>
     `${r.id} "${r.name}" ${r.type}: x ${r.x[0]}–${r.x[1]}, y ${r.y[0]}–${r.y[1]} (${fmt(r.size[0])} × ${fmt(r.size[1])} m${r.rot ? `, rotated ${r.rot}°` : ''})` +
@@ -240,9 +282,17 @@ export function summary(house, items, scenario) {
       line(r) + (r.openTo.length ? ` open to ${r.openTo.join(', ')}` : '') + ` floor ${r.floor} ceiling ${r.ceiling}`,
   );
   sec('outdoor', d.outdoor, r => line(r) + ` floor ${r.floor}`);
+  if (d.objectCount && d.objectCount.total) {
+    const by = Object.entries(d.objectCount.byRoom)
+      .sort((p, q) => q[1] - p[1] || (p[0] < q[0] ? -1 : 1))
+      .map(([id, n]) => `${id || 'in no room'} ${n}`);
+    lines.push(
+      `objects: ${d.objectCount.total}, not listed here (${by.join(', ')}): summary --room <id> lists a room's, summary lists them all`,
+    );
+  }
   sec(
     'objects',
-    d.objects,
+    d.objects || [],
     r =>
       line(r) +
       ` height ${r.height}` +

@@ -48,7 +48,7 @@ npm test
 
 `new-house` puts the copy in the folder you name and writes in `config.local.json` where the houses are. In a clone that file is at its top, and git ignores it and `houses/`; installed from npm it is `.ai-floorplan-3d/config.local.json` in your user folder, so an update does not touch it. Without `--example` it makes an empty lot, 10 × 25 m unless you say (`--width 12 --depth 30`). The new house becomes the one used without `--house` (`--keep-default` leaves that as it was; `houses --default <id>` changes it).
 
-`summary` gives the plan as text, short enough to paste into a prompt (`summary --json` gives the same as data); here it is cut to the first items of each part:
+`summary` gives the plan as text, to paste into a prompt (`summary --plan` leaves the furniture out, `summary --room <id>` gives one room, `summary --json` gives the same as data); here it is cut to the first items of each part:
 
 ```
 Example house · scenario As it is v1 · lot 15 × 25 m · walls 15 cm
