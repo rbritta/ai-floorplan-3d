@@ -241,13 +241,15 @@ Each problem has a level (`error`: broken; `warning`: probably wrong), the item 
 | `outside-lot`, `past-lot` | warning | an item, or an outer wall, past the lot line |
 | `gap`, `step`, `overlap`, `strip` | warning | edges a few cm apart, rooms drawn over each other, a sliver between them (`dist`); `align` fixes most |
 | `door-off-line`, `door-wider`, `door-across-wall` | warning | a door off its wall line (`dist`), wider than the wall (`cover`), or with a wall running into it (`at`) |
+| `door-top` | warning | a door taller than the ceiling of a room it leads to (`other`) |
 | `door-corner` | warning | a door that reaches the end of its wall: it needs 5 cm of wall beside it for the frame |
 | `door-to-nothing` | warning | a door on an upper floor that opens to the outside with no balcony or outdoor area on that level; it does not count as a way in |
 | `window-room`, `window-off-wall`, `window-no-wall`, `window-wider`, `window-top` | warning | a window without its room, running past the end of its wall, without a wall, wider than the wall it is on (`cover`), or above the ceiling |
 | `rotated` | warning | a room turned by an angle other than 0, 90, 180 or 270: its walls come out in steps, and the checks between rooms leave it out |
 | `outline-crosses` | warning | the outline of a room or an area (`points`) crosses itself |
 | `openings-overlap` | warning | two openings over each other |
-| `no-way-in` | warning | no chain of doors or open walls from outside |
+| `no-way-in` | warning | a room of the ground floor (level 0, or the lowest level of a house drawn wholly above it) that no chain of doors or open walls reaches from outside; a room of a basement or an upper floor with no door and no open wall at all |
+| `no-stairs` | warning | rooms on more than one level and no stairs: no object of kind `steps`, nor one named for what it is (stairs, ladder, lift, ramp) |
 | `open-to` | warning | `openTo` names a room that does not touch |
 | `level-cut`, `level-step`, `floating` | warning | a floor inside the height of a room below (a mezzanine is an object of kind `mezzanine`, not a room on a level), a step inside one storey, or nothing under most of an upper room (`share`) |
 | `reference-area` | warning | the usable or built area is more than 10% away from `references.areas` (`area`, `value`, `reference`) |
@@ -256,6 +258,7 @@ Each problem has a level (`error`: broken; `warning`: probably wrong), the item 
 | `no-picture` | warning | a material names a picture that is not in the house folder: it is drawn in its colour (`path`) |
 | `object-overlap` | warning | two pieces of furniture drawn into each other (`other`, and `dist`, how deep), told on the smaller one. The parts they are drawn with are compared, so a chair under a table is fine; rugs, curtains and pieces of one `group` are left out |
 | `object-in-wall` | warning | a piece drawn into a wall (`dist`) |
+| `object-above-ceiling` | warning | a piece whose top is above the ceiling of the room it stands in (`other`, and `dist`, by how much): a wrong `z` or `height`. A room open to the roof (`vaulted`) has no such ceiling |
 | `door-hits-object` | warning | a door that opens less than 75° before it hits a piece (`angle`, `other`) |
 | `door-blocked` | warning | pieces in front of a door that leave less than 50 cm to walk through (`free`, `others`) |
 | `window-covered` | warning | a tall piece in front of half a window or more (`share`, `other`) |

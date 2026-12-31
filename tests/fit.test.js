@@ -46,10 +46,14 @@ test('a mezzanine rests in the walls and carries what stands on it; what comes u
   const loft = obj('loft', 'mezzanine', 0.925, 0.925, 5.075, 3, { z: 2.5 });
   assert.deepEqual(codes(loft), []);
   assert.deepEqual(codes(obj('block', 'box', 0.925, 2, 2, 3, { height: 1 })), ['block object-in-wall']);
+  // (in a room tall enough for someone to stand up there: under 2.8 m the desk would go through the ceiling)
+  const desk = obj('desk', 'desk', 1.2, 1.2, 2.6, 1.8, { z: 2.65 }),
+    sofa = obj('sofa', 'sofa', 1.2, 2, 3.2, 2.9);
   assert.deepEqual(
-    codes(loft, obj('desk', 'desk', 1.2, 1.2, 2.6, 1.8, { z: 2.65 }), obj('sofa', 'sofa', 1.2, 2, 3.2, 2.9)),
+    fitProblems(HOUSE, [{ ...ROOM, ceilingHeight: 5 }, DOOR, WINDOW, loft, desk, sofa]).map(p => `${p.id} ${p.code}`),
     [],
   );
+  assert.deepEqual(codes(loft, desk, sofa), ['desk object-above-ceiling']);
   assert.deepEqual(codes(loft, obj('tall', 'wardrobe', 1.2, 2.2, 3, 2.8, { height: 2.6 })), ['tall object-overlap']);
 });
 
@@ -68,6 +72,23 @@ test('what does not touch is not told: under a table top, in the corner of an L 
   assert.deepEqual(codes(obj('sofa', 'sofa', 1, 4, 3, 5), obj('rug', 'rug', 1, 3, 4, 4.6)), []);
   assert.deepEqual(codes(obj('sofa', 'sofa', 1, 4, 3, 5), obj('curtain', 'curtain', 1, 4.9, 3, 5)), []);
   assert.deepEqual(codes(obj('top', 'counter', 1, 4.4, 3, 5), obj('oven', 'oven', 1.5, 4.4, 2.1, 5, { z: 0.15 })), []);
+});
+
+test('a piece that goes through the ceiling is told, with the room and by how much', () => {
+  // the room's ceiling is the default, 2.8 m
+  const high = obj('high', 'wardrobe', 1.2, 4.2, 2.4, 4.8, { z: 2, height: 2.3, facing: 'y-' });
+  const [p, ...more] = fit(high);
+  assert.deepEqual([p.id, p.code, p.other, p.dist, more.length], ['high', 'object-above-ceiling', 'room', 1.5, 0]);
+  assert.match(p.msg, /its top is at 4\.3 m, above the ceiling of room \(2\.8 m\)/);
+  // up to the ceiling is fine, and so is a lamp hanging from it or a tree in the yard
+  assert.deepEqual(codes(obj('tall', 'wardrobe', 1.2, 4.2, 2.4, 4.8, { height: 2.8, facing: 'y-' })), []);
+  assert.deepEqual(codes(obj('lamp', 'pendant', 2.8, 2.8, 3.2, 3.2, { z: 2.2, height: 0.6 })), []);
+  assert.deepEqual(codes(obj('tree', 'tree', 7, 7, 9, 9, { height: 6 })), []);
+  // a room open to the roof has no ceiling of its own to go through
+  assert.deepEqual(
+    fitProblems(HOUSE, [{ ...ROOM, vaulted: true }, DOOR, WINDOW, high]).map(q => q.code),
+    [],
+  );
 });
 
 test('a piece inside a wall', () => {

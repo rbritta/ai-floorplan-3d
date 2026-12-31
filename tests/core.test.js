@@ -440,6 +440,31 @@ test('validate: codes, a wall running into a door, storeys', () => {
   assert.ok(codes(upstairs).includes('o door-to-nothing'));
   const balcony = { id: 'b', name: 'b', type: 'outdoor', x: 3, y: 6.15, w: 4, h: 2, level: 3 };
   assert.ok(!codes([...upstairs, balcony]).includes('o door-to-nothing'), 'a balcony is something to step on');
+  // a basement is under the ground floor, not the ground floor: the front door still leads in from the street, and
+  // the basement is reached like an upper floor (anything that leads into it)
+  const cellar = room('c', 1, 1, 5, 5, { level: -3 }),
+    down = { id: 'k', name: 'k', type: 'door', x: 3, y: 5, w: 0.9, rot: 0, level: -3 };
+  assert.deepEqual(codes([room('a', 1, 1, 5, 5), way[0]]), []);
+  const ladder = { id: 'l', name: 'l', type: 'object', kind: 'steps', x: 2, y: 2, w: 1, h: 2, height: 3, level: -3 };
+  assert.deepEqual(codes([room('a', 1, 1, 5, 5), way[0], cellar, ladder]), ['c no-way-in']);
+  assert.deepEqual(codes([room('a', 1, 1, 5, 5), way[0], cellar, ladder, down]), []);
+  // a door taller than the ceiling of a room it leads to
+  assert.deepEqual(codes([room('a', 1, 1, 5, 5), { ...way[0], height: 5 }]), ['e door-top']);
+  assert.deepEqual(codes([room('a', 1, 1, 5, 5, { ceilingHeight: 2.2 }), way[0]]), []);
+  assert.deepEqual(codes([room('a', 1, 1, 5, 5, { ceilingHeight: 2.2 }), { ...way[0], opens: 'pivot' }]), [
+    'e door-top',
+  ]);
+  // two storeys joined by nothing: said once, until there are stairs (a piece of that kind, or one named so)
+  const up = [room('a', 1, 1, 5, 5), way[0], room('u', 1, 1, 5, 5, { level: 3 }), room('v', 5, 1, 9, 5, { level: 3 })],
+    between = { id: 'uv', name: 'uv', type: 'door', x: 5, y: 3, w: 0.8, rot: 90, level: 3 },
+    stairs = { id: 's', name: 'Up', type: 'object', kind: 'steps', x: 2, y: 2, w: 1, h: 2, height: 3 };
+  assert.ok(codes([...up, between]).includes('null no-stairs'));
+  assert.ok(!codes([...up, between, stairs]).includes('null no-stairs'));
+  assert.ok(
+    !codes([...up, between, { ...stairs, kind: undefined, name: 'Spiral staircase' }]).includes('null no-stairs'),
+  );
+  // a house drawn wholly above 0 (a flat on the third floor) has its lowest level for ground
+  assert.deepEqual(codes([room('a', 1, 1, 5, 5, { level: 9 }), { ...way[0], level: 9 }]), []);
   assert.ok(codes([room('a', 1, 1, 5, 5), way[0], room('t', 10, 10, 14, 13, { rot: 30 })]).includes('t rotated'));
   const past = validate(lot, [
     room('a', 1, 1, 5, 5),

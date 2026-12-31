@@ -25,6 +25,7 @@ import {
   isInnerPath,
   lotBox,
   holes,
+  netArea,
 } from './core.js';
 import { heightOf, layerOf, turnOf } from './furniture.js';
 import { doorShape, drawnWallPaths, labelSvg, outlinePath, pieceSvg, placeLabels } from './drawing.js';
@@ -47,11 +48,16 @@ const onLevel = (items, level) => {
 
 /**
  * The measure written on a room: what a tape reads inside it (wall face to wall face), as on an architect's plan,
- * with its usable floor; the rectangle where there is no single inside measure (an L, a turned room, an area outside).
+ * with its usable floor. Where there is no single inside measure (an L, an outline, a turned room, drawn walls) it
+ * is the box the room fits in, marked "max." so that nobody takes it for the clear width, with the floor it really
+ * has. An area outside or an object with a plain rectangle has just that rectangle.
  */
-function measure(b, r, w, h, by) {
-  const m = b.inside && b.inside[r.id];
-  return m ? `${fmt(m[0])}${by}${fmt(m[1])} (${fmt(b.usable[r.id])} m²)` : `${fmt(w)}${by}${fmt(h)}`;
+function measure(b, r, w, h, by, items) {
+  const m = b.inside && b.inside[r.id],
+    size = `${fmt(w)}${by}${fmt(h)}`;
+  if (m) return `${fmt(m[0])}${by}${fmt(m[1])} (${fmt(b.usable[r.id])} m²)`;
+  if (isObject(r) || (!isRoom(r) && !r.points && !holes(r, items).length)) return size;
+  return `max. ${size} (${fmt(b.usable[r.id] ?? netArea(r, items))} m²)`;
 }
 
 /** Both ends of the opening of a door or a window: [x1, y1, x2, y2]; null for one with no place. */
@@ -138,7 +144,7 @@ export function toSvg(house, items, { level = null } = {}) {
         return {
           id: r.id,
           name: r.name,
-          sub: measure(b, r, x1 - x0, y1 - y0, ' × '),
+          sub: measure(b, r, x1 - x0, y1 - y0, ' × ', here),
           box: innerBox(r),
           cuts: holes(r, here).map(h => h.box),
           area: true,
@@ -272,7 +278,7 @@ export function toDxf(house, items) {
         bx[0] + 0.15,
         Y((bx[1] + bx[3]) / 2),
         0.25,
-        `${r.name} ${measure(b, r, bx[2] - bx[0], bx[3] - bx[1], ' x ')}`,
+        `${r.name} ${measure(b, r, bx[2] - bx[0], bx[3] - bx[1], ' x ', here)}`,
       );
     }
     for (const d of here.filter(isDoor)) {

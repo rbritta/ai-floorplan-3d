@@ -494,7 +494,10 @@ export default [
           lvl = levelOf(item, idx);
         const insideNow = () => {
           const m = build(h, c.items, lvl).inside[id];
-          if (!m) throw fail(`${id} is not one rectangle inside (another room cuts it): measure without --inside`);
+          if (!m)
+            throw fail(
+              `${id} is not one rectangle inside (another room cuts it, or a drawn wall stands in it): measure without --inside`,
+            );
           return m[axis];
         };
         // a tape measure on a side shared with another room: that wall moves, and the room beyond it with it,

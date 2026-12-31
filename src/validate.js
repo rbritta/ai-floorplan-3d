@@ -299,7 +299,11 @@ export function validate(house, items) {
       j = Math.floor((y - b.g.Y0) / b.g.S);
     return i >= 0 && j >= 0 && i < b.g.NX && j < b.g.NY && b.kind[j * b.g.NX + i] === WALL;
   };
-  const floorLevel = Math.min(...(everyRoom.length ? everyRoom : [{ level: 0 }]).map(r => levelOf(r, byId)));
+  // the ground floor: level 0, where one walks in from the street. A house drawn wholly above it (a flat at 9 m)
+  // has its lowest level for ground; a level below 0 is a basement, reached from inside like an upper floor
+  const roomLevels = everyRoom.map(r => levelOf(r, byId)),
+    atOrAbove = roomLevels.filter(l => l >= 0),
+    ground = atOrAbove.length ? Math.min(...atOrAbove) : roomLevels.length ? Math.max(...roomLevels) : 0;
   const outdoors = placed.filter(r => isOutdoor(r) && straight(r));
   const toNothing = new Set();
   for (const d of doors) {
@@ -322,7 +326,7 @@ export function validate(house, items) {
     }
     // a door to the outside above the ground floor needs something to step out on (a balcony, a terrace)
     const dl = levelOf(d, byId);
-    if (dl > floorLevel + 0.3 && r.rooms.includes(null)) {
+    if (dl > ground + 0.3 && r.rooms.includes(null)) {
       const onto = outdoors.some(o => levelOf(o, byId) === dl && inBox(box(o), d.x, d.y, T + 0.3));
       if (!onto) {
         toNothing.add(d.id);
@@ -334,6 +338,21 @@ export function validate(house, items) {
         );
       }
     }
+    // a door taller than the ceiling of a room it leads to (the height of a window is checked the same way)
+    const low = r.rooms
+      .filter(Boolean)
+      .map(id => byId[id])
+      .filter(x => x && isRoom(x) && !x.vaulted)
+      .map(x => [ceilingOf(x, house), x.id])
+      .sort((p, q) => p[0] - q[0])[0];
+    if (low && doorHeight(d) > low[0] + 0.001)
+      add(
+        'warning',
+        d.id,
+        `it is ${fmt(doorHeight(d))} m high, above the ceiling of ${low[1]} (${fmt(low[0])} m)`,
+        'door-top',
+        { other: low[1] },
+      );
     if (r.cover < 0.95)
       add(
         'warning',
@@ -525,7 +544,7 @@ export function validate(house, items) {
         add('warning', q.id, `overlaps ${p.id} on the same wall`, 'openings-overlap', { other: p.id });
     }
 
-  // every room has a way in: doors and open walls from outside (on the lowest level), or at least one door elsewhere
+  // every room has a way in: doors and open walls from outside (on the ground floor), or at least one door elsewhere
   const OUT = '\u0000outside',
     links = new Map();
   const link = (a, b) => {
@@ -546,13 +565,26 @@ export function validate(house, items) {
   const reached = new Set([OUT]),
     todo = [OUT];
   while (todo.length) for (const y of links.get(todo.pop()) || []) if (!reached.has(y) && reached.add(y)) todo.push(y);
-  const ground = Math.min(...everyRoom.map(r => levelOf(r, byId)));
   for (const r of everyRoom) {
     if (levelOf(r, byId) === ground) {
       if (!reached.has(r.id))
         add('warning', r.id, 'no way in: no chain of doors or open walls reaches it from outside', 'no-way-in');
     } else if (!links.has(r.id)) add('warning', r.id, 'no door and no open wall: nothing leads into it', 'no-way-in');
   }
+
+  // rooms on more than one level and no stairs anywhere: a piece of kind steps, or one named for what it is
+  const storeys = [...new Set(roomLevels)].sort((p, q) => p - q),
+    STAIRS = /stair|steps|ladder|lift|elevator|ramp|escada|rampa|elevador|escalera|treppe|escalier/i;
+  if (
+    storeys.length > 1 &&
+    !items.some(o => o && isObject(o) && o.onPlan !== false && (o.kind === 'steps' || STAIRS.test(`${o.id} ${o.name}`)))
+  )
+    add(
+      'warning',
+      null,
+      `rooms on levels ${storeys.join(' and ')} m, and nothing to go from one to the other: add the stairs (an object of kind steps, its height the rise)`,
+      'no-stairs',
+    );
 
   // storeys: a floor inside the height of the room below it, a step inside one storey, a room with nothing under it
   const areaItems = placed.filter(r => isArea(r) && !isObject(r) && straight(r) && r.w > 0 && r.h > 0);

@@ -506,6 +506,41 @@ test('material-remove sees the finishes a scenario names in its own settings, an
   );
 });
 
+test('the measure on an exported plan is the inside one, or the box marked "max." with the real floor', async () => {
+  const svg = path.join(tmp, 'show.svg'),
+    dxf = path.join(tmp, 'show.dxf');
+  await main(['export', '--svg', svg, '--dxf', dxf, '--folder', SHOWCASE], () => {});
+  const s = fs.readFileSync(svg, 'utf8'),
+    d = fs.readFileSync(dxf, 'utf8');
+  // a plain room: wall face to wall face
+  assert.match(s, />3\.85 × 3\.5 \(13\.48 m²\)</);
+  assert.match(d, /Bedroom 2 3\.85 x 3\.5 \(13\.48 m\\U\+00B2\)/);
+  // the office is an L (the powder room cuts it): 3.93 is its box, not its clear width
+  assert.match(s, />max\. 3\.93 × 3\.58 \(12\.62 m²\)</);
+  assert.match(d, /Office max\. 3\.93 x 3\.58 \(12\.62 m\\U\+00B2\)/);
+  assert.doesNotMatch(s, />3\.93 × 3\.58</);
+  // an area outside with a plain rectangle, and an object, are that rectangle
+  assert.match(d, /\nPool 5\.1 x 3\.7\n/);
+});
+
+test('a drawn wall standing in a room takes its inside measure away, and edge --inside says so', async () => {
+  const d = copyOf('drawn-in'),
+    inside = async id => (await jsonIn(d, 'summary')).rooms.find(r => r.id === id).inside;
+  assert.deepEqual(await inside('hall'), [4.725, 1.425]);
+  // the bedroom gets thick walls drawn by hand, outside its outline: the one on x=5 stands 25 cm into the hall
+  await runIn(d, 'walls-around', 'bedroom', '--thickness', '0.25');
+  assert.equal(await inside('hall'), null, 'no tape measure is promised there');
+  assert.deepEqual(await inside('laundry'), [2.225, 2.35], 'a room no drawn wall comes into keeps its own');
+  await assert.rejects(
+    runIn(d, 'edge', 'hall', 'x+', '4.5', '--inside'),
+    /hall is not one rectangle inside \(another room cuts it, or a drawn wall stands in it\)/,
+  );
+  // on the exported plan its measure is marked as the box it fits in
+  const svg = path.join(tmp, 'drawn-in.svg');
+  await runIn(d, 'export', '--svg', svg);
+  assert.match(fs.readFileSync(svg, 'utf8'), />max\. 4\.8 × 1\.5 \(6\.48 m²\)</);
+});
+
 test('export --static reads only inside the house folder and writes only inside its own', async () => {
   const d = copyOf('confined'),
     secret = path.join(tmp, 'secret.txt'),

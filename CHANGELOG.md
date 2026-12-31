@@ -21,6 +21,11 @@
 - `base` and `material --image` measure a photo taken with the phone on its side as it is shown (EXIF orientations 5 to 8), where the aerial photo came out squashed.
 - `move-photo --if-version` between a room and a street refuses a stale version before it writes anything; it wrote `house.json` and then said the scenario had changed.
 - Reading a `.sh3d` or a `.dae`: a very long tag no longer takes seconds (the attributes are read in one pass), and `&constructor;` stays as written.
+- `validate`: level 0 is the ground floor. With a basement (a room on a level below 0) the lowest level was taken for the ground, so the front door "led outside where there is nothing to step on" and the rooms of the ground floor had "no way in". A basement is now reached like an upper floor.
+- `validate` warns of a door taller than the ceiling of a room it leads to (`door-top`), of a piece of furniture whose top is above the ceiling of its room (`object-above-ceiling`: a wrong `z` or `height`), and of rooms on more than one level with no stairs between them (`no-stairs`).
+- `import-sh3d`: the walls of a hidden level come in off the plan, like its rooms and furniture, and a wall is "drawn over another" only on its own level. Two levels at the same height (a layout as it is, a hidden one as it could be) were merged into one house, and the walls of the shown one could be the ones left out. The answer says when two levels share a height.
+- A room that a drawn wall stands in (the thicker wall of the room beside it, drawn by hand) has no inside measure: `summary` gave one that the walls did not leave, and `edge --inside` set the room by it. `edge --inside` refuses there and says why.
+- SVG and DXF: a room with no single inside measure (an L, an outline, drawn walls) has its size marked `max.` and its real floor beside it, where the box it fits in looked like a clear width (`Office 3.93 × 3.58` is now `Office max. 3.93 × 3.58 (12.62 m²)`).
 - `--version` prints the version of the package (`--version --json` as data).
 - 3D page: with no room picked, the panel speaks of photos only in a house that has some (the example house has none, and the demo promised them).
 - The answer of `move`, `resize` and `edge` names the right rooms in "a now cuts b" when an id has a `>` in it (a file edited by hand).

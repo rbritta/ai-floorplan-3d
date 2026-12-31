@@ -654,8 +654,14 @@ export function build(house, items, level = 0, { roofless = false } = {}) {
       // one with drawn walls measures what it says when none of them comes into it
       if (i >= rooms.length) return [r.id, mine[i] * S * S >= sizeOf(r) * 0.985 ? size2(r) : null];
       const [a, b, c, e] = box(r),
-        cut = s2 => (sides[i][s2] === 'shared' ? T / 2 : 0);
-      return [r.id, [r3(c - a - cut('x-') - cut('x+')), r3(e - b - cut('y-') - cut('y+'))]];
+        cut = s2 => (sides[i][s2] === 'shared' ? T / 2 : 0),
+        w = c - a - cut('x-') - cut('x+'),
+        h = e - b - cut('y-') - cut('y+');
+      // a drawn wall standing in the room (the thicker wall of the room beside it, drawn by hand) takes floor the
+      // worked-out walls know nothing of: the tape then reads less than this, so no measure is given. A cell along
+      // two of its sides is what a room off the grid loses anyway
+      if (drawnWalls.length && mine[i] * S * S < w * h - 2 * S * (w + h)) return [r.id, null];
+      return [r.id, [r3(w), r3(h)]];
     }),
   );
   // the grid counts whole cells: a room a few mm off the grid can count a little more than it has

@@ -10,6 +10,7 @@ import {
   ceilingOf,
   doorHeight,
   index,
+  insideOf,
   isDoor,
   isDrawn,
   isFreeWindow,
@@ -286,6 +287,26 @@ export function fitProblems(house, items) {
       add(p.id, 'object-in-wall', `${cm(most)} cm into a wall: place puts it against the wall's face`, {
         dist: r3(most),
       });
+  }
+
+  // a piece that goes through the ceiling of the room it stands in: a wrong z or height (4.3 for a wardrobe at
+  // z 2 under 3 m), which nothing shows until someone looks at the 3D. The smaller room wins, as in an L
+  const rooms = list
+    .filter(r => isRoom(r) && onPlan(r) && [r.x, r.y, r.w, r.h].every(Number.isFinite))
+    .sort((a, b) => a.w * a.h - b.w * b.h);
+  for (const p of solids) {
+    if (p.kind === 'wall') continue; // a piece of wall rises as far as it is told to (a parapet, a gable)
+    const o = idx[p.id],
+      room = rooms.find(r => levelOf(r, idx) === p.level && insideOf(r, o.x, o.y));
+    if (!room || room.vaulted) continue; // outdoors, or under the roof itself
+    const ceiling = ceilingOf(room, house);
+    if (p.z1 > ceiling + 0.02)
+      add(
+        p.id,
+        'object-above-ceiling',
+        `its top is at ${fmt(p.z1)} m, above the ceiling of ${room.id} (${fmt(ceiling)} m): check its z and its height`,
+        { other: room.id, dist: r3(p.z1 - ceiling) },
+      );
   }
 
   for (const d of list) {
