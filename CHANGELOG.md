@@ -6,6 +6,7 @@
 - `--version` prints the version of the package (`--version --json` as data).
 - 3D page: with no room picked, the panel speaks of photos only in a house that has some (the example house has none, and the demo promised them).
 - The answer of `move`, `resize` and `edge` names the right rooms in "a now cuts b" when an id has a `>` in it (a file edited by hand).
+- Releases: a tag publishes only when the CI of its commit passed, and the release's own test run has the browser, so no page test is skipped (0.3.0 to 0.3.2 went out with the CI of their commit red).
 - For contributors: issue forms, a pull request template and a code of conduct. `src/core.js` is now ten files by subject (items, fields, house settings, shapes, wall grid, roofs, edges, validate, summary, geo) that it gathers: what it exports is the same.
 
 ## [0.4.0] - 2026-12-30
