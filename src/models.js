@@ -270,6 +270,15 @@ export async function addModel(folder, src, key, opts = {}) {
   return { entry, missing };
 }
 
+/**
+ * Where the .glb of a model is: { rel, file }, `file` null when it leads out of the house. The catalog is a file
+ * anyone can edit, so only `models/<name>.glb` counts as a model, whatever it names: null for anything else.
+ */
+export function modelFile(folder, key, entry) {
+  const rel = String((entry && entry.file) || `models/${key}.glb`).replace(/\\/g, '/');
+  return /^models\/[^/]+\.glb$/i.test(rel) ? { rel, file: insideFolder(folder, rel) } : null;
+}
+
 /** Takes a model out of the catalog and deletes its .glb. */
 export function removeModel(folder, key) {
   const e = changeModels(folder, cat => {
@@ -278,9 +287,8 @@ export function removeModel(folder, key) {
     delete cat.models[key];
     return x;
   });
-  // the catalog is a file anyone can edit: only a model inside models/ of this house is deleted
-  const rel = String(e.file || `models/${key}.glb`).replace(/\\/g, '/'),
-    f = /^models\/[^/]+\.glb$/i.test(rel) ? insideFolder(folder, rel) : null;
+  // only a model inside models/ of this house is deleted
+  const f = (modelFile(folder, key, e) || {}).file;
   if (f && fs.existsSync(f)) fs.rmSync(f);
   return e;
 }

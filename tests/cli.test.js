@@ -18,6 +18,8 @@ const CLI = fileURLToPath(new URL('../bin/cli.js', import.meta.url));
 const EXAMPLE = fileURLToPath(new URL('./fixtures/small-house', import.meta.url));
 const SHOWCASE = fileURLToPath(new URL('../examples/example-house', import.meta.url));
 let tmp, dir;
+// the smallest JPEG: the static copy takes a photo only when it can take its metadata off
+const JPEG = Buffer.from('/9j/4AAQSkZJRgABAQAAAQABAAD/2gAIAQEAAD8AAQID/9k=', 'base64');
 const oldEnv = {};
 const copyOf = name => {
   const d = path.join(tmp, name);
@@ -336,6 +338,120 @@ test('export: SVG, DXF (not mirrored, with units, accents escaped) and a static 
   );
   // opened from disk, the page says it needs a web server
   assert.match(fs.readFileSync(path.join(site, 'plan.html'), 'utf8'), /id="st"[^>]*>This copy needs a web server/);
+});
+
+test('export --static: a file of the house never lands on a file of the copy, and names the person chose stay', async () => {
+  const d = copyOf('static-own'),
+    site = path.join(tmp, 'site-own');
+  // a catalog edited by hand: a "model" that is a script of the house, named as a page of the copy
+  fs.mkdirSync(path.join(d, 'models'), { recursive: true });
+  fs.writeFileSync(path.join(d, 'plan.js'), '/* from the house */');
+  fs.writeFileSync(path.join(d, 'models', 'ok.glb'), 'glTF-bytes');
+  fs.writeFileSync(
+    path.join(d, 'models', 'models.json'),
+    JSON.stringify({
+      format: 1,
+      models: { bad: { file: 'plan.js' }, ok: { file: 'models/ok.glb', source: 'made here' } },
+    }),
+  );
+  const sf = path.join(d, 'scenarios', 'current.json'),
+    c = JSON.parse(fs.readFileSync(sf, 'utf8'));
+  c.items.find(i => i.id === 'table').model = 'bad';
+  c.items.push({ id: 'chair', name: 'Chair', type: 'object', x: 7, y: 5, w: 0.5, h: 0.5, model: 'ok' });
+  fs.writeFileSync(sf, JSON.stringify(c));
+  // layers and materials called like the fields the copy leaves out
+  await runIn(d, 'house-set', 'layers.notes.name=Notes', 'layers.source.name=Source');
+  await runIn(d, 'material', 'note', '--color', '#aabbcc', '--name', 'Note paper');
+  await runIn(d, 'set', 'kitchen', 'notes=private words');
+  const r = await jsonIn(d, 'export', '--static', site);
+  assert.match(fs.readFileSync(path.join(site, 'plan.js'), 'utf8'), /^(?!\/\* from the house)/);
+  assert.ok(r.skipped.includes('model bad'), r.skipped.join(' | '));
+  assert.equal(fs.readFileSync(path.join(site, 'models', 'ok.glb'), 'utf8'), 'glTF-bytes');
+  // the catalog of the copy keeps where a model came from: its licence goes with it
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(site, 'models', 'models.json'), 'utf8')).models, {
+    ok: { file: 'models/ok.glb', source: 'made here' },
+  });
+  const h = JSON.parse(fs.readFileSync(path.join(site, 'house.json'), 'utf8'));
+  assert.deepEqual(Object.keys(h.layers).sort(), ['notes', 'source']);
+  assert.equal(h.materials.note.name, 'Note paper');
+  const out = JSON.parse(fs.readFileSync(path.join(site, 'scenarios', 'current.json'), 'utf8'));
+  assert.equal(out.items.find(i => i.id === 'kitchen').notes, undefined, 'the notes of an item stay out');
+
+  // exported again into the same folder: the earlier copy's own files go, and nothing else in the folder
+  fs.writeFileSync(path.join(site, 'CNAME'), 'example.org');
+  fs.writeFileSync(path.join(site, 'models', 'mine.glb'), 'not of the copy');
+  await runIn(d, 'set', 'chair', 'model=');
+  const again = await jsonIn(d, 'export', '--static', site);
+  assert.equal(again.replaced, true);
+  assert.equal(fs.existsSync(path.join(site, 'models', 'ok.glb')), false, 'no longer used: gone with the earlier copy');
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(site, 'models', 'models.json'), 'utf8')).models, {});
+  assert.equal(fs.readFileSync(path.join(site, 'CNAME'), 'utf8'), 'example.org');
+  assert.equal(fs.existsSync(path.join(site, 'models', 'mine.glb')), true);
+  const listed = JSON.parse(fs.readFileSync(path.join(site, 'static.json'), 'utf8')).files;
+  assert.ok(listed.includes('plan.html') && listed.includes('static.json') && !listed.includes('CNAME'));
+  for (const f of listed) assert.ok(fs.existsSync(path.join(site, f)), f);
+  // a folder that is not a copy is left alone
+  const other = path.join(tmp, 'not-a-copy');
+  fs.mkdirSync(other);
+  fs.writeFileSync(path.join(other, 'keep.txt'), 'mine');
+  await assert.rejects(runIn(d, 'export', '--static', other), /is not empty: export to a new folder/);
+  assert.deepEqual(fs.readdirSync(other), ['keep.txt']);
+});
+
+test('an overlay whose base is gone is listed as unreadable, and the rest of the house goes on', async () => {
+  const d = copyOf('lost-base');
+  await runIn(d, 'copy', 'reno', 'Renovation', '--overlay');
+  await runIn(d, 'copy', 'idea', 'Idea', '--scenario', 'reno');
+  await runIn(d, 'material', 'spare', '--color', '#112233');
+  const f = path.join(d, 'scenarios', 'reno.json'),
+    c = JSON.parse(fs.readFileSync(f, 'utf8'));
+  fs.writeFileSync(f, JSON.stringify({ ...c, base: 'gone' }));
+  const list = await jsonIn(d, 'scenarios');
+  assert.match(list.find(s => s.id === 'reno').error, /reno is an overlay and its base gone does not exist/);
+  assert.equal(list.find(s => s.id === 'idea').error, undefined);
+  await assert.rejects(runIn(d, 'summary', '--scenario', 'reno'), /reno is an overlay of gone, which does not exist/);
+  // the copy to share goes out without it
+  const site = path.join(tmp, 'site-lost-base');
+  await runIn(d, 'export', '--static', site);
+  assert.deepEqual(fs.readdirSync(path.join(site, 'scenarios')).sort(), ['current.json', 'idea.json']);
+  // whether it uses a finish or a model cannot be told: said, and --force goes ahead
+  await assert.rejects(runIn(d, 'material-remove', 'spare'), /cannot tell whether reno uses spare/);
+  assert.equal((await jsonIn(d, 'material-remove', 'spare', '--force')).ok, true);
+  await assert.rejects(runIn(d, 'model-remove', 'nothing'), /no model "nothing"/);
+});
+
+test('material-remove sees the finishes a scenario names in its own settings, and validate a missing one', async () => {
+  const d = copyOf('own-finish');
+  await runIn(d, 'copy', 'alt', 'Alternative');
+  await runIn(d, 'material', 'wood2', '--color', '#8a5a35');
+  await runIn(d, 'material', 'wood3', '--color', '#6a4a25');
+  await runIn(d, 'house-set', 'defaults.floors.living=wood2', '--in-scenario', '--scenario', 'alt');
+  await runIn(
+    d,
+    'fence-add',
+    'Front',
+    '--from',
+    '0,0',
+    '--to',
+    '5,0',
+    '--material',
+    'wood3',
+    '--in-scenario',
+    '--scenario',
+    'alt',
+  );
+  await assert.rejects(runIn(d, 'material-remove', 'wood2'), /wood2 is in use: alt\/defaults/);
+  await assert.rejects(runIn(d, 'material-remove', 'wood3'), /wood3 is in use: alt\/fences/);
+  // taken out all the same (a file edited by hand): validate names it
+  const hf = path.join(d, 'house.json'),
+    h = JSON.parse(fs.readFileSync(hf, 'utf8'));
+  delete h.materials.wood3;
+  fs.writeFileSync(hf, JSON.stringify(h));
+  const v = await jsonIn(d, 'validate', '--scenario', 'alt');
+  assert.ok(
+    v.some(p => p.code === 'material' && /fences "Front" has material "wood3", which is not in materials/.test(p.msg)),
+    JSON.stringify(v.map(p => p.msg)),
+  );
 });
 
 test('export --static reads only inside the house folder and writes only inside its own', async () => {
@@ -710,7 +826,7 @@ test('--if-version and --note on every kind of change; names like constructor fi
 test('a street or sidewalk of house.json takes photos by its id, and the static copy carries them', async () => {
   const d = copyOf('outside-photos'),
     site = path.join(tmp, 'site-outside');
-  fs.writeFileSync(path.join(d, 'photos', 'f-01.jpg'), 'jpeg');
+  fs.writeFileSync(path.join(d, 'photos', 'f-01.jpg'), JPEG);
   fs.writeFileSync(
     path.join(d, 'photos', 'photos.json'),
     JSON.stringify({ format: 1, photos: { 'f-01': { file: 'f-01.jpg' } } }),
@@ -746,7 +862,7 @@ test('geo puts the plan on the Earth, with Street View links; the static copy le
 test('the static copy takes only the photos on show and leaves the notes out', async () => {
   const d = copyOf('static-photos'),
     site = path.join(tmp, 'site-photos');
-  for (const f of ['f-01', 'f-02', 'f-03']) fs.writeFileSync(path.join(d, 'photos', f + '.jpg'), 'jpeg');
+  for (const f of ['f-01', 'f-02', 'f-03']) fs.writeFileSync(path.join(d, 'photos', f + '.jpg'), JPEG);
   fs.writeFileSync(
     path.join(d, 'photos', 'photos.json'),
     JSON.stringify({

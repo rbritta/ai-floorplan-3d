@@ -23,7 +23,8 @@ A page changes or removes an item only by saying which version of it it saw (`ba
 ## What files carry besides their content
 
 - **The aerial photo.** A photo from a drone or a phone says where it was taken (EXIF GPS), when and with what. `base` keeps the image without its metadata, and `export --static` takes it off again on the way out (also from an image put in `base/` by hand); an image whose metadata cannot be taken off is left out of the static copy.
-- **Photos.** `import` and `frames` make new JPEGs with ffmpeg, which carry no metadata of the original.
+- **Photos.** `import` and `frames` make new JPEGs with ffmpeg, which carry no metadata of the original. A photo put in `photos/` by hand keeps what it had; `export --static` takes the metadata off every photo and thumbnail on the way out, and leaves out one it cannot clean (not a JPEG, PNG or WebP), saying which.
+- **The static copy and the files of the house.** A house folder may come from someone else. In the copy, a model is only a `.glb` in `models/`, whatever the catalog names, and no file of the house (a photo, a model, a finish, the aerial photo) lands on a file of the copy itself (a page, a script, a catalog).
 - **The place on the Earth.** `geo` and the notes stay out of the static copy unless `--with-notes` asks for them.
 - **3D models.** `model-add` reads the file or fetches the address you give it, from this machine. The other files of a `.gltf` are read only from its own folder (or below), or from its own site without redirects: a model brought from elsewhere cannot pull another file of the machine into the house, nor make the machine fetch an address only it can reach (a service on localhost, a router) and pack the answer into the model. `model-remove` deletes only a `.glb` inside `models/`.
 

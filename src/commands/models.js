@@ -85,15 +85,32 @@ export default [
   {
     name: 'model-remove',
     group: 'House',
-    usage: 'model-remove <key>',
+    usage: 'model-remove <key> [--force]',
     help: 'takes a model out of the house (refused while an object of any scenario uses it)',
+    more: 'A scenario that cannot be read may use it: the removal is refused and names it; --force removes all the same.',
     args: [1, 1],
-    run: ({ args, house, out }) => {
+    options: { force: 'bool' },
+    run: ({ args, opts, house, out }) => {
       const H = house(),
-        users = [];
-      for (const s of H.scenarios())
-        for (const it of H.scenario(s.id).items) if (it.model === args[0]) users.push(`${s.id}:${it.id}`);
+        users = [],
+        blind = [];
+      if (!Object.hasOwn(readModels(H.folder).models, args[0])) throw fail(`no model "${args[0]}"`, 404);
+      for (const s of H.scenarios()) {
+        let c;
+        try {
+          c = H.scenario(s.id);
+        } catch {
+          blind.push(s.id);
+          continue;
+        }
+        for (const it of c.items) if (it.model === args[0]) users.push(`${s.id}:${it.id}`);
+      }
       if (users.length) throw fail(`${args[0]} is in use by ${users.join(', ')}: set <id> model= first`, 409);
+      if (blind.length && !opts.force)
+        throw fail(
+          `cannot tell whether ${blind.join(', ')} uses ${args[0]}: it cannot be read (see scenarios). --force removes the model all the same`,
+          409,
+        );
       removeModel(H.folder, args[0]);
       out(`model ${args[0]} removed`, { ok: true, removed: args[0] });
     },

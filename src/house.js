@@ -498,6 +498,27 @@ export function open(folder) {
           out.push({ id, name: id, version: 0, base: null, updated: null, error: e.message });
         }
       }
+      // an overlay stands on its base: when that one is gone or cannot be read (or the chain goes round), the
+      // overlay cannot be read either, and says so here instead of failing whoever goes through the list
+      const by = Object.fromEntries(out.map(s => [s.id, s]));
+      for (const s of out) {
+        if (!s.overlay || s.error) continue;
+        const seen = [s.id];
+        for (let b = s.base; ; b = by[b].base) {
+          const why = !b
+            ? 'it has no base'
+            : seen.includes(b)
+              ? `its base goes round (${[...seen, b].join(' → ')})`
+              : !by[b]
+                ? `its base ${b} does not exist`
+                : by[b].error
+                  ? `its base ${b} cannot be read`
+                  : null;
+          if (why) s.error = `scenario ${s.id} is an overlay and ${why}`;
+          if (why || !by[b].overlay) break;
+          seen.push(b);
+        }
+      }
       const first = api.defaultScenario();
       return out.sort((a, b) => (a.id === first ? -1 : b.id === first ? 1 : a.id.localeCompare(b.id)));
     },
@@ -513,6 +534,8 @@ export function open(folder) {
         // an overlay keeps only what it changes: its items are its base's, with its changes on top
         if (!c.base || c.base === id || seen.includes(c.base))
           throw fail(`scenario ${id} is an overlay with no base to go on (base: ${c.base || 'none'})`, 500);
+        if (!fs.existsSync(fileS(c.base)))
+          throw fail(`scenario ${id} is an overlay of ${c.base}, which does not exist`, 500);
         const b = api.scenario(c.base, [...seen, id]);
         c.overlayItems = c.items;
         c.items = applyOverlay(b.items, c.overlayItems);

@@ -70,6 +70,20 @@ export function validate(house, items) {
         'material',
       );
 
+  // what is drawn around and over the house names its finish too
+  for (const k of ['surroundings', 'fences', 'roofs'])
+    (Array.isArray(house && house[k]) ? house[k] : []).forEach((x, i) => {
+      for (const f of ['material', 'lining'])
+        if (materials && x && typeof x[f] === 'string' && x[f] && !Object.hasOwn(materials, x[f]))
+          add(
+            'warning',
+            null,
+            `house.json: ${k} ${x.name ? `"${x.name}"` : i + 1} has ${f} "${x[f]}", which is not in materials`,
+            'material',
+            { path: `${k}.${i}.${f}` },
+          );
+    });
+
   for (const r of items) {
     if (!r || typeof r !== 'object') {
       add('error', null, 'an item is not an object', 'item');

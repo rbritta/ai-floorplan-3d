@@ -30,7 +30,7 @@ import { heightOf, layerOf, turnOf } from './furniture.js';
 import { doorShape, drawnWallPaths, labelSvg, outlinePath, pieceSvg, placeLabels } from './drawing.js';
 import { ROOT, fail, insideFolder } from './house.js';
 import { readCatalog } from './photos.js';
-import { readModels } from './models.js';
+import { modelFile, readModels } from './models.js';
 import { withoutMetadata } from './image.js';
 
 /** The level asked for (the lowest when none), or an error listing the levels there are. */
@@ -321,16 +321,31 @@ const NEEDS_HTTP =
  */
 export function staticCopy(H, dir, { photos = true, allPhotos = false, notes = false } = {}) {
   const to = path.resolve(dir);
-  if (fs.existsSync(to) && fs.readdirSync(to).length) throw fail(`${to} is not empty`, 409);
-  const skipped = [];
+  let replaced = false;
+  if (fs.existsSync(to) && fs.readdirSync(to).length) {
+    // an earlier copy lists its own files (static.json): those go, and nothing else in the folder is touched
+    const old = earlierCopy(to);
+    if (!old)
+      throw fail(
+        `${to} is not empty: export to a new folder (only a copy that lists its own files, one made by this command from 0.5.0 on, is written over)`,
+        409,
+      );
+    for (const rel of old) fs.rmSync(path.join(to, rel), { force: true });
+    replaced = true;
+  }
+  const skipped = [],
+    written = [];
   const fromHouse = rel => insideFolder(H.folder, rel);
-  const clean = o => {
+  // the keys of these maps are names the person chose (a layer called "notes", a material called "source"): all stay
+  const NAMED = new Set(['materials', 'layers', 'photos']);
+  const clean = (o, names = false) => {
     if (notes || !o || typeof o !== 'object') return o;
-    if (Array.isArray(o)) return o.map(clean);
+    if (Array.isArray(o)) return o.map(v => clean(v));
     const out = {};
     for (const [k, v] of Object.entries(o))
       // geo is where the house is: private, like the notes
-      if (!['notes', 'note', 'origin', 'source', 'sha1', 'removedBecause', 'geo'].includes(k)) out[k] = clean(v);
+      if (names || !['notes', 'note', 'origin', 'source', 'sha1', 'removedBecause', 'geo'].includes(k))
+        out[k] = clean(v, !names && NAMED.has(k));
     return out;
   };
   const write = (rel, data) => {
@@ -338,8 +353,32 @@ export function staticCopy(H, dir, { photos = true, allPhotos = false, notes = f
     if (!f.startsWith(to + path.sep)) throw fail(`${rel} would land outside ${to}`);
     fs.mkdirSync(path.dirname(f), { recursive: true });
     fs.writeFileSync(f, data);
+    written.push(path.relative(to, f).split(path.sep).join('/'));
   };
   const copy = (from, rel) => write(rel, fs.readFileSync(from));
+  // a file of the house lands where the house says, and the house is a folder anyone may have edited: never where
+  // the copy keeps a file of its own (a page, a script, the catalogs)
+  const own = new Set(
+    [
+      ...APP_FILES,
+      ...SHARED_FILES,
+      'house.json',
+      'static.json',
+      'index.html',
+      'photos/photos.json',
+      'models/models.json',
+    ].map(f => f.toLowerCase()),
+  );
+  const fromHouseTo = (rel, data, what) => {
+    const k = rel.replace(/\\/g, '/').toLowerCase();
+    if (own.has(k) || /^(vendor|scenarios)\//.test(k)) {
+      skipped.push(`${what}: ${rel} is the name of a file of the copy itself`);
+      return false;
+    }
+    write(rel, data);
+    return true;
+  };
+  const NOT_AN_IMAGE = 'not a JPEG, PNG or WebP whose metadata can be taken off';
   for (const f of APP_FILES) {
     const text = fs.readFileSync(path.join(ROOT, 'app', f), 'utf8');
     write(
@@ -373,17 +412,6 @@ export function staticCopy(H, dir, { photos = true, allPhotos = false, notes = f
     }
     write(`scenarios/${s.id}.json`, JSON.stringify(clean(c), null, 1) + '\n');
   }
-  write(
-    'static.json',
-    JSON.stringify(
-      {
-        scenarios: list.map(s => ({ id: s.id, name: s.name, ...(s.overlay ? { base: s.base, overlay: true } : {}) })),
-        defaultScenario: H.defaultScenario(),
-      },
-      null,
-      1,
-    ) + '\n',
-  );
   let n = 0,
     left = 0;
   if (photos) {
@@ -392,37 +420,45 @@ export function staticCopy(H, dir, { photos = true, allPhotos = false, notes = f
     for (const [id, f] of Object.entries(cat.photos))
       if (allPhotos || (shown.has(id) && !(f.tags || []).includes('discard'))) out[id] = f;
       else left++;
-    write('photos/photos.json', JSON.stringify(clean({ format: cat.format, photos: out }), null, 1) + '\n');
     for (const [id, f] of Object.entries(out)) {
       const name = f.file || id + '.jpg',
         big = fromHouse('photos/' + name),
         small = fromHouse(`photos/thumbs/${id}.jpg`);
       if (!big || !isInnerPath(name)) {
         skipped.push(`photo ${id} (${name})`);
+        delete out[id];
         continue;
       }
+      // a photo says where and when it was taken (EXIF): only the picture goes out, as with the aerial photo. One
+      // that import or frames brought has none already; one put in photos/ by hand may
       if (fs.existsSync(big)) {
-        copy(big, 'photos/' + name);
+        const bytes = withoutMetadata(fs.readFileSync(big));
+        if (!bytes) skipped.push(`photo ${id} (${name}): ${NOT_AN_IMAGE}`);
+        if (!bytes || !fromHouseTo('photos/' + name, bytes, `photo ${id}`)) {
+          delete out[id];
+          continue;
+        }
         n++;
       }
-      if (small && fs.existsSync(small)) copy(small, `photos/thumbs/${id}.jpg`);
+      const thumb = small && fs.existsSync(small) ? withoutMetadata(fs.readFileSync(small)) : null;
+      if (thumb) fromHouseTo(`photos/thumbs/${id}.jpg`, thumb, `thumbnail of ${id}`);
     }
+    write('photos/photos.json', JSON.stringify(clean({ format: cat.format, photos: out }), null, 1) + '\n');
   }
   // the models the scenarios use, with their catalog (where each came from and its licence)
   const mc = readModels(H.folder).models,
     mout = {};
   for (const k of models) {
-    const e = mc[k],
-      f = e && isInnerPath(e.file || '') ? fromHouse(e.file) : null;
-    if (!f || !fs.existsSync(f)) {
-      skipped.push(`model ${k}`);
+    // only a .glb in models/ is a model, whatever the catalog names as its file
+    const at = mc[k] && modelFile(H.folder, k, mc[k]);
+    if (!at || !at.file || !fs.existsSync(at.file) || !fromHouseTo(at.rel, fs.readFileSync(at.file), `model ${k}`)) {
+      if (!skipped.some(s => s.startsWith(`model ${k}:`))) skipped.push(`model ${k}`);
       continue;
     }
-    copy(f, e.file);
-    mout[k] = e;
+    mout[k] = mc[k];
   }
-  if (Object.keys(mout).length)
-    write('models/models.json', JSON.stringify({ format: 1, models: mout }, null, 1) + '\n');
+  // written also when empty: the pages ask for it
+  write('models/models.json', JSON.stringify({ format: 1, models: mout }, null, 1) + '\n');
   // the pictures of the finishes, of the house and of its scenarios, with what they say of who took them left out
   const finishes = [H.house, ...list.map(s => H.scenario(s.id).house || {})].flatMap(h =>
     Object.values(h.materials || {}),
@@ -430,8 +466,8 @@ export function staticCopy(H, dir, { photos = true, allPhotos = false, notes = f
   for (const rel of new Set(finishes.map(m => m && m.image).filter(Boolean))) {
     const f = isInnerPath(rel) ? fromHouse(rel) : null,
       bytes = f && fs.existsSync(f) ? withoutMetadata(fs.readFileSync(f)) : null;
-    if (bytes) write(rel, bytes);
-    else skipped.push(`texture ${rel}`);
+    if (!bytes) skipped.push(`texture ${rel}`);
+    else fromHouseTo(rel, bytes, 'texture');
   }
   const img = H.house.baseImage && H.house.baseImage.file;
   if (img) {
@@ -440,13 +476,39 @@ export function staticCopy(H, dir, { photos = true, allPhotos = false, notes = f
     else if (fs.existsSync(f)) {
       // an aerial photo says where it was taken (EXIF GPS): only the picture goes out, with or without the notes
       const bytes = withoutMetadata(fs.readFileSync(f));
-      if (bytes) write(img, bytes);
-      else skipped.push(`baseImage (${img}): not a JPEG, PNG or WebP whose metadata can be taken off`);
+      if (!bytes) skipped.push(`baseImage (${img}): ${NOT_AN_IMAGE}`);
+      else fromHouseTo(img, bytes, 'baseImage');
     }
   }
   write(
     'index.html',
     `<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=plan.html"><a href="plan.html">Plan</a><p>${esc(NEEDS_HTTP)}</p>\n`,
   );
-  return { dir: to, scenarios: list.length, photos: n, photosLeftOut: left, notes: !!notes, skipped };
+  // last, with the list of every file of the copy: the next copy into this folder takes those away and no other
+  write(
+    'static.json',
+    JSON.stringify(
+      {
+        scenarios: list.map(s => ({ id: s.id, name: s.name, ...(s.overlay ? { base: s.base, overlay: true } : {}) })),
+        defaultScenario: H.defaultScenario(),
+        files: [...new Set([...written, 'static.json'])].sort(),
+      },
+      null,
+      1,
+    ) + '\n',
+  );
+  return { dir: to, scenarios: list.length, photos: n, photosLeftOut: left, notes: !!notes, skipped, replaced };
+}
+
+/** The files an earlier static copy in `dir` says are its own, or null when `dir` is not such a copy. */
+function earlierCopy(dir) {
+  let files;
+  try {
+    files = JSON.parse(fs.readFileSync(path.join(dir, 'static.json'), 'utf8')).files;
+  } catch {
+    return null;
+  }
+  return Array.isArray(files) && files.length && files.every(f => typeof f === 'string' && isInnerPath(f))
+    ? files
+    : null;
 }

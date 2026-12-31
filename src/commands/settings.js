@@ -279,31 +279,50 @@ export default [
     name: 'material-remove',
     group: 'House',
     writes: true,
-    usage: 'material-remove <key> [--in-scenario]',
+    usage: 'material-remove <key> [--in-scenario] [--force]',
     help: 'removes a finish nothing uses',
+    more:
+      'Looked for in the items and in the settings (defaults, fences, roofs, surroundings) of the house and of every\n' +
+      'scenario. A scenario that cannot be read may use it: the removal is refused and names it; --force removes all the same.',
     args: [1, 1],
-    options: { 'in-scenario': 'bool' },
+    options: { 'in-scenario': 'bool', force: 'bool' },
     run: ctx => {
       const key = ctx.args[0];
       const r = edit(ctx, (t, eff) => {
         if (!Object.hasOwn(eff.materials || {}, key)) throw fail(`no material ${key}`, 404);
-        const users = ctx
-          .house()
-          .scenarios()
-          .flatMap(s =>
-            ctx
-              .house()
-              .scenario(s.id)
-              .items.filter(it => wears(it, key))
-              .map(it => `${s.id}/${it.id}`),
+        const users = [],
+          blind = [];
+        // the settings that name a finish: the defaults and the lists drawn around the house
+        const inSettings = (h, at) => {
+          const d = (h && h.defaults) || {};
+          if (['wall', 'ceiling', 'beam'].some(k => d[k] === key) || Object.values(d.floors || {}).includes(key))
+            users.push(at + 'defaults');
+          for (const k of ['surroundings', 'fences', 'roofs'])
+            if (Array.isArray(h && h[k]) && h[k].some(x => x && (x.material === key || x.lining === key)))
+              users.push(at + k);
+        };
+        for (const s of ctx.house().scenarios()) {
+          let c;
+          try {
+            c = ctx.house().scenario(s.id);
+          } catch {
+            blind.push(s.id);
+            continue;
+          }
+          users.push(...c.items.filter(it => wears(it, key)).map(it => `${s.id}/${it.id}`));
+          // a scenario's own settings use finishes too
+          if (c.house) inSettings(c.house, `${s.id}/`);
+        }
+        inSettings(eff, '');
+        if (users.length) {
+          const u = [...new Set(users)];
+          throw fail(`${key} is in use: ${u.slice(0, 12).join(', ')}${u.length > 12 ? '...' : ''}`, 409);
+        }
+        if (blind.length && !ctx.opts.force)
+          throw fail(
+            `cannot tell whether ${blind.join(', ')} uses ${key}: it cannot be read (see scenarios). --force removes the finish all the same`,
+            409,
           );
-        const d = eff.defaults || {};
-        if (['wall', 'ceiling', 'beam'].some(k => d[k] === key) || Object.values(d.floors || {}).includes(key))
-          users.push('defaults');
-        for (const k of ['surroundings', 'fences', 'roofs'])
-          if ((eff[k] || []).some(x => x && (x.material === key || x.lining === key))) users.push(k);
-        if (users.length)
-          throw fail(`${key} is in use: ${users.slice(0, 12).join(', ')}${users.length > 12 ? '...' : ''}`, 409);
         if (ctx.opts['in-scenario']) t.materials = { ...(t.materials || {}), [key]: null };
         else delete t.materials[key];
       });

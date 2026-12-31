@@ -163,3 +163,32 @@ test('the static copy takes the aerial photo without its metadata, whoever put t
   assert.match(said.join('\n'), /left out .*baseImage \(base\/drawing\.gif\)/);
   assert.equal(fs.existsSync(path.join(tmp, 'site2', 'base', 'drawing.gif')), false);
 });
+
+test('the static copy takes every photo without its metadata, also one put in photos/ by hand', async () => {
+  const d = path.join(tmp, 'house-photos'),
+    site = path.join(tmp, 'site-photos');
+  fs.cpSync(FIXTURE, d, { recursive: true });
+  // photos put in the folder by hand
+  fs.mkdirSync(path.join(d, 'photos', 'thumbs'), { recursive: true });
+  fs.writeFileSync(path.join(d, 'photos', 'front.jpg'), jpeg());
+  fs.writeFileSync(path.join(d, 'photos', 'thumbs', 'front.jpg'), jpeg());
+  fs.writeFileSync(path.join(d, 'photos', 'side.jpg'), Buffer.concat([jpeg().subarray(0, 2), Buffer.alloc(30)]));
+  fs.writeFileSync(
+    path.join(d, 'photos', 'photos.json'),
+    JSON.stringify({ format: 1, photos: { front: { file: 'front.jpg' }, side: { file: 'side.jpg' } } }),
+  );
+  await main(['link', 'kitchen', 'front', 'side', '--folder', d], () => {});
+  const said = [];
+  await main(['export', '--static', site, '--folder', d], t => said.push(t));
+  for (const f of ['photos/front.jpg', 'photos/thumbs/front.jpg']) {
+    const out = fs.readFileSync(path.join(site, f));
+    assert.deepEqual([out.includes('GPS'), out.includes(Buffer.from(SCAN))], [false, true], f);
+  }
+  // one whose metadata cannot be taken off stays out, of the folder and of the catalog, and the answer says so
+  assert.equal(fs.existsSync(path.join(site, 'photos', 'side.jpg')), false);
+  assert.match(said.join('\n'), /1 photo\(s\) in/);
+  assert.match(said.join('\n'), /left out .*photo side \(side\.jpg\): not a JPEG, PNG or WebP/);
+  assert.deepEqual(Object.keys(JSON.parse(fs.readFileSync(path.join(site, 'photos', 'photos.json'), 'utf8')).photos), [
+    'front',
+  ]);
+});
