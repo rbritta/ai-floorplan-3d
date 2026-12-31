@@ -22,6 +22,7 @@
 - The answer of `move`, `resize` and `edge` names the right rooms in "a now cuts b" when an id has a `>` in it (a file edited by hand).
 - Releases: a tag publishes only when the CI of its commit passed, and the release's own test run has the browser, so no page test is skipped (0.3.0 to 0.3.2 went out with the CI of their commit red).
 - For contributors: issue forms, a pull request template and a code of conduct. `src/core.js` is now ten files by subject (items, fields, house settings, shapes, wall grid, roofs, edges, validate, summary, geo) that it gathers: what it exports is the same.
+- Windows: starting Chrome (for a picture, the glTF export, a video, and in the tests) no longer counts as a failed logon. Chrome 153 and later ask Windows, each time they start on a new profile, whether the account's password is blank; Windows counts the question as a wrong password, and locks the account after ten of them (the default of Windows 11). Ten pictures in a row were enough. The browser now starts on a temporary profile that already holds the answer, removed when it closes.
 
 ## [0.4.0] - 2026-12-30
 
