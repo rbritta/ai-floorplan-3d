@@ -80,6 +80,11 @@ test('xml: attributes, text, namespaces, entities and what is not XML', () => {
   const t0 = Date.now();
   assert.deepEqual(parseXml(`<a ${'x'.repeat(300000)} k="v"/>`).attrs, { k: 'v' });
   assert.ok(Date.now() - t0 < 3000, `a long tag took ${Date.now() - t0} ms`);
+  // and so are a great many declarations, with their own [ ... ] or not
+  assert.equal(parseXml('<!DOCTYPE a [ <!ELEMENT a ANY> <not-a-tag> ]><!x><a>t</a>').text, 't');
+  const t1 = Date.now();
+  assert.equal(parseXml(`${'<!x>'.repeat(500000)}<a k="v"/>`).attrs.k, 'v');
+  assert.ok(Date.now() - t1 < 3000, `many declarations took ${Date.now() - t1} ms`);
 });
 
 test('pictures: PNG, BMP, TGA and GIF decoded; colours, transparency and size of what the pages get', () => {

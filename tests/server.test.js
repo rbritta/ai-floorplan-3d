@@ -231,6 +231,22 @@ test('an error sent to the page holds no folder of this machine, also one with a
     withoutPaths(`no ${path.join(os.homedir(), 'x y', 'f.json')}`),
     new RegExp(path.basename(os.homedir())),
   );
+  // a folder whose name begins with the name of a known one is another folder: none of its name is cut away, and
+  // its parents go like those of any path
+  const old = path.join(path.dirname(house), 'beach old', 'x.json');
+  assert.equal(withoutPaths(`no house.json in ${old}`, [house]), `no house.json in beach old${path.sep}x.json`);
+  assert.equal(withoutPaths('no /srv/homes and/or /srv/h2/x.json', ['/srv/h']), 'no homes and/or h2/x.json');
+  assert.equal(withoutPaths(`no ${house}.bak${path.sep}x.json`, [house]), `no beach.bak${path.sep}x.json`);
+  // the known folder itself, whatever comes after it, goes whole
+  for (const [after, left] of [
+    ['', ''],
+    [' is not empty', ' is not empty'],
+    ["' was not found", "' was not found"],
+    [': not a folder', ': not a folder'],
+    ['. Try again', '. Try again'],
+    [path.sep, ''],
+  ])
+    assert.equal(withoutPaths(`at ${house}${after}`, [house]), `at ${left}`, after);
   // what is not a path stays as it was
   assert.equal(withoutPaths('room nowhere does not exist (1/2)'), 'room nowhere does not exist (1/2)');
 });

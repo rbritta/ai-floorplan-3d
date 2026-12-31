@@ -34,6 +34,20 @@ export const COLOR = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i;
 export const isDoor = item => !!item && item.type === 'door';
 export const isWindow = item => !!item && item.type === 'window';
 export const isObject = item => !!item && item.type === 'object';
+
+// stairs, a ladder, a lift or a ramp, by the word in its id or its name, in the languages a drawing comes in
+// (accents are taken off before it is read). Whole words: a trampoline is not a ramp
+const WAY_UP_WORDS =
+  /(^|[^a-z])(stairs?|staircase|stairway|stairwell|steps|ladder|lift|elevator|escalator|ramp|escadas?|degraus|rampa|elevador|escaleras?|ascensor|treppe|leiter|aufzug|escaliers?|echelle|ascenseur|scala|ascensore)([^a-z]|$)/;
+/** Whether an item is named for something that goes from one floor to another. */
+export const namedWayUp = item =>
+  !!item &&
+  WAY_UP_WORDS.test(
+    `${item.id || ''} ${item.name || ''}`
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase(),
+  );
 export const isOpening = item => isDoor(item) || isWindow(item);
 /** A wall drawn as an item of its own, from one point to another. */
 export const isWall = item => !!item && item.type === 'wall';

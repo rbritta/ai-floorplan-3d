@@ -30,6 +30,7 @@ export {
   esc,
   index,
   levelOf,
+  namedWayUp,
   levels,
   suggest,
 } from './items.js';

@@ -448,8 +448,110 @@ test('validate: codes, a wall running into a door, storeys', () => {
   const ladder = { id: 'l', name: 'l', type: 'object', kind: 'steps', x: 2, y: 2, w: 1, h: 2, height: 3, level: -3 };
   assert.deepEqual(codes([room('a', 1, 1, 5, 5), way[0], cellar, ladder]), ['c no-way-in']);
   assert.deepEqual(codes([room('a', 1, 1, 5, 5), way[0], cellar, ladder, down]), []);
-  // a door taller than the ceiling of a room it leads to
+  // the ground floor is still checked against what is under it: a cellar whose ceiling comes up into it (level -1,
+  // ceiling 3) is told, one that ends under it is not, and a ground floor wider than its cellar floats on nothing
+  const low = room('c', 1, 1, 5, 5, { level: -1 });
+  assert.deepEqual(codes([room('a', 1, 1, 5, 5), way[0], low, { ...ladder, level: -1 }, { ...down, level: -1 }]), [
+    'a level-cut',
+  ]);
+  const wide = room('a', 1, 1, 9, 9);
+  assert.deepEqual(codes([wide, way[0], cellar, ladder, down]), []);
+  // a floor drawn a little under 0 is the ground floor all the same, and the floor above it is the upper one
+  const sunk = [
+    room('a', 1, 1, 5, 5, { level: -0.1 }),
+    { ...way[0], level: -0.1 },
+    room('u', 1, 1, 5, 5, { level: 2.9 }),
+    room('v', 5, 1, 9, 5, { level: 2.9 }),
+    { id: 'i', name: 'i', type: 'door', x: 5, y: 3, w: 0.8, rot: 90, level: 2.9 },
+    { ...ladder, level: -0.1 },
+  ];
+  assert.deepEqual(
+    codes(sunk).filter(c => !/floating/.test(c)),
+    [],
+  );
+  // a house wholly below the street has its highest level for ground
+  assert.deepEqual(codes([room('a', 1, 1, 5, 5, { level: -3 }), { ...way[0], level: -3 }]), []);
+  assert.deepEqual(
+    codes([
+      room('a', 1, 1, 5, 5, { level: -3 }),
+      { ...way[0], level: -3 },
+      room('d', 1, 1, 5, 5, { level: -6 }),
+      { ...ladder, level: -6 },
+    ]),
+    ['d no-way-in'],
+  );
+  // on a slope the house is entered from below: the hall at -3 has the front door, and the rooms at 0 are reached
+  // from inside, like an upper floor. Without that door below, level 0 is where the way in is missed
+  const slope = [
+    room('h', 1, 1, 5, 5, { level: -3 }),
+    room('a', 1, 1, 5, 5),
+    room('b', 5, 1, 9, 5),
+    { id: 'i', name: 'i', type: 'door', x: 5, y: 3, w: 0.8, rot: 90 },
+    { ...ladder, level: -3 },
+  ];
+  assert.deepEqual(codes([...slope, { ...way[0], level: -3 }]), []);
+  assert.deepEqual(codes(slope).sort(), ['a no-way-in', 'b no-way-in', 'h no-way-in']);
+
+  // two floors and nothing to go up by: what counts is a piece of kind steps or named for it, tall enough, on the plan
+  const two = [room('a', 1, 1, 5, 5), way[0], room('u', 1, 1, 5, 5, { level: 3 })],
+    piece = (name, more = {}) => ({ id: 'p', name, type: 'object', x: 2, y: 2, w: 1, h: 2, height: 3, ...more }),
+    wayUp = o => !codes([...two, o]).includes('null no-stairs');
+  assert.ok(!wayUp({ ...piece('Sofa'), height: 0.8 }));
+  for (const name of [
+    'Staircase',
+    'Stairs',
+    'Spiral stairs',
+    'Escada',
+    'Escalera',
+    'Treppe',
+    'Escalier',
+    'Scala a chiocciola',
+    'Leiter',
+    'Aufzug',
+    'Ascensor',
+    '\u00c9chelle',
+    'Escalator',
+    'Degraus',
+    'Elevator',
+    'Service lift',
+    'Access ramp',
+  ])
+    assert.ok(wayUp(piece(name)), name);
+  assert.ok(wayUp({ ...piece('p'), kind: 'steps' }), 'kind steps');
+  assert.ok(wayUp({ ...piece('p'), kind: 'steps', height: 1.8 }), 'most of the rise');
+  for (const [name, height] of [
+    ['Trampoline', 3],
+    ['Forklift toy', 3],
+    ['Doorsteps mat', 3],
+    ['Weightlifting bench', 3],
+    ['Lift-top coffee table', 0.45],
+    ['Ladder shelf', 1.4],
+    ['Under-stairs cabinet', 0.9],
+    ['Stair light', 0.3],
+    ['Ramp for the dog', 0.4],
+  ])
+    assert.ok(!wayUp(piece(name, { height })), name);
+  assert.ok(!wayUp({ ...piece('step'), kind: 'steps', height: 0.34 }), 'the steps at the front door');
+  assert.ok(!wayUp({ ...piece('Staircase'), onPlan: false }), 'stairs taken off the plan');
+  // a stairwell drawn as a room
+  assert.ok(wayUp({ ...room('s', 5, 1, 7, 5), name: 'Stairs', type: 'circulation' }));
+  assert.ok(!wayUp({ ...room('s', 5, 1, 7, 5), name: 'Hall', type: 'circulation' }));
+  // a room one step down (a sunken living room) is on the same floor: one steps into it
+  const step = [room('a', 1, 1, 5, 5), way[0], room('u', 5, 1, 9, 5, { level: -0.18 })];
+  assert.ok(!codes(step).includes('null no-stairs'), codes(step).join());
+  assert.ok(codes([step[0], step[1], room('u', 5, 1, 9, 5, { level: -0.3 })]).includes('null no-stairs'));
+  // a split level: the rise is 90 cm, and four steps are the stairs
+  const split = [room('a', 1, 1, 5, 5), way[0], room('u', 5, 1, 9, 5, { level: 0.9 })];
+  assert.ok(codes(split).includes('null no-stairs'));
+  assert.ok(!codes([...split, { ...piece('p'), kind: 'steps', height: 0.7 }]).includes('null no-stairs'));
+
+  // a door taller than the ceiling of a room it leads to: the lower of the two rooms, and not one open to the roof
   assert.deepEqual(codes([room('a', 1, 1, 5, 5), { ...way[0], height: 5 }]), ['e door-top']);
+  const inner = { id: 'i', name: 'i', type: 'door', x: 5, y: 3, w: 0.8, rot: 90, height: 2.6 },
+    pair = more => [room('a', 1, 1, 5, 5), room('b', 5, 1, 9, 5, more), way[0], inner];
+  assert.deepEqual(codes(pair({})), []);
+  assert.deepEqual(codes(pair({ ceilingHeight: 2.4 })), ['i door-top']);
+  assert.deepEqual(codes(pair({ ceilingHeight: 2.4, vaulted: true })), []);
   assert.deepEqual(codes([room('a', 1, 1, 5, 5, { ceilingHeight: 2.2 }), way[0]]), []);
   assert.deepEqual(codes([room('a', 1, 1, 5, 5, { ceilingHeight: 2.2 }), { ...way[0], opens: 'pivot' }]), [
     'e door-top',

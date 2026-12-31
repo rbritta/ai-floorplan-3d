@@ -19,6 +19,7 @@ import {
   isWall,
   isWindow,
   levelOf,
+  namedWayUp,
   onPlan,
   openingPlace,
   r3,
@@ -234,6 +235,9 @@ function cellRect(c) {
   };
 }
 
+/** A plain box from the floor that passes the ceiling by this much is a chimney or a shaft, not a mistake. */
+const THROUGH = 0.5;
+
 /**
  * What is wrong with where the furniture stands: [{ level: 'warning', id, code, msg, ...numbers }], in the shape of
  * core's `validate`, which reports the items this leaves out (no id, no position). Pieces of one group are not tested
@@ -295,11 +299,16 @@ export function fitProblems(house, items) {
     .filter(r => isRoom(r) && onPlan(r) && [r.x, r.y, r.w, r.h].every(Number.isFinite))
     .sort((a, b) => a.w * a.h - b.w * b.h);
   for (const p of solids) {
-    if (p.kind === 'wall') continue; // a piece of wall rises as far as it is told to (a parapet, a gable)
-    const o = idx[p.id],
-      room = rooms.find(r => levelOf(r, idx) === p.level && insideOf(r, o.x, o.y));
+    const o = idx[p.id];
+    // a piece of wall rises as far as it is told to (a parapet, a gable), and stairs go on to the floor above
+    if (p.kind === 'wall' || p.kind === 'steps' || namedWayUp(o)) continue;
+    const room = rooms.find(r => levelOf(r, idx) === p.level && insideOf(r, o.x, o.y));
     if (!room || room.vaulted) continue; // outdoors, or under the roof itself
     const ceiling = ceilingOf(room, house);
+    // what stands on the slab or on the roof (a water tank) is over the room, not in it
+    if (p.z0 >= ceiling - 0.02) continue;
+    // a plain box that rises from the floor to well past the ceiling goes through it on purpose: a chimney, a shaft
+    if ((!o.kind || o.kind === 'box') && p.z0 <= 0.02 && p.z1 >= ceiling + THROUGH) continue;
     if (p.z1 > ceiling + 0.02)
       add(
         p.id,

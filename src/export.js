@@ -29,7 +29,7 @@ import {
 } from './core.js';
 import { heightOf, layerOf, turnOf } from './furniture.js';
 import { doorShape, drawnWallPaths, labelSvg, outlinePath, pieceSvg, placeLabels } from './drawing.js';
-import { ROOT, fail, insideFolder } from './house.js';
+import { ROOT, fail, insideFolder, retry } from './house.js';
 import { readCatalog } from './photos.js';
 import { modelFile, readModels } from './models.js';
 import { withoutMetadata } from './image.js';
@@ -324,6 +324,28 @@ const APP_FILES = ['plan.html', '3d.html', 'plan.js', '3d.js', 'data.js', 'strin
 const NEEDS_HTTP =
   'This copy needs a web server: run "npx serve" in its folder and open the address it shows (opening the file from disk does not work).';
 
+// where a copy is made, inside its folder, before its files take their places
+const STAGE = '.floorplan3d-copy';
+/** Whether two names are one file on this disk (it may not tell upper case from lower). */
+const sameFile = (a, b) => {
+  try {
+    const [x, y] = [a, b].map(f => fs.statSync(f, { bigint: true }));
+    return x.dev === y.dev && x.ino === y.ino;
+  } catch {
+    return false;
+  }
+};
+/** Takes away the folders under `dir`, itself included, that hold no file. */
+function pruneEmpty(dir) {
+  try {
+    for (const e of fs.readdirSync(dir, { withFileTypes: true }))
+      if (e.isDirectory()) pruneEmpty(path.join(dir, e.name));
+    fs.rmdirSync(dir);
+  } catch {
+    // something is in it, or it is not there: it stays as it is
+  }
+}
+
 /**
  * A folder with the pages, the house and its scenarios, for any static web host (GitHub Pages, a folder served by
  * `npx serve`). It opens read-only; ?edit=1 lets a visitor change their own copy, kept in their browser.
@@ -331,21 +353,81 @@ const NEEDS_HTTP =
  * `dir` are written: a photo or an aerial photo whose path leaves its folder is left out and reported.
  * It is meant to be shared: by default only the photos shown on some item go, without the ones tagged "discard", and
  * notes, photo sources and change notes stay out. `allPhotos` and `notes` put them in.
+ * The copy is made whole in a folder of its own inside `dir` and only then put in place: one that cannot be made
+ * leaves `dir` as it was, the earlier copy with it.
  */
-export function staticCopy(H, dir, { photos = true, allPhotos = false, notes = false } = {}) {
-  const to = path.resolve(dir);
-  let replaced = false;
-  if (fs.existsSync(to) && fs.readdirSync(to).length) {
-    // an earlier copy lists its own files (static.json): those go, and nothing else in the folder is touched
-    const old = earlierCopy(to);
+export function staticCopy(H, dir, options = {}) {
+  const to = path.resolve(dir),
+    stage = path.join(to, STAGE);
+  // an earlier copy lists its own files (static.json): those are written over or go, and nothing else in the folder
+  // is touched. What a copy that was cut short left of its making is not something else
+  let old = null;
+  if (fs.existsSync(to) && fs.readdirSync(to).some(n => n !== STAGE)) {
+    old = earlierCopy(to);
     if (!old)
       throw fail(
         `${to} is not empty: export to a new folder (only a copy that lists its own files, one made by this command from 0.5.0 on, is written over)`,
         409,
       );
-    for (const rel of old) fs.rmSync(path.join(to, rel), { force: true });
-    replaced = true;
   }
+  fs.rmSync(stage, { recursive: true, force: true });
+  const had = fs.existsSync(to);
+  let done = false;
+  try {
+    const made = makeCopy(H, stage, options);
+    putInPlace(stage, to, made.files, old || []);
+    done = true;
+    return { dir: to, ...made.report, replaced: !!old };
+  } finally {
+    fs.rmSync(stage, { recursive: true, force: true });
+    // a folder made for a copy that did not come to be does not stay behind, empty
+    if (!done && !had) pruneEmpty(to);
+  }
+}
+
+/**
+ * The files made in `stage` take their places in `to`, static.json (the list of them) last; then what the earlier
+ * copy had and this one does not goes. A file in `to` that the earlier copy does not list is somebody's: nothing is
+ * moved, and the error names it.
+ */
+function putInPlace(stage, to, files, old) {
+  const was = new Set(old),
+    ofOld = rel =>
+      was.has(rel) ||
+      old.some(o => o.toLowerCase() === rel.toLowerCase() && sameFile(path.join(to, o), path.join(to, rel))),
+    theirs = files.filter(rel => fs.existsSync(path.join(to, rel)) && !ofOld(rel));
+  if (theirs.length)
+    throw fail(
+      `${to} has ${theirs.length > 1 ? 'files' : 'a file'} that ${old.length ? 'the copy in it does not list' : 'no copy put there'}, where this copy puts one of its own (${theirs.join(', ')}): move ${theirs.length > 1 ? 'them' : 'it'} away, or export to a new folder`,
+      409,
+    );
+  const moved = [];
+  try {
+    for (const rel of [...files.filter(f => f !== 'static.json'), 'static.json']) {
+      const at = path.join(to, rel);
+      fs.mkdirSync(path.dirname(at), { recursive: true });
+      // Windows refuses for a moment while the file there is being read (a web server showing the earlier copy)
+      retry(() => fs.renameSync(path.join(stage, rel), at));
+      moved.push(rel);
+    }
+  } catch (e) {
+    // the list of the earlier copy is still the one in the folder: what is new and not on it goes, or the next
+    // export would take it for somebody's file and stop
+    for (const rel of moved) if (!ofOld(rel)) fs.rmSync(path.join(to, rel), { force: true });
+    for (const d of new Set(moved.map(rel => rel.split('/')[0]))) pruneEmpty(path.join(to, d));
+    throw e;
+  }
+  const now = new Set(files);
+  for (const rel of old)
+    if (
+      !now.has(rel) &&
+      !files.some(f => f.toLowerCase() === rel.toLowerCase() && sameFile(path.join(to, f), path.join(to, rel)))
+    )
+      fs.rmSync(path.join(to, rel), { force: true });
+}
+
+/** Makes the files of a static copy in `to`, an empty folder of its own: { files, report }. */
+function makeCopy(H, to, { photos = true, allPhotos = false, notes = false }) {
   const skipped = [],
     written = [];
   const fromHouse = rel => insideFolder(H.folder, rel);
@@ -366,7 +448,8 @@ export function staticCopy(H, dir, { photos = true, allPhotos = false, notes = f
     if (!f.startsWith(to + path.sep)) throw fail(`${rel} would land outside ${to}`);
     fs.mkdirSync(path.dirname(f), { recursive: true });
     fs.writeFileSync(f, data);
-    written.push(path.relative(to, f).split(path.sep).join('/'));
+    const name = path.relative(to, f).split(path.sep).join('/');
+    if (!written.includes(name)) written.push(name);
   };
   const copy = (from, rel) => write(rel, fs.readFileSync(from));
   // a file of the house lands where the house says, and the house is a folder anyone may have edited: never where
@@ -382,10 +465,27 @@ export function staticCopy(H, dir, { photos = true, allPhotos = false, notes = f
       'models/models.json',
     ].map(f => f.toLowerCase()),
   );
+  // the files of the copy that are written after the ones of the house are there from the start, empty: a name of
+  // the house that the disk takes for one of them (see below) finds it taken
+  for (const f of ['index.html', 'static.json', 'models/models.json', ...(photos ? ['photos/photos.json'] : [])])
+    write(f, '');
   const fromHouseTo = (rel, data, what) => {
-    const k = rel.replace(/\\/g, '/').toLowerCase();
+    const parts = rel.replace(/\\/g, '/').split('/'),
+      k = parts.join('/').toLowerCase();
     if (own.has(k) || /^(vendor|scenarios)\//.test(k)) {
       skipped.push(`${what}: ${rel} is the name of a file of the copy itself`);
+      return false;
+    }
+    // nor where the disk has another file of the copy under that name: Windows takes "plan.html." and
+    // "plan.html::$DATA" for plan.html, and an upper case for a lower one. The same bytes under the same name are
+    // one file named twice (a photo that is also the picture of a finish)
+    const at = path.resolve(to, rel),
+      inTheWay = parts
+        .slice(0, -1)
+        .some((_, i) => fs.statSync(path.resolve(to, ...parts.slice(0, i + 1)), { throwIfNoEntry: false })?.isFile());
+    if (!inTheWay && written.includes(parts.join('/')) && fs.readFileSync(at).equals(data)) return true;
+    if (inTheWay || fs.existsSync(at) || (process.platform === 'win32' && rel.includes(':'))) {
+      skipped.push(`${what}: ${rel} is taken on this disk for another file of the copy`);
       return false;
     }
     write(rel, data);
@@ -413,9 +513,13 @@ export function staticCopy(H, dir, { photos = true, allPhotos = false, notes = f
     copy(path.join(ROOT, 'app', 'vendor', f), 'vendor/' + f);
   for (const f of SHARED_FILES) copy(path.join(ROOT, 'src', f), f);
   write('house.json', JSON.stringify(clean(H.house), null, 1) + '\n');
-  const list = H.scenarios().filter(s => !s.error),
+  // a scenario that cannot be read stays out, and is said; the copy opens on the default one, or on the first it has
+  const every = H.scenarios(),
+    list = every.filter(s => !s.error),
     shown = new Set(),
     models = new Set();
+  for (const s of every) if (s.error) skipped.push(`scenario ${s.id} (it cannot be read)`);
+  if (!list.length) throw fail('no scenario of this house can be read: there is nothing to make a copy of', 409);
   // photos of the streets and sidewalks (house.json surroundings) go too
   for (const g of H.house.surroundings || []) for (const f of g.photos || []) shown.add(f);
   for (const s of list) {
@@ -505,14 +609,17 @@ export function staticCopy(H, dir, { photos = true, allPhotos = false, notes = f
     JSON.stringify(
       {
         scenarios: list.map(s => ({ id: s.id, name: s.name, ...(s.overlay ? { base: s.base, overlay: true } : {}) })),
-        defaultScenario: H.defaultScenario(),
-        files: [...new Set([...written, 'static.json'])].sort(),
+        defaultScenario: (list.find(s => s.id === H.defaultScenario()) || list[0]).id,
+        files: [...written].sort(),
       },
       null,
       1,
     ) + '\n',
   );
-  return { dir: to, scenarios: list.length, photos: n, photosLeftOut: left, notes: !!notes, skipped, replaced };
+  return {
+    files: written,
+    report: { scenarios: list.length, photos: n, photosLeftOut: left, notes: !!notes, skipped },
+  };
 }
 
 /** The files an earlier static copy in `dir` says are its own, or null when `dir` is not such a copy. */

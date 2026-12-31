@@ -85,6 +85,9 @@ test('a .gltf with its .bin next to it is packed into one .glb', async () => {
   inline.json.buffers[0].uri = `data:application/octet-stream;base64,${inline.bin.toString('base64')}`;
   fs.writeFileSync(path.join(d, 'inline.gltf'), JSON.stringify(inline.json));
   assert.deepEqual((await loadModel(path.join(d, 'inline.gltf'))).bin.subarray(0, inline.bin.length), inline.bin);
+  // one saved with a byte order mark (an editor on Windows) is the same file
+  fs.writeFileSync(path.join(d, 'marked.gltf'), '\uFEFF' + JSON.stringify(inline.json));
+  near(bounds((await loadModel(path.join(d, 'marked.gltf'))).json).flat(), [0, 0, 0, 1, 1, 1]);
   await assert.rejects(loadModel(path.join(d, 'missing.glb')), /no such file/);
   // its files stay next to it: not another file of the machine
   const out = box([0, 0, 0], [1, 1, 1]);
@@ -126,6 +129,10 @@ test('model-add, models, place a model at its real size, validate, model-remove'
   const glb = readGlb(fs.readFileSync(path.join(d, 'models', 'car-test.glb')));
   near(bounds(glb.json).flat(), [-0.9, 0, -2, 0.9, 1.4, 2], 'saved normalised');
   assert.match((await run('models')).out, /car-test\s+1\.8 × 4\.0 × 1\.4\s+car\s+licence\?/);
+  // the catalog edited by hand and saved with a byte order mark reads like any other
+  const cf = path.join(d, 'models', 'models.json');
+  fs.writeFileSync(cf, '\uFEFF' + fs.readFileSync(cf, 'utf8'));
+  assert.match((await run('models')).out, /car-test\s+1\.8 × 4\.0 × 1\.4/);
   // place takes the size of the model; the object keeps its kind for the plan
   const room = JSON.parse((await run('summary', '--json')).out).rooms.find(r => Math.max(...r.inside) >= 4.5);
   assert.ok(room, 'a room long enough for the car');
@@ -195,6 +202,21 @@ test('an address that stops answering is not waited for, and one that never ends
     open.add(res);
     if (req.url === '/silent.glb') return; // never answers
     if (req.url === '/starts.glb') return void res.write('glTF'); // begins, then says nothing more
+    if (req.url === '/slow.glb') {
+      // a model that comes a piece every 150 ms, for longer than the wait: slow, and alive all the time
+      const m = box([0, 0, 0], [1, 2, 3]),
+        bytes = writeGlb(m.json, m.bin),
+        step = Math.ceil(bytes.length / 8);
+      res.writeHead(200, { 'content-type': 'model/gltf-binary' });
+      let k = 0;
+      const next = () => {
+        if (res.destroyed) return;
+        res.write(bytes.subarray(k * step, (k + 1) * step));
+        if (++k < 8) setTimeout(next, 150);
+        else res.end();
+      };
+      return void next();
+    }
     // no size said, and more bytes than a model may have
     res.writeHead(200, { 'content-type': 'model/gltf-binary' });
     const piece = Buffer.alloc(4 * 1024 * 1024);
@@ -218,6 +240,10 @@ test('an address that stops answering is not waited for, and one that never ends
     await assert.rejects(loadModel(at('/silent.glb')), /nothing came for 0\.4 s/);
     await assert.rejects(loadModel(at('/starts.glb')), /nothing came for 0\.4 s/);
     assert.ok(Date.now() - t0 < 5000, 'neither was waited for');
+    // the wait is for nothing coming, not for the whole model: each piece that comes starts it again
+    const t1 = Date.now();
+    near(bounds((await loadModel(at('/slow.glb'))).json)[1], [1, 2, 3], 'the slow model, whole');
+    assert.ok(Date.now() - t1 > 800, 'it took longer than the wait');
     process.env.FLOORPLAN3D_FETCH_WAIT = '20';
     const heap = process.memoryUsage().arrayBuffers;
     await assert.rejects(loadModel(at('/endless.glb')), /more than 60 MB/);
@@ -240,7 +266,29 @@ test('a model in whole numbers is measured in metres; a .glb with no mesh, or wi
     [2, 2, 1],
     'the size of a quantized box',
   );
-  // as plain numbers they are what they say
+  // each whole-number type has its own top: bytes 127, unsigned bytes 255, unsigned shorts 65535
+  for (const [type, top] of [
+    [5120, 127],
+    [5121, 255],
+    [5123, 65535],
+  ]) {
+    const b = box([0, 0, 0], [top, top, (top + 1) / 4]);
+    Object.assign(b.json.accessors[0], { componentType: type, normalized: true });
+    near(bounds(b.json)[1], [1, 1, (top + 1) / 4 / top], `type ${type}`);
+  }
+  // the lowest whole number of a signed type is one below minus its top: it stands for -1, not for less
+  for (const [type, low] of [
+    [5120, -128],
+    [5122, -32768],
+  ]) {
+    const b = box([low, low, low], [0, 0, 0]);
+    Object.assign(b.json.accessors[0], { componentType: type, normalized: true });
+    assert.deepEqual(bounds(b.json)[0], [-1, -1, -1], `type ${type}`);
+  }
+  // whole numbers that are not said to stand for -1 to 1 are what they say, like any other
+  const plain = box([0, 0, 0], [300, 200, 100]);
+  plain.json.accessors[0].componentType = 5123;
+  near(bounds(plain.json)[1], [300, 200, 100], 'whole numbers as they are');
   near(bounds(box([0, 0, 0], [3, 2, 1]).json)[1], [3, 2, 1], 'a box in metres');
   const d = path.join(tmp, 'odd');
   fs.mkdirSync(d);

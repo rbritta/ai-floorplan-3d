@@ -120,6 +120,13 @@ test('a JPEG keeps its picture, its colours and which way up it is; where and wh
   assert.deepEqual(pixelSize(jpeg()), { width: 10, height: 20 });
   assert.deepEqual(pixelSize(out), { width: 10, height: 20 });
   assert.deepEqual(pixelSize(jpeg({ turn: 3 })), { width: 20, height: 10 }, 'upside down keeps its sides');
+  // each of the eight ways up: the four that lie on a side (5 to 8) swap the sides, the other four keep them
+  for (const turn of [1, 2, 3, 4, 5, 6, 7, 8])
+    assert.deepEqual(
+      pixelSize(jpeg({ turn })),
+      turn >= 5 ? { width: 10, height: 20 } : { width: 20, height: 10 },
+      `orientation ${turn}`,
+    );
   assert.deepEqual(pixelSize(withoutMetadata(jpeg({ turn: 1 }))), { width: 20, height: 10 });
 });
 

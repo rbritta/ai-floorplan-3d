@@ -658,9 +658,33 @@ export function build(house, items, level = 0, { roofless = false } = {}) {
         w = c - a - cut('x-') - cut('x+'),
         h = e - b - cut('y-') - cut('y+');
       // a drawn wall standing in the room (the thicker wall of the room beside it, drawn by hand) takes floor the
-      // worked-out walls know nothing of: the tape then reads less than this, so no measure is given. A cell along
-      // two of its sides is what a room off the grid loses anyway
-      if (drawnWalls.length && mine[i] * S * S < w * h - 2 * S * (w + h)) return [r.id, null];
+      // worked-out walls know nothing of: the tape then reads less than this, so no measure is given. It is looked
+      // for where the tape goes, a cell and a half in from each face (a room off the grid has a cell of wall there
+      // at most), and by the floor it takes (a cell along two sides is what such a room loses anyway)
+      if (drawnWalls.length) {
+        const d = 1.5 * S,
+          [fa, fb, fc, fe] = [a + cut('x-') + d, b + cut('y-') + d, c - cut('x+') - d, e - cut('y+') - d];
+        const wallAlong = (x0, y0, x1, y1) => {
+          const n = Math.max(1, Math.round(Math.hypot(x1 - x0, y1 - y0) / S));
+          for (let k = 0, run = 0; k <= n; k++) {
+            const p = cellAt(x0 + ((x1 - x0) * k) / n, y0 + ((y1 - y0) * k) / n);
+            run = p >= 0 && kind[p] === WALL ? run + 1 : 0;
+            // 30 cm of wall in a row: less is the end of a neighbour's wall or a pillar, not a wall along this side
+            if (run * S >= 0.3 - 1e-9) return true;
+          }
+          return false;
+        };
+        if (
+          mine[i] * S * S < w * h - 2 * S * (w + h) ||
+          (fc > fa &&
+            fe > fb &&
+            (wallAlong(fa, fb, fa, fe) ||
+              wallAlong(fc, fb, fc, fe) ||
+              wallAlong(fa, fb, fc, fb) ||
+              wallAlong(fa, fe, fc, fe)))
+        )
+          return [r.id, null];
+      }
       return [r.id, [r3(w), r3(h)]];
     }),
   );

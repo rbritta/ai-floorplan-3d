@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { fail, readConfig, pickHouse, writeAtomic } from './house.js';
+import { fail, parseJson, readConfig, pickHouse, writeAtomic } from './house.js';
 import { withPage, ready } from './render.js';
 
 export const KEEP_DAYS = 7;
@@ -72,9 +72,11 @@ export function takeProblem(t) {
 }
 
 const metaFile = (dir, id) => path.join(dir, id + '.json');
+/** A date a record may have: written as text, and of these centuries (the days it is kept are added to it). */
+const isDate = d => typeof d === 'string' && Date.parse(d) > 0 && Date.parse(d) < Date.UTC(2200, 0, 1);
 const read = f => {
   try {
-    return JSON.parse(fs.readFileSync(f, 'utf8'));
+    return parseJson(fs.readFileSync(f, 'utf8'));
   } catch {
     return null;
   }
@@ -84,13 +86,13 @@ const pad = n => String(n).padStart(2, '0');
 const STATES = new Set(['queued', 'rendering', 'done', 'failed']);
 /**
  * The record of the video `id` as the rest reads it. Its id is the name of its file, whatever the file says. A file
- * that is not a record (not JSON, no date, an unknown state) shows as a video that failed, so the list still opens
- * and the file can be deleted from it; nothing makes a video of it.
+ * that is not a record (not JSON, no date or one out of the calendar, an unknown state) shows as a video that
+ * failed, so the list still opens and the file can be deleted from it; nothing makes a video of it.
  */
 const record = (dir, id) => {
   const f = metaFile(dir, id),
     m = read(f);
-  if (m && typeof m === 'object' && !Array.isArray(m) && !Number.isNaN(Date.parse(m.created)) && STATES.has(m.state))
+  if (m && typeof m === 'object' && !Array.isArray(m) && isDate(m.created) && STATES.has(m.state))
     return {
       ...m,
       id,
@@ -150,7 +152,8 @@ export function sweep(folder, now = Date.now()) {
     const m = f.match(/^(v[0-9]{8}-[0-9]{6}-[a-z0-9]{4})\.(json|mp4|mp4\.part\.mp4)$/);
     if (!m) continue;
     const meta = read(metaFile(dir, m[1])),
-      born = Date.parse(meta && meta.created) || fs.statSync(path.join(dir, f)).mtimeMs;
+      // a file with no date of its own (not a record, or one out of the calendar) is as old as the file
+      born = meta && isDate(meta.created) ? Date.parse(meta.created) : fs.statSync(path.join(dir, f)).mtimeMs;
     if (now - born > KEEP_DAYS * 86400000) {
       fs.rmSync(path.join(dir, f), { force: true });
       n++;
@@ -300,6 +303,8 @@ export async function feed(ff, { frames, frame, progress = () => null, signal, w
   }
   // also when the stop came with the last frame: it is a stop all the same, not a video to wait for
   if (!stop && !broke && aborted()) stop = fail('stopped', 499);
+  // nor is one that comes after it, while ffmpeg writes the end of the file (a failure of ffmpeg is thrown here)
+  if (!stop && (await Promise.race([done, stopped.then(() => true)]))) stop = fail('stopped', 499);
   // stopped: ffmpeg lets go of the half made file before it is taken away. It ends by itself when its input
   // closes; one that does not (stuck on a disk, a build that hangs) is ended, or the stop would never return
   // and no later video would be made
@@ -309,7 +314,6 @@ export async function feed(ff, { frames, frame, progress = () => null, signal, w
     clearTimeout(end);
     throw stop;
   }
-  await done;
 }
 
 /**
@@ -427,12 +431,14 @@ export function videoQueue({ config: cfg, again = 60000, make = renderVideo }) {
     t.unref();
     later.set(house, t);
   };
-  // nothing waits for the queue's turns: an error in one is said and the queue goes on, the server with it
+  // nothing waits for the queue's turns: an error in one is said and the queue goes on to the houses that wait
+  // (the one whose turn broke is no longer among them), the server with it
   const next = () =>
     turn().catch(e => {
       running = false;
       current = null;
       console.error('[ai-floorplan-3d] video queue:', e.message);
+      if (!stopped) setImmediate(next);
     });
   async function turn() {
     if (running || stopped) return;

@@ -391,6 +391,86 @@ test('a hidden level at the height of a shown one keeps its walls to itself, off
   assert.ok(!got.notes.some(n => /drawn over another/.test(n)), got.notes.join('\n'));
 });
 
+test('what the import works out from the walls stays within a hidden level too: rooms, ceilings', async () => {
+  const box = (lv, w, h = 250) =>
+    [
+      wall(lv + 'n', [0, 0], [w, 0], `level='${lv}'`),
+      wall(lv + 'e', [w, 0], [w, 400], `level='${lv}'`),
+      wall(lv + 's', [w, 400], [0, 400], `level='${lv}'`),
+      wall(lv + 'w', [0, 400], [0, 0], `level='${lv}'`),
+    ]
+      .join('')
+      .replaceAll("height='250'", `height='${h}'`);
+  const square = w => [
+    [0, 0],
+    [w, 0],
+    [w, 400],
+    [0, 400],
+  ];
+  const levels = `<level id='now' name='Now' elevation='0' floorThickness='12' height='250' elevationIndex='0'/>
+    <level id='opt' name='Option 2' elevation='0' floorThickness='12' height='250' elevationIndex='1' viewable='false'/>`;
+  const rooms = got => got.items.filter(i => !['wall', 'door', 'window', 'object'].includes(i.type)),
+    size = r => [Math.round(r.w * 10) / 10, Math.round(r.h * 10) / 10];
+
+  // rooms drawn on the hidden level only: the level that shows still gets the room its own walls close
+  let got = await convert(
+    `${levels}${box('now', 500)}${box('opt', 620)}${room(square(620), "level='opt' name='Bigger living'")}`,
+  );
+  assert.deepEqual(
+    rooms(got).map(r => [r.id, r.onPlan !== false, ...size(r)]),
+    [
+      ['bigger-living', false, 6.2, 4],
+      ['room-1', true, 4.9, 3.9],
+    ],
+  );
+
+  // rooms drawn on neither: each level has the room of its own walls, not the pieces the two sets cut each other into
+  for (const order of [
+    [box('now', 500), box('opt', 620)],
+    [box('opt', 620), box('now', 500)],
+  ]) {
+    got = await convert(levels + order.join(''));
+    assert.deepEqual(
+      rooms(got)
+        .map(r => [r.onPlan !== false, ...size(r)])
+        .sort((a, b) => a[1] - b[1]),
+      [
+        [true, 4.9, 3.9],
+        [false, 6.1, 3.9],
+      ],
+    );
+  }
+
+  // the hidden walls are 3.2 m high: the room that shows has the ceiling of its own walls, 2.5 m
+  got = await convert(
+    `${levels}${box('now', 500)}${box('opt', 620, 320)}${room(square(500), "level='now' name='Living'")}`,
+  );
+  assert.deepEqual([byId(got, 'living').ceilingHeight, got.house.defaults.ceilingHeight], [undefined, 2.5]);
+  assert.equal(got.items.find(i => i.onPlan === false && i.type !== 'wall').ceilingHeight, 3.2);
+
+  // a terrace is a room of the house when walls close it: its own, not the walls of the hidden layout around it
+  const terrace = room(square(500), "level='now' name='Terrace'");
+  got = await convert(`${levels}${box('opt', 500)}${room(square(500), "level='opt' name='Den'")}${terrace}`);
+  assert.equal(byId(got, 'terrace').type, 'outdoor');
+  got = await convert(`${levels}${box('now', 500)}${terrace}`);
+  assert.equal(byId(got, 'terrace').type, 'living');
+
+  // two levels that show at one height are one floor: the rooms drawn on one are the rooms of the walls of the other
+  got = await convert(
+    `<level id='a' name='Walls' elevation='0' floorThickness='12' height='250' elevationIndex='0'/>
+    <level id='b' name='Rooms' elevation='0' floorThickness='12' height='250' elevationIndex='1'/>
+    ${box('a', 500)}${room(square(500), "level='b' name='Living'")}`,
+  );
+  assert.deepEqual(
+    rooms(got).map(r => r.id),
+    ['living'],
+  );
+  assert.ok(
+    got.notes.some(n => /levels Walls, Rooms are at the same height/.test(n) && !/hidden/.test(n)),
+    got.notes.join('\n'),
+  );
+});
+
 test('a plan with walls and no rooms gets the rooms its walls close', async () => {
   const got = await convert(
     `${BOX}${wall('mid', [200, 5], [200, 290])}${wall('stub', [100, 0], [100, 100])}${wall('far', [600, 0], [700, 0])}`,

@@ -130,6 +130,34 @@ test('a take is kept with the fields the replay reads and no other; a file left 
       { t: 0.5, cam: cam(5) },
     ],
   });
+  // every field the replay reads stays: a take that lost one would make another video, without a word
+  const full = take({
+    glide: true,
+    start: {
+      cam: cam(4),
+      view: 'top',
+      sel: 'kitchen',
+      narrow: true,
+      layers: { hide: [], night: false, labels: false, mezzanine: false, fences: false, more: 1 },
+    },
+    events: [{ t: 0.5, cam: cam(5), act: 'variant', id: 'dw', k: 'open', v: true, cap: 'Open' }],
+  });
+  assert.equal(takeProblem(full), null);
+  assert.deepEqual(tidyTake(full), {
+    v: 1,
+    w: 640,
+    h: 400,
+    duration: 1,
+    glide: true,
+    start: {
+      view: 'top',
+      sel: 'kitchen',
+      narrow: true,
+      layers: { mezzanine: false, fences: false, hide: [], night: false, labels: false },
+      cam: cam(4),
+    },
+    events: [{ t: 0.5, cam: cam(5), cap: 'Open', act: 'variant', id: 'dw', k: 'open', v: true }],
+  });
   // what the replay reads from the start is checked like the rest
   assert.match(takeProblem(take({ start: { cam: cam(4), level: 'up' } })), /take\.start\.level/);
   assert.match(takeProblem(take({ start: { cam: cam(4), sel: { id: 1 } } })), /take\.start\.view, inside and sel/);
@@ -200,6 +228,27 @@ test('video makes a video of a take written by hand, gliding between cameras', {
   await main(['video', file, '--folder', dir, '--json'], s => (said += s));
   const o = JSON.parse(said);
   assert.ok(fs.existsSync(o.file) && o.file.endsWith(o.id + '.mp4'));
+});
+
+test('video reads a take file saved with a byte order mark, and says what is wrong in one it cannot use', async () => {
+  const file = path.join(tmp, 'marked.json'),
+    { main } = await import('../bin/cli.js'),
+    before = listVideos(dir).map(v => v.id);
+  fs.writeFileSync(file, '\uFEFF' + JSON.stringify({ w: 1280, h: 720, duration: 0 }));
+  await assert.rejects(
+    main(['video', file, '--folder', dir], () => {}),
+    /^Error: take\.duration: 0\.2 to 900 seconds$/,
+  );
+  fs.writeFileSync(file, '{ "w": 1280,');
+  await assert.rejects(
+    main(['video', file, '--folder', dir], () => {}),
+    /marked\.json: /,
+  );
+  assert.deepEqual(
+    listVideos(dir).map(v => v.id),
+    before,
+    'no take was kept',
+  );
 });
 
 test('a video can be taken away: its take and its file', () => {
@@ -293,6 +342,24 @@ test('a file in videos/ that is not a record shows as failed, and a take that ca
   // each of them can be deleted
   for (const id of Object.keys(seen)) assert.equal(removeVideo(dir, id), true);
   assert.equal(listVideos(dir).length, 0);
+  // a record needs both: a state the list knows and a date of the calendar. One at the end of time, to which the
+  // days it is kept cannot be added, does not stop the list either
+  const day = new Date().toISOString();
+  for (const [n, o] of [
+    { created: day, state: 'paused' },
+    { created: 'yesterday', state: 'done' },
+    { created: 2026, state: 'done' },
+    { created: '+275760-09-13T00:00:00Z', state: 'done' },
+    { created: '-000001-01-01T00:00:00Z', state: 'queued' },
+  ].entries())
+    put(`v20260101-00001${n}-zzzz`, o);
+  const odd = listVideos(dir);
+  assert.deepEqual(
+    odd.map(v => [v.state, v.error]),
+    Array(5).fill(['failed', 'this file is not the record of a video']),
+  );
+  for (const v of odd) assert.ok(!Number.isNaN(Date.parse(v.expires)), v.id);
+  for (const v of odd) assert.equal(removeVideo(dir, v.id), true);
 
   // two records that wait with no take: the queue gives each one turn, both end as failed, and it stops there
   const now = new Date().toISOString();
@@ -367,6 +434,53 @@ test('a file in videos/ that is not a record shows as failed, and a take that ca
     console.error = error;
   }
   assert.match(heard[0], /video queue:/);
+
+  // and the takes that wait in another house are still made: the broken turn comes while the first video is made
+  for (const n of [7, 8, 9])
+    put(`v20260101-00000${n}-hhhh`, {
+      id: `v20260101-00000${n}-hhhh`,
+      created: new Date(Date.now() + n * 1000).toISOString(),
+      state: 'queued',
+      duration: 1,
+    });
+  const made = [],
+    both = {
+      ...config,
+      houses: [
+        { id: 'example', folder: dir },
+        { id: 'broken', folder: broken },
+      ],
+    };
+  let q4;
+  heard.length = 0;
+  console.error = (...a) => heard.push(a.join(' '));
+  q4 = videoQueue({
+    config: () => both,
+    make: async ({ id }) => {
+      if (!made.length) q4.add('broken');
+      made.push(id);
+      await new Promise(r => setTimeout(r, 20));
+      fs.writeFileSync(
+        path.join(dir, 'videos', id + '.json'),
+        JSON.stringify({
+          ...JSON.parse(fs.readFileSync(path.join(dir, 'videos', id + '.json'), 'utf8')),
+          state: 'done',
+        }),
+      );
+    },
+  });
+  try {
+    q4.add('example');
+    assert.ok(await until(() => made.length === 3), `the three were made, not just ${made.length}`);
+  } finally {
+    q4.stop();
+    console.error = error;
+  }
+  assert.ok(
+    heard.some(h => /video queue:/.test(h)),
+    'the turn of the broken house was said',
+  );
+  for (const v of listVideos(dir)) removeVideo(dir, v.id);
 });
 
 test('a stop is heard while ffmpeg takes no more frames, and an ffmpeg that does not end by itself is ended', async () => {
@@ -433,6 +547,21 @@ test('a stop is heard while ffmpeg takes no more frames, and an ffmpeg that does
   ctl = new AbortController();
   run = ending(feed(ff, { frames: 1, frame: jpg, signal: ctl.signal, wait: 50 }));
   await pause(30);
+  ctl.abort();
+  e = await run;
+  assert.deepEqual([e.status, e.message], [499, 'stopped']);
+  assert.deepEqual(ff.killed, ['SIGKILL']);
+
+  // stopped after the last frame, while ffmpeg writes the end of the file and never ends
+  ff = child();
+  ff.stdin.write = function () {
+    this.wrote++;
+    return true;
+  };
+  ctl = new AbortController();
+  run = ending(feed(ff, { frames: 3, frame: jpg, signal: ctl.signal, wait: 50 }));
+  await pause(30);
+  assert.deepEqual([ff.stdin.wrote, ff.stdin.ended, ff.killed], [3, true, []], 'every frame given, ffmpeg awaited');
   ctl.abort();
   e = await run;
   assert.deepEqual([e.status, e.message], [499, 'stopped']);

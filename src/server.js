@@ -78,16 +78,25 @@ export const withoutPaths = (m, roots = []) => {
   // (a user folder named "Jane Doe") is not one word, and what would be left of it is the person's name
   for (const r of [...roots, os.homedir(), os.tmpdir()]
     .filter(r => typeof r === 'string' && r.length > 3)
+    .map(r => r.replace(/[\\/]+$/, ''))
     .sort((a, b) => b.length - a.length))
     s = s.replace(
       new RegExp(
         r
           .split(/[\\/]+/)
           .map(x => x.replace(/[.*+?^${}()|[\]]/g, '\\$&'))
-          .join('[\\\\/]+') + '[\\\\/]*',
+          .join('[\\\\/]+') + '([\\\\/]+)?',
         'gi',
       ),
-      '',
+      (m, inside, at, all) => {
+        const rest = all.slice(at + m.length);
+        // what is in the folder, or the folder itself where the text goes on to something else: the folder goes.
+        // Where its name only begins another (".../beach old/x.json" for the folder "beach", ".../homes" for "h")
+        // it is that other folder that is named: its parents go, as for any path, and its own name stays whole
+        const goesOn =
+          !inside && (/^[^\s"'`)\]:,;.]/.test(rest) || /^\.[^\s]/.test(rest) || /^[^\S\n]+[^\s"']*[\\/]/.test(rest));
+        return goesOn ? m.split(/[\\/]+/).pop() : '';
+      },
     );
   return s.replace(/(?:[A-Za-z]:)?(?:[\\/][^\s"'\\/:]+)*[\\/]([^\s"'\\/:]+)/g, (p, last) =>
     /^(?:[A-Za-z]:)?[\\/]/.test(p) && /[\\/].*[\\/]/.test(p) ? last : p,

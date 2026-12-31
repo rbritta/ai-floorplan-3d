@@ -89,6 +89,31 @@ test('a piece that goes through the ceiling is told, with the room and by how mu
     fitProblems(HOUSE, [{ ...ROOM, vaulted: true }, DOOR, WINDOW, high]).map(q => q.code),
     [],
   );
+  // to the centimetre: 2 cm past the ceiling is the plaster, 5 cm is not
+  const tall = h => codes(obj('tall', 'wardrobe', 1.2, 4.2, 2.4, 4.8, { height: h, facing: 'y-' }));
+  assert.deepEqual([tall(2.82), tall(2.85)], [[], ['tall object-above-ceiling']]);
+  // what stands over the room is not in it: a water tank on the slab, and a piece of the floor above
+  assert.deepEqual(codes(obj('tank', 'box', 2, 2, 3, 3, { z: 2.95, height: 1.2 })), []);
+  assert.deepEqual(codes(obj('bed-up', 'bed', 2, 2, 3.6, 4, { level: 3, height: 3.5 })), []);
+  // what goes through the ceiling on purpose: a chimney (a plain box from the floor, well past it), the stairs by
+  // their kind or their name, a piece of wall. A box only a little too tall is still a mistake, as is one hung high
+  assert.deepEqual(codes(obj('chimney', 'box', 4, 4, 4.8, 4.8, { height: 5 })), []);
+  assert.deepEqual(codes({ ...obj('flue', 'box', 4, 4, 4.8, 4.8, { height: 5 }), kind: undefined }), []);
+  assert.deepEqual(codes(obj('crate', 'box', 4, 4, 4.8, 4.8, { height: 3 })), ['crate object-above-ceiling']);
+  assert.deepEqual(codes(obj('duct', 'box', 4, 4, 4.8, 4.8, { z: 1, height: 4 })), ['duct object-above-ceiling']);
+  assert.deepEqual(codes(obj('up', 'steps', 3.9, 2, 4.9, 4.8, { height: 3.15, facing: 'y+' })), []);
+  assert.deepEqual(codes(obj('spiral', 'box', 3.6, 3.6, 4.8, 4.8, { height: 3.15, name: 'Spiral staircase' })), []);
+  assert.deepEqual(codes(obj('gable', 'wall', 1.5, 4.85, 4.5, 5, { height: 4 })), []);
+  // in an L, the room that takes the corner is the one the piece stands in: its ceiling counts, not the bigger room's
+  const big = { ...ROOM, ceilingHeight: 5 },
+    nook = { id: 'nook', type: 'bathroom', name: 'Nook', x: 4.25, y: 4.25, w: 1.5, h: 1.5, ceilingHeight: 2.4 },
+    shelf = obj('shelf', 'shelf', 4, 4.2, 4.9, 4.5, { height: 2.6, facing: 'y-' });
+  assert.deepEqual(
+    fitProblems(HOUSE, [big, nook, DOOR, shelf])
+      .filter(q => q.code === 'object-above-ceiling')
+      .map(q => [q.id, q.other]),
+    [['shelf', 'nook']],
+  );
 });
 
 test('a piece inside a wall', () => {

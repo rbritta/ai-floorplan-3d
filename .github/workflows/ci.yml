@@ -1,6 +1,8 @@
 name: CI
 on:
+  # branches only: a tag is tested by the release workflow, which also reads the runs of this one for its commit
   push:
+    branches: ['**']
   pull_request:
 permissions:
   contents: read

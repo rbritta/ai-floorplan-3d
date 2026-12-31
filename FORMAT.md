@@ -248,8 +248,8 @@ Each problem has a level (`error`: broken; `warning`: probably wrong), the item 
 | `rotated` | warning | a room turned by an angle other than 0, 90, 180 or 270: its walls come out in steps, and the checks between rooms leave it out |
 | `outline-crosses` | warning | the outline of a room or an area (`points`) crosses itself |
 | `openings-overlap` | warning | two openings over each other |
-| `no-way-in` | warning | a room of the ground floor (level 0, or the lowest level of a house drawn wholly above it) that no chain of doors or open walls reaches from outside; a room of a basement or an upper floor with no door and no open wall at all |
-| `no-stairs` | warning | rooms on more than one level and no stairs: no object of kind `steps`, nor one named for what it is (stairs, ladder, lift, ramp) |
+| `no-way-in` | warning | a room of the ground floor that no chain of doors or open walls reaches from outside. The ground floor is the lowest level that is not below ground: from 0.5 m under 0 up (a floor drawn at -0.1 is it), the lowest level of a house drawn wholly above 0, the highest of one wholly below; when no room of it has a door to the outside and a lower level has (a house on a slope, the street downhill), that lower level; a room of a basement or an upper floor with no door and no open wall at all |
+| `no-stairs` | warning | rooms on more than one level and no stairs: no room named as a way up (a stairwell drawn as a room), no object of kind `steps`, nor one named for what it is (stairs, ladder, lift, ramp, in English, Portuguese, Spanish, French, German or Italian) that is as tall as a way up: 1.5 m, or 60 % of the smallest rise when that is less (the two steps at the front door are not stairs). Levels up to 20 cm apart are one floor (a sunken living room) |
 | `open-to` | warning | `openTo` names a room that does not touch |
 | `level-cut`, `level-step`, `floating` | warning | a floor inside the height of a room below (a mezzanine is an object of kind `mezzanine`, not a room on a level), a step inside one storey, or nothing under most of an upper room (`share`) |
 | `reference-area` | warning | the usable or built area is more than 10% away from `references.areas` (`area`, `value`, `reference`) |
@@ -258,7 +258,7 @@ Each problem has a level (`error`: broken; `warning`: probably wrong), the item 
 | `no-picture` | warning | a material names a picture that is not in the house folder: it is drawn in its colour (`path`) |
 | `object-overlap` | warning | two pieces of furniture drawn into each other (`other`, and `dist`, how deep), told on the smaller one. The parts they are drawn with are compared, so a chair under a table is fine; rugs, curtains and pieces of one `group` are left out |
 | `object-in-wall` | warning | a piece drawn into a wall (`dist`) |
-| `object-above-ceiling` | warning | a piece whose top is above the ceiling of the room it stands in (`other`, and `dist`, by how much): a wrong `z` or `height`. A room open to the roof (`vaulted`) has no such ceiling |
+| `object-above-ceiling` | warning | a piece whose top is above the ceiling of the room it stands in (`other`, and `dist`, by how much, past 2 cm): a wrong `z` or `height`. A room open to the roof (`vaulted`) has no such ceiling. What is meant to go past it is left alone: stairs and what is named as a way up, a piece of wall (`kind: wall`), a piece that starts at the ceiling or above it (it stands on the slab: a water tank), and a plain box from the floor that goes 0.5 m or more through the ceiling (a chimney, a duct, a column) |
 | `door-hits-object` | warning | a door that opens less than 75° before it hits a piece (`angle`, `other`) |
 | `door-blocked` | warning | pieces in front of a door that leave less than 50 cm to walk through (`free`, `others`) |
 | `window-covered` | warning | a tall piece in front of half a window or more (`share`, `other`) |

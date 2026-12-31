@@ -19,6 +19,7 @@ import {
   isWall,
   isWindow,
   levelOf,
+  namedWayUp,
   onPlan,
   r3,
   r6,
@@ -46,6 +47,14 @@ import {
 } from './shapes.js';
 import { EMPTY, WALL, areas, buildLevels, ceilingHeight, coarseNote, wallBox } from './wall-grid.js';
 import { edgePairs, edges } from './edges.js';
+import { heightOf } from './furniture.js';
+
+/** How far under 0 a floor still is the ground floor, in metres (a sunken room, a slab drawn a step down). */
+const GROUND_DIP = 0.5;
+/** A piece that goes from one floor to the next is at least this tall, or most of the rise when that is less. */
+const WAY_UP = 1.5;
+// two floors up to this far apart are one step from each other (a sunken living room): no stairs between them
+const ONE_STEP = 0.2;
 
 /**
  * Plan problems: [{ level: 'error'|'warning', id, code, msg, ...numbers }]. `code` names the kind of problem (stable,
@@ -299,11 +308,12 @@ export function validate(house, items) {
       j = Math.floor((y - b.g.Y0) / b.g.S);
     return i >= 0 && j >= 0 && i < b.g.NX && j < b.g.NY && b.kind[j * b.g.NX + i] === WALL;
   };
-  // the ground floor: level 0, where one walks in from the street. A house drawn wholly above it (a flat at 9 m)
-  // has its lowest level for ground; a level below 0 is a basement, reached from inside like an upper floor
+  // the ground floor, where one walks in from the street: level 0, or the lowest level from a little under it up (a
+  // floor drawn at -0.1). A house drawn wholly above (a flat at 9 m) has its lowest level for ground, one wholly
+  // below its highest; a level under the ground is a basement, reached from inside like an upper floor
   const roomLevels = everyRoom.map(r => levelOf(r, byId)),
-    atOrAbove = roomLevels.filter(l => l >= 0),
-    ground = atOrAbove.length ? Math.min(...atOrAbove) : roomLevels.length ? Math.max(...roomLevels) : 0;
+    about0 = roomLevels.filter(l => l >= -GROUND_DIP),
+    ground0 = about0.length ? Math.min(...about0) : roomLevels.length ? Math.max(...roomLevels) : 0;
   const outdoors = placed.filter(r => isOutdoor(r) && straight(r));
   const toNothing = new Set();
   for (const d of doors) {
@@ -326,7 +336,7 @@ export function validate(house, items) {
     }
     // a door to the outside above the ground floor needs something to step out on (a balcony, a terrace)
     const dl = levelOf(d, byId);
-    if (dl > ground + 0.3 && r.rooms.includes(null)) {
+    if (dl > ground0 + 0.3 && r.rooms.includes(null)) {
       const onto = outdoors.some(o => levelOf(o, byId) === dl && inBox(box(o), d.x, d.y, T + 0.3));
       if (!onto) {
         toNothing.add(d.id);
@@ -565,6 +575,11 @@ export function validate(house, items) {
   const reached = new Set([OUT]),
     todo = [OUT];
   while (todo.length) for (const y of links.get(todo.pop()) || []) if (!reached.has(y) && reached.add(y)) todo.push(y);
+  // a house on a slope is entered from below: when no room of the ground level has a door or an open wall to the
+  // outside and a lower level has one, the highest such level is where one walks in
+  const opensOut = l => everyRoom.some(r => levelOf(r, byId) === l && (links.get(OUT) || new Set()).has(r.id)),
+    under = [...new Set(roomLevels)].filter(l => l < ground0 && opensOut(l)),
+    ground = !opensOut(ground0) && under.length ? Math.max(...under) : ground0;
   for (const r of everyRoom) {
     if (levelOf(r, byId) === ground) {
       if (!reached.has(r.id))
@@ -572,25 +587,31 @@ export function validate(house, items) {
     } else if (!links.has(r.id)) add('warning', r.id, 'no door and no open wall: nothing leads into it', 'no-way-in');
   }
 
-  // rooms on more than one level and no stairs anywhere: a piece of kind steps, or one named for what it is
-  const storeys = [...new Set(roomLevels)].sort((p, q) => p - q),
-    STAIRS = /stair|steps|ladder|lift|elevator|ramp|escada|rampa|elevador|escalera|treppe|escalier/i;
-  if (
-    storeys.length > 1 &&
-    !items.some(o => o && isObject(o) && o.onPlan !== false && (o.kind === 'steps' || STAIRS.test(`${o.id} ${o.name}`)))
-  )
+  // rooms on more than one level and nothing to go from one to the other. What goes up is a piece of kind steps, or
+  // one named for what it is (stairs, a ladder, a lift), tall enough to be it: the two steps at the front door, a
+  // ladder shelf and a lift-top table are not. A room named so (a stairwell drawn as a room) counts as well
+  const storeys = [...new Set(roomLevels)].sort((p, q) => p - q).filter((l, i, all) => !i || l - all[i - 1] > ONE_STEP),
+    rise = storeys.length > 1 ? Math.min(...storeys.slice(1).map((l, i) => l - storeys[i])) : 0,
+    goesUp = o =>
+      !!o &&
+      o.onPlan !== false &&
+      (isRoom(o)
+        ? namedWayUp(o)
+        : isObject(o) && (o.kind === 'steps' || namedWayUp(o)) && heightOf(o) >= Math.min(WAY_UP, 0.6 * rise) - 0.001);
+  if (storeys.length > 1 && !items.some(goesUp))
     add(
       'warning',
       null,
-      `rooms on levels ${storeys.join(' and ')} m, and nothing to go from one to the other: add the stairs (an object of kind steps, its height the rise)`,
+      `rooms on levels ${storeys.join(' and ')} m, and nothing to go from one to the other: add the stairs (an object of kind steps, or one named stairs, ladder or lift, as tall as the rise)`,
       'no-stairs',
     );
 
   // storeys: a floor inside the height of the room below it, a step inside one storey, a room with nothing under it
   const areaItems = placed.filter(r => isArea(r) && !isObject(r) && straight(r) && r.w > 0 && r.h > 0);
+  const lowest = Math.min(...roomLevels);
   for (const B of everyRoom) {
     const lb = levelOf(B, byId);
-    if (lb <= ground || !straight(B)) continue;
+    if (lb <= lowest || !straight(B)) continue;
     const bb = box(B),
       below = areaItems.filter(r => levelOf(r, byId) < lb);
     for (const A of below.filter(isRoom)) {
@@ -624,7 +645,8 @@ export function validate(house, items) {
     const share = [B, ...below].some(shaped)
       ? sampled(bb, (x, y) => insideOf(B, x, y) && below.some(r => insideOf(r, x, y))) / sizeOf(B)
       : rectUnion(below.map(clip).filter(c => c[2] > c[0] && c[3] > c[1])) / ((bb[2] - bb[0]) * (bb[3] - bb[1]));
-    if (share < 0.5)
+    // the ground floor and what is under it stand on the ground: only a floor above asks what holds it
+    if (lb > ground0 && share < 0.5)
       add(
         'warning',
         B.id,

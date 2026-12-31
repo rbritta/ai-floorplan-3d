@@ -89,16 +89,19 @@ export async function houseFromSh3d(home, { id, name, locale = 'en', template, T
     ground = { elevation: 0, height: home.wallHeight, shown: true },
     levelOf = o => levels.get(o.level) || ground,
     zOf = o => r3(clamp(levelOf(o).elevation, -10, 100)),
+    // what stands together: the levels that show at one height are one floor, a hidden level is a floor by itself
+    // (a layout as it could be, at the height of the one that is)
+    floorOf = o => (levelOf(o).shown ? '' : `${o.level} `) + zOf(o),
     onLevel = z => (z ? { level: z } : {});
 
   // ---------- walls ----------
   const walls = joined(home, zOf, note);
   // a level with walls and no room drawn has the rooms its walls close
-  const drawn = new Set(home.rooms.map(zOf)),
-    traced = [...new Set(walls.map(w => w.z))]
-      .filter(z => !drawn.has(z))
-      .flatMap(z => {
-        const here = walls.filter(w => w.z === z);
+  const drawn = new Set(home.rooms.map(floorOf)),
+    traced = [...new Set(walls.map(floorOf))]
+      .filter(f => !drawn.has(f))
+      .flatMap(f => {
+        const here = walls.filter(w => floorOf(w) === f);
         return roomsOf(here).map(points => ({ level: here[0].level, name: '', points, ceilingShown: true }));
       });
   home = { ...home, rooms: [...home.rooms, ...traced] };
@@ -152,7 +155,7 @@ export async function houseFromSh3d(home, { id, name, locale = 'en', template, T
   const ceilingOf = q => {
     const z = zOf(q);
     if (z < topZ) return levelOf(q).height;
-    const here = walls.filter(w => w.z === z),
+    const here = walls.filter(w => floorOf(w) === floorOf(q)),
       pts = q.points.map(at),
       around = q.ceilingFlat
         ? here
@@ -164,8 +167,11 @@ export async function houseFromSh3d(home, { id, name, locale = 'en', template, T
       Math.max(...(around.length ? around : here).map(w => Math.max(w.height, w.heightTo ?? 0)), 0) || home.wallHeight
     );
   };
-  const usual = clamp(
-      commonest(home.rooms.map(q => [ceilingOf(q), Math.abs(signedArea(q.points))])) ??
+  // the usual ceiling is the one of the rooms that show: a hidden layout does not set the height of the house
+  const byArea = list => commonest(list.map(q => [ceilingOf(q), Math.abs(signedArea(q.points))])),
+    usual = clamp(
+      byArea(home.rooms.filter(q => levelOf(q).shown)) ??
+        byArea(home.rooms) ??
         commonest([...heights.values()].flat()) ??
         home.wallHeight,
       1.5,
@@ -366,7 +372,14 @@ export async function houseFromSh3d(home, { id, name, locale = 'en', template, T
   for (const r of rooms) {
     let type = ROOM_TYPE[r.is];
     // a terrace closed by walls on nearly every side is a room of the house
-    if (type === 'outdoor' && closed(r, walls) > 0.75) type = 'living';
+    if (
+      type === 'outdoor' &&
+      closed(
+        r,
+        walls.filter(w => floorOf(w) === floorOf(r.q)),
+      ) > 0.75
+    )
+      type = 'living';
     const { points, ...box } = fromOutline(r.pts),
       rect = r.pts.length === 4 && r.pts.every((p, i) => p[0] === r.pts.at(i - 1)[0] || p[1] === r.pts.at(i - 1)[1]),
       inner = type !== 'outdoor' && type !== 'garage',
@@ -577,9 +590,9 @@ function joined(home, zOf, note) {
   if (gone.size) note(`${plural(gone.size, 'wall')} drawn over another left out`);
   return list.filter(w => goodWall(w) && !gone.has(w));
 }
-/** How much of the outline of a room has a wall at least 2 m high along it, from 0 to 1. */
+/** How much of the outline of a room has a wall at least 2 m high along it, from 0 to 1; `walls` are its floor's. */
 function closed(room, walls) {
-  const here = walls.filter(w => w.z === room.z && w.height >= 2).map(w => ({ pts: wallPath(w).pts, t: w.thickness })),
+  const here = walls.filter(w => w.height >= 2).map(w => ({ pts: wallPath(w).pts, t: w.thickness })),
     near = (x, y) =>
       here.some(({ pts, t }) =>
         pts.some((a, i) => {

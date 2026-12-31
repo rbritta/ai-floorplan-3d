@@ -42,7 +42,7 @@ Each feature has a fixed number. A new feature goes at the end of its group with
 | F2.2 | Validation: duplicate id, type and fields, house settings, nearly aligned edges, door off any wall, window without a room, room outside the lot | `validate` | ✅ |
 | F2.3 | Proposed and applied alignment in one pass (doors go to the new line; a chain of steps is left alone) | `align [--keep ID] [--apply]` | ✅ |
 | F2.4 | Move one wall without touching the opposite one | `edge` | ✅ |
-| F2.5 | Short text summary to put in a prompt: the whole plan, the plan without the furniture (counted by room), or one room with what is in it | `summary`, `summary --plan`, `summary --room` | ✅ |
+| F2.5 | Short text summary to put in a prompt: the whole plan, the plan without the furniture and the drawn walls (counted), or one room with what is in it, its drawn walls, doors and windows | `summary`, `summary --plan`, `summary --room` | ✅ |
 | F2.6 | Unknown fields and wrong values refused with "did you mean" | `set`, `add`, `validate` | ✅ |
 | F2.7 | Plan walls layer: the walls the 3D view builds, drawn on the plan | `plan.html`, "Walls" | ✅ |
 | F2.8 | Every room has a way in from outside; a door on its wall line, no wider than the wall; openings not drawn over each other; window top under the ceiling; outer walls inside the lot | `validate` | ✅ |
@@ -170,4 +170,4 @@ Each feature has a fixed number. A new feature goes at the end of its group with
 | F9.1 | Plan as SVG: furniture drawn from above, every kind of door, each room labelled with its inside measure and usable floor | `export --svg` | ✅ |
 | F9.2 | Plan as DXF (R12, metres with `$INSUNITS`, one layer per kind, one level above the other, accents as `\U+XXXX`) | `export --dxf` | ✅ |
 | F9.3 | 3D model as glTF (.glb), with named nodes | `export --gltf` | ✅ |
-| F9.4 | Static site of the pages, read-only, with an editable copy in the visitor's browser; notes and photos not on show left out unless asked | `export --static [--with-notes] [--all-photos]` | ✅ |
+| F9.4 | Static site of the pages, read-only, with an editable copy in the visitor's browser; notes and photos not on show left out unless asked; made whole before the folder changes, and over an earlier copy only that copy's own files | `export --static [--with-notes] [--all-photos]` | ✅ |

@@ -66,10 +66,11 @@ export function parseXml(text, name = 'the XML') {
       into.text += text.slice(lt + 9, i - 3);
     } else if (text.startsWith('<?', lt)) i = past('?>', lt);
     else if (text.startsWith('<!', lt)) {
-      // a DOCTYPE, with its own [ ... ] or not
+      // a DOCTYPE, with its own [ ... ] or not: the [ is looked for up to the first ">" only, not to the end of the
+      // text each time
       const gt = past('>', lt),
-        br = text.indexOf('[', lt);
-      i = br > 0 && br < gt ? past('>', past(']', br)) : gt;
+        br = text.slice(lt, gt).indexOf('[');
+      i = br > 0 ? past('>', past(']', lt + br)) : gt;
     } else if (text[lt + 1] === '/') {
       i = past('>', lt);
       const n = text

@@ -21,7 +21,7 @@ export default [
     usage:
       'export [--svg plan.svg] [--dxf plan.dxf] [--gltf house.glb] [--static folder [--all-photos] [--with-notes] [--no-photos]] [--level M]',
     help: 'the plan as SVG or DXF, the 3D model as glTF, or the pages as a static site',
-    more: 'SVG: one level (--level, the lowest by default), 100 units per metre.\nDXF: metres, layers WALLS, ROOMS, DOORS, WINDOWS, NAMES; each level drawn above the previous one.\nIn both, the size written on a room is exact (max. = the box a room that is not one rectangle fits in); the\nwall faces drawn lie on the 2.5 cm grid of the walls: measure from the labels.\nglTF: binary .glb from the 3D page (needs playwright-core and Chrome, like render).\nStatic: a folder for a web server (npx serve, GitHub Pages; not opened from disk). It opens read-only,\nand ?edit=1 edits a copy kept in the visitor’s browser. It is meant to be shared: only the photos shown on\nsome item go (not the ones tagged discard), without notes, photo sources and where the house is (geo), and\nthe photos go without their EXIF (one that is not a JPEG, PNG or WebP is left out and named). Exported again\ninto the same folder, the earlier copy’s own files are replaced and nothing else there is touched.\n--all-photos puts every photo in; --with-notes puts in the notes, the\nphoto sources and geo (the coordinates of the house): only for a copy that stays private.',
+    more: 'SVG: one level (--level, the lowest by default), 100 units per metre.\nDXF: metres, layers WALLS, ROOMS, DOORS, WINDOWS, NAMES; each level drawn above the previous one.\nIn both, the size written on a room is exact (max. = the box a room that is not one rectangle fits in); the\nwall faces drawn lie on the 2.5 cm grid of the walls: measure from the labels.\nglTF: binary .glb from the 3D page (needs playwright-core and Chrome, like render).\nStatic: a folder for a web server (npx serve, GitHub Pages; not opened from disk). It opens read-only,\nand ?edit=1 edits a copy kept in the visitor’s browser. It is meant to be shared: only the photos shown on\nsome item go (not the ones tagged discard), without notes, photo sources and where the house is (geo), and\nthe photos go without their EXIF (one that is not a JPEG, PNG or WebP is left out and named). Exported again\ninto the same folder, the earlier copy’s own files are replaced and nothing else there is touched: a file\nsomebody put where the copy has one stops the export, which names it. The copy is made whole before the\nfolder changes; a scenario that cannot be read is left out and named.\n--all-photos puts every photo in; --with-notes puts in the notes, the\nphoto sources and geo (the coordinates of the house): only for a copy that stays private.',
     options: {
       svg: 'text',
       dxf: 'text',
@@ -69,7 +69,7 @@ export default [
             ? '\nthe copy that was in that folder was written over (its own files; nothing else)'
             : '') +
           (left.length
-            ? `\nleft out (a path outside the house folder, or a file that cannot go as it is): ${left.join(', ')}`
+            ? `\nleft out (a path outside the house folder, a file that cannot go as it is, or a scenario that cannot be read): ${left.join(', ')}`
             : ''),
         {
           ok: true,

@@ -283,7 +283,9 @@ export default [
     help: 'removes a finish nothing uses',
     more:
       'Looked for in the items and in the settings (defaults, fences, roofs, surroundings) of the house and of every\n' +
-      'scenario. A scenario that cannot be read may use it: the removal is refused and names it; --force removes all the same.',
+      'scenario that wears the finish of the house (one with a finish of its own under that key does not); with\n' +
+      '--in-scenario, in that scenario alone. A scenario that cannot be read may use it: the removal is refused and\n' +
+      'names it; --force removes all the same.',
     args: [1, 1],
     options: { 'in-scenario': 'bool', force: 'bool' },
     run: ctx => {
@@ -301,7 +303,10 @@ export default [
             if (Array.isArray(h && h[k]) && h[k].some(x => x && (x.material === key || x.lining === key)))
               users.push(at + k);
         };
+        // taken out of one scenario (--in-scenario), the finish is looked for in that one alone
+        const only = ctx.opts['in-scenario'] ? ctx.scenarioId() : null;
         for (const s of ctx.house().scenarios()) {
+          if (only && s.id !== only) continue;
           let c;
           try {
             c = ctx.house().scenario(s.id);
@@ -309,6 +314,8 @@ export default [
             blind.push(s.id);
             continue;
           }
+          // a scenario with a finish of its own under this key does not wear the one of the house
+          if (!only && Object.hasOwn((c.house && c.house.materials) || {}, key)) continue;
           users.push(...c.items.filter(it => wears(it, key)).map(it => `${s.id}/${it.id}`));
           // a scenario's own settings use finishes too
           if (c.house) inSettings(c.house, `${s.id}/`);

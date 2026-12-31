@@ -1,6 +1,6 @@
 // Videos of the 3D view: the ones recorded on the page, and new ones made from a take written by hand.
 import fs from 'node:fs';
-import { fail } from '../house.js';
+import { fail, parseJson } from '../house.js';
 import { listVideos, addTake, renderVideo, removeVideo, beingMade, KEEP_DAYS } from '../videos.js';
 import { configFor } from './render.js';
 
@@ -67,7 +67,7 @@ export default [
     run: async ({ house, args, out }) => {
       let take;
       try {
-        take = JSON.parse(fs.readFileSync(args[0], 'utf8'));
+        take = parseJson(fs.readFileSync(args[0], 'utf8'));
       } catch (e) {
         throw fail(`${args[0]}: ${e.message}`);
       }

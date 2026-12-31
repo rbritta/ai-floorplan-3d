@@ -28,13 +28,14 @@ jobs:
         timeout-minutes: 5
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
       # the release tests on Linux only; Windows and both Node versions run in CI, so a tag goes on a commit whose
-      # CI passed (the run of the tag itself, which starts along with this one, does not count)
+      # CI passed, and none of whose CI runs failed (a commit that passed once and failed once is not one to publish)
       - name: The CI of this commit passed
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          runs=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow ci.yml --commit "$GITHUB_SHA" --json conclusion,headBranch --jq '[.[] | select(.headBranch != env.GITHUB_REF_NAME) | .conclusion] | join(" ")')
+          runs=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow ci.yml --commit "$GITHUB_SHA" --json conclusion --jq '[.[] | .conclusion] | join(" ")')
           echo "CI of $GITHUB_SHA: ${runs:-no run}"
+          case " $runs " in *" failure "*|*" timed_out "*|*" startup_failure "*) echo "::error::a CI run of this commit failed: fix it, or run it again until it is green, before the tag"; exit 1 ;; esac
           case " $runs " in *" success "*) ;; *) echo "::error::CI has not passed for this commit: push the tag once it is green"; exit 1 ;; esac
       - name: playwright-core for the browser tests (the runner already has Chrome)
         run: npm i --no-save playwright-core@1.63.0

@@ -1,6 +1,6 @@
 // What kind of file a model is, told by what is in it and not by its name, and the model as glTF.
 import path from 'node:path';
-import { fail } from './house.js';
+import { fail, parseJson } from './house.js';
 import { MAGIC, readGlb, packGltf, dataUri } from './glb.js';
 import { sound, toGltf } from './mesh.js';
 import { readObj } from './mesh-obj.js';
@@ -108,7 +108,7 @@ export async function readModel(bytes, { name, load, look }) {
   if (kind === 'gltf') {
     let json = null;
     try {
-      json = JSON.parse(bytes.toString('utf8'));
+      json = parseJson(bytes.toString('utf8'));
     } catch {
       // said below
     }

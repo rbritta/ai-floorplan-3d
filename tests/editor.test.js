@@ -394,9 +394,40 @@ test('the 3D panel promises photos only in a house that has some', { timeout: 60
     sc.items.find(i => i.id === 'kitchen').photos = ['k1'];
     fs.writeFileSync(f, JSON.stringify(sc));
   });
-  const p = await pageOf(h.base + '3d.html?lang=en');
-  assert.equal(await p.locator('#pn > p.mu').first().textContent(), 'Tap a room to see its photos and walk in.');
-  await p.close();
+  const said = async () => {
+    const p = await pageOf(h.base + '3d.html?lang=en');
+    try {
+      return await p.locator('#pn > p.mu').first().textContent();
+    } finally {
+      await p.close();
+    }
+  };
+  try {
+    // a photo an item names and the house does not have (a copy made without its photos) is no photo to see
+    assert.equal(await said(), 'Tap a room to walk in.');
+    fs.mkdirSync(path.join(h.dir, 'photos'), { recursive: true });
+    fs.writeFileSync(
+      path.join(h.dir, 'photos', 'photos.json'),
+      JSON.stringify({ format: 1, photos: { k1: { file: 'k1.jpg' } } }),
+    );
+    assert.equal(await said(), 'Tap a room to see its photos and walk in.');
+    // a street with a photo counts as a room does
+    const sf = path.join(h.dir, 'scenarios', 'current.json'),
+      sc = JSON.parse(fs.readFileSync(sf, 'utf8'));
+    sc.items.find(i => i.id === 'kitchen').photos = [];
+    fs.writeFileSync(sf, JSON.stringify(sc));
+    assert.equal(await said(), 'Tap a room to walk in.');
+    const hf = path.join(h.dir, 'house.json'),
+      hj = JSON.parse(fs.readFileSync(hf, 'utf8'));
+    hj.surroundings = [
+      ...(hj.surroundings || []),
+      { id: 'street', name: 'Street', x0: -5, x1: 15, y0: -6, y1: 0, photos: ['k1'] },
+    ];
+    fs.writeFileSync(hf, JSON.stringify(hj));
+    assert.equal(await said(), 'Tap a room to see its photos and walk in.');
+  } finally {
+    await h.close();
+  }
 });
 
 test('the red trash asks first, then deletes the video', { timeout: 60000 }, async t => {

@@ -126,7 +126,7 @@ const pause = ms => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0,
  * Windows refuses a rename or a read for a moment while another process (an antivirus, a backup) has the file open:
  * try again, for about a second at most. It blocks, so it stays short.
  */
-function retry(fn) {
+export function retry(fn) {
   for (let i = 0; ; i++) {
     try {
       return fn();
@@ -136,13 +136,17 @@ function retry(fn) {
     }
   }
 }
+/**
+ * JSON.parse for the text of a file: a byte order mark at its start (an editor on Windows writes one) is not part of
+ * the JSON.
+ */
+export const parseJson = text => JSON.parse(String(text).replace(/^\uFEFF/, ''));
 /** A JSON file; one that does not parse is an error that names the file. */
 export const readJson = file =>
   retry(() => {
-    // a byte order mark (an editor on Windows writes one) is not part of the JSON
-    const text = fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, '');
+    const text = fs.readFileSync(file, 'utf8');
     try {
-      return JSON.parse(text);
+      return parseJson(text);
     } catch (e) {
       throw fail(`${file} is not valid JSON: ${e.message}`, 500);
     }

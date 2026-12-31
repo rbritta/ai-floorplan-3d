@@ -4,7 +4,7 @@
 // object's `facing`. Node only (disk and network); the pages read the .glb files.
 import fs from 'node:fs';
 import path from 'node:path';
-import { fail, writeJson, writeAtomic, withLock, insideFolder } from './house.js';
+import { fail, parseJson, writeJson, writeAtomic, withLock, insideFolder } from './house.js';
 import { r3, LAYER_KEY } from './core.js';
 import { writeGlb } from './glb.js';
 import { readModel } from './model-files.js';
@@ -20,7 +20,7 @@ const catalogFile = folder => path.join(folder, 'models', 'models.json');
 /** models/models.json: { format: 1, models: { key: { name, kind, size, file, bytes, source, license, author, url } } } */
 export function readModels(folder) {
   try {
-    const c = JSON.parse(fs.readFileSync(catalogFile(folder), 'utf8'));
+    const c = parseJson(fs.readFileSync(catalogFile(folder), 'utf8'));
     return { format: 1, models: c.models || {} };
   } catch (e) {
     if (e.code === 'ENOENT') return { format: 1, models: {} };

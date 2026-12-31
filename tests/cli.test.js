@@ -139,6 +139,96 @@ test('summary --plan leaves the objects out and counts them by room; --room give
   await assert.rejects(run('summary', '--plan', '--room', 'kitchen'), /--plan or --room, not both/);
 });
 
+test('summary --room: the door onto a yard, the windows and walls of a room with drawn walls; --plan counts them', async () => {
+  const d = copyOf('room-parts');
+  // a door from the bedroom to the yard behind it, a bench in the yard, and the kitchen with its walls drawn
+  await runIn(d, 'add', 'door', 'd-yard', 'x=3', 'y=12');
+  await runIn(d, 'add', 'object', 'bench', 'kind=bench', 'x=3', 'y=14', 'w=1.5', 'h=0.5');
+  await runIn(d, 'walls-around', 'kitchen');
+  await runIn(d, 'add', 'window', 'w-free', 'x=9.875', 'y=5');
+  const part = async id => {
+    const r = await jsonIn(d, 'summary', '--room', id);
+    return Object.fromEntries(['objects', 'walls', 'doors', 'windows'].map(k => [k, r[k].map(i => i.id).sort()]));
+  };
+  // the yard has no wall of its own: its door is the one that leads out onto it, and what stands there is its own
+  assert.deepEqual(await part('yard'), { objects: ['bench'], walls: [], doors: ['d-back', 'd-yard'], windows: [] });
+  const all = await jsonIn(d, 'summary');
+  assert.deepEqual(
+    all.doors.filter(x => x.onto).map(x => [x.id, x.between.join('/'), x.onto]),
+    [
+      ['d-back', 'hall/outside', 'yard'],
+      ['d-yard', 'bedroom/outside', 'yard'],
+    ],
+  );
+  assert.match((await runIn(d, 'summary', '--room', 'yard')).out, /d-yard .* between bedroom and outside \(yard\)/);
+  // a window put on a drawn wall by its place belongs to the room that wall closes, and the walls are the room's
+  const k = await part('kitchen');
+  assert.deepEqual(k.windows, ['w-free']);
+  assert.deepEqual(k.walls, ['kitchen-w1', 'kitchen-w2', 'kitchen-w3', 'kitchen-w4']);
+  assert.deepEqual(all.windows.find(j => j.id === 'w-free').rooms, ['kitchen']);
+  assert.match((await runIn(d, 'summary', '--room', 'kitchen')).out, /w-free .* turned 90° of kitchen /);
+  // a wall between two rooms is listed with each; one that only the kitchen has is not the bedroom's
+  assert.deepEqual(all.walls.find(w => w.id === 'kitchen-w4').rooms.sort(), ['kitchen', 'living']);
+  assert.deepEqual((await part('bedroom')).walls, []);
+  // the plan counts the walls as it counts the furniture
+  const plan = await jsonIn(d, 'summary', '--plan');
+  assert.deepEqual([plan.walls, plan.wallCount, plan.objectCount.byRoom.yard], [undefined, 4, 1]);
+  assert.match(
+    (await runIn(d, 'summary', '--plan')).out,
+    /\ndrawn walls: 4, not listed here: summary --room <id> lists a room's, summary lists them all\n/,
+  );
+
+  // a door on a drawn wall 80 cm thick still opens into the room, on each of its four sides
+  const h = path.join(tmp, 'thick-walls');
+  await main(['new-house', 'thick-walls', h, '--width', '20', '--depth', '20', '--keep-default'], () => {});
+  await runIn(h, 'add', 'living', 'a', 'x0=4', 'x1=10', 'y0=4', 'y1=10');
+  await runIn(h, 'walls-around', 'a', '--thickness', '0.8');
+  for (const [id, x, y] of [
+    ['n', 7, 3.6],
+    ['s', 7, 10.4],
+    ['w', 3.6, 7],
+    ['e', 10.4, 7],
+  ])
+    assert.match((await runIn(h, 'add', 'door', id, `x=${x}`, `y=${y}`)).out, /opens into a /, id);
+});
+
+test('the room of an object is the one its middle is over: a room before an area, an outline by its shape', async () => {
+  const d = copyOf('stands-in');
+  // the yard becomes an L (its left half goes only to y = 15.975), and a deck lies half under the living room
+  await runIn(d, 'set', 'yard', 'points=-4.8,-3.825;4.8,-3.825;4.8,3.825;0,3.825;0,0;-4.8,0');
+  await runIn(d, 'add', 'outdoor', 'deck', 'x0=0.2', 'x1=5', 'y0=1', 'y1=5');
+  for (const [id, x, y] of [
+    ['in-notch', 3, 18], // inside the box of the yard, outside its outline
+    ['in-yard', 7, 18],
+    ['on-both', 2.6, 4], // over the living room and over the deck under it
+    ['on-deck', 2.6, 2],
+  ])
+    await runIn(d, 'add', 'object', id, `x=${x}`, `y=${y}`, 'w=0.4', 'h=0.4');
+  await runIn(d, 'set', 'laundry', 'onPlan=false');
+  const all = await jsonIn(d, 'summary');
+  assert.deepEqual(Object.fromEntries(all.objects.map(o => [o.id, o.room ?? null])), {
+    table: 'kitchen',
+    'in-notch': null,
+    'in-yard': 'yard',
+    'on-both': 'living',
+    'on-deck': 'deck',
+  });
+  // what is off the plan is the house's, not a room's: one room's summary leaves it out
+  assert.deepEqual(
+    all.offPlan.map(r => r.id),
+    ['laundry'],
+  );
+  assert.match((await runIn(d, 'summary')).out, /\noff the plan:\n {2}laundry /);
+  assert.deepEqual((await jsonIn(d, 'summary', '--room', 'yard')).offPlan, []);
+  assert.doesNotMatch((await runIn(d, 'summary', '--room', 'yard')).out, /off the plan/);
+  // on the exported plan an area with an outline, or one a room cuts, has its box marked "max." and its real floor
+  const svg = path.join(tmp, 'stands-in.svg');
+  await runIn(d, 'export', '--svg', svg);
+  const s = fs.readFileSync(svg, 'utf8');
+  for (const label of ['>max. 9.6 × 7.65 (55.08 m²)<', '>max. 4.8 × 4.0 (9.6 m²)<'])
+    assert.ok(s.includes(label), label);
+});
+
 test('set saves a new version, keeps the previous one, and restore brings it back', async () => {
   const r = await json('set', 'bedroom', 'w=5', 'notes=test', '--note', 'measured on site');
   assert.equal(r.version, 2);
@@ -418,6 +508,189 @@ test('export --static: a file of the house never lands on a file of the copy, an
   assert.deepEqual(fs.readdirSync(other), ['keep.txt']);
 });
 
+test('export --static: a copy that cannot be made leaves the folder as it was, and never writes over a file it did not put there', async () => {
+  const d = copyOf('static-whole'),
+    site = path.join(tmp, 'site-whole'),
+    tree = () =>
+      fs
+        .readdirSync(site, { recursive: true, withFileTypes: true })
+        .filter(e => e.isFile())
+        .map(e => {
+          const f = path.join(e.parentPath, e.name);
+          return `${path.relative(site, f).split(path.sep).join('/')} ${fs.statSync(f).size}`;
+        })
+        .sort();
+  // a photo whose thumbnail says where it was taken
+  const exif = Buffer.concat([
+    JPEG.subarray(0, 2),
+    Buffer.from([0xff, 0xe1, 0x00, 0x14]),
+    Buffer.from('Exif\0\0where-it-was'),
+    JPEG.subarray(2),
+  ]);
+  fs.mkdirSync(path.join(d, 'photos', 'thumbs'), { recursive: true });
+  fs.writeFileSync(path.join(d, 'photos', 'f-01.jpg'), exif);
+  fs.writeFileSync(path.join(d, 'photos', 'thumbs', 'f-01.jpg'), exif);
+  const catalog = photos =>
+    fs.writeFileSync(path.join(d, 'photos', 'photos.json'), JSON.stringify({ format: 1, photos }));
+  catalog({ 'f-01': { file: 'f-01.jpg' } });
+  await runIn(d, 'link', 'living', 'f-01');
+  await runIn(d, 'export', '--static', site);
+  for (const f of ['photos/f-01.jpg', 'photos/thumbs/f-01.jpg']) {
+    const bytes = fs.readFileSync(path.join(site, f));
+    assert.ok(bytes.length > 4 && !bytes.includes('where-it-was'), `${f} goes out without its metadata`);
+  }
+  const before = tree();
+  assert.ok(!before.some(f => f.startsWith('.')), 'nothing of the making stays');
+
+  // the house changes, and a photo of it cannot be read (its file is a folder): the export stops half way
+  await runIn(d, 'set', 'living', 'name=A much longer name for the living room');
+  fs.mkdirSync(path.join(d, 'photos', 'f-02.jpg'));
+  catalog({ 'f-01': { file: 'f-01.jpg' }, 'f-02': { file: 'f-02.jpg' } });
+  await runIn(d, 'link', 'kitchen', 'f-02');
+  await assert.rejects(runIn(d, 'export', '--static', site), /EISDIR|illegal operation on a directory/);
+  assert.deepEqual(tree(), before, 'the earlier copy is whole, file by file');
+  // into a new folder, the same failure leaves no folder that a later export would find "not empty"
+  const fresh = path.join(tmp, 'site-fresh');
+  await assert.rejects(runIn(d, 'export', '--static', fresh), /EISDIR|illegal operation on a directory/);
+  assert.equal(fs.existsSync(fresh), false);
+  // the cause gone, the same folder takes the new copy; so does one where only the making of a copy was left
+  fs.rmdirSync(path.join(d, 'photos', 'f-02.jpg'));
+  fs.writeFileSync(path.join(d, 'photos', 'f-02.jpg'), JPEG);
+  fs.mkdirSync(path.join(fresh, '.floorplan3d-copy', 'photos'), { recursive: true });
+  fs.writeFileSync(path.join(fresh, '.floorplan3d-copy', 'photos', 'f-01.jpg'), 'cut short');
+  const first = await jsonIn(d, 'export', '--static', fresh);
+  assert.deepEqual([first.replaced, first.skipped], [false, []]);
+  assert.notEqual(fs.readFileSync(path.join(fresh, 'photos', 'f-01.jpg'), 'utf8'), 'cut short');
+  assert.deepEqual(
+    fs.readdirSync(fresh).filter(n => n.startsWith('.')),
+    [],
+  );
+  assert.equal((await jsonIn(d, 'export', '--static', site)).replaced, true);
+  assert.match(fs.readFileSync(path.join(site, 'scenarios', 'current.json'), 'utf8'), /A much longer name/);
+  assert.ok(fs.existsSync(path.join(site, 'photos', 'f-02.jpg')));
+
+  // a file somebody put in the folder, where a photo of the house now goes: the export stops and touches nothing
+  fs.writeFileSync(path.join(site, 'photos', 'mine.jpg'), 'somebody else put this here');
+  fs.writeFileSync(path.join(d, 'photos', 'mine.jpg'), JPEG);
+  catalog({ 'f-01': { file: 'f-01.jpg' }, 'f-02': { file: 'f-02.jpg' }, mine: { file: 'mine.jpg' } });
+  await runIn(d, 'link', 'bedroom', 'mine');
+  const whole = tree();
+  await assert.rejects(
+    runIn(d, 'export', '--static', site),
+    /has a file that the copy in it does not list, where this copy puts one of its own \(photos\/mine\.jpg\): move it away/,
+  );
+  assert.deepEqual(tree(), whole);
+  assert.equal(fs.readFileSync(path.join(site, 'photos', 'mine.jpg'), 'utf8'), 'somebody else put this here');
+  // a photo that leaves the house goes from the copy with it; the file put there by hand stays
+  await runIn(d, 'unlink', 'bedroom', 'mine');
+  await runIn(d, 'unlink', 'kitchen', 'f-02');
+  await runIn(d, 'export', '--static', site);
+  assert.deepEqual(fs.readdirSync(path.join(site, 'photos')).sort(), ['f-01.jpg', 'mine.jpg', 'photos.json', 'thumbs']);
+
+  // a file of the copy that cannot be put in place (a folder stands where it goes): the files that came new with
+  // this copy go back out, and the folder still takes the next one
+  fs.writeFileSync(path.join(d, 'photos', 'f-00.jpg'), JPEG);
+  catalog({ 'f-00': { file: 'f-00.jpg' }, 'f-01': { file: 'f-01.jpg' } });
+  await runIn(d, 'link', 'kitchen', 'f-00');
+  fs.rmSync(path.join(site, 'photos', 'f-01.jpg'));
+  fs.mkdirSync(path.join(site, 'photos', 'f-01.jpg'));
+  fs.writeFileSync(path.join(site, 'photos', 'f-01.jpg', 'in-the-way'), 'x');
+  await assert.rejects(runIn(d, 'export', '--static', site));
+  assert.equal(fs.existsSync(path.join(site, 'photos', 'f-00.jpg')), false, 'what came new is not left behind');
+  fs.rmSync(path.join(site, 'photos', 'f-01.jpg'), { recursive: true });
+  await runIn(d, 'export', '--static', site);
+  assert.deepEqual(fs.readdirSync(path.join(site, 'photos')).sort(), [
+    'f-00.jpg',
+    'f-01.jpg',
+    'mine.jpg',
+    'photos.json',
+    'thumbs',
+  ]);
+
+  // a list of "its own files" that names a file outside the folder is not the list of a copy: nothing is taken away
+  const odd = path.join(tmp, 'site-odd');
+  fs.mkdirSync(odd);
+  fs.writeFileSync(path.join(tmp, 'beside.txt'), 'not of any copy');
+  fs.writeFileSync(path.join(odd, 'static.json'), JSON.stringify({ files: ['static.json', '../beside.txt'] }));
+  await assert.rejects(runIn(d, 'export', '--static', odd), /is not empty: export to a new folder/);
+  assert.equal(fs.readFileSync(path.join(tmp, 'beside.txt'), 'utf8'), 'not of any copy');
+  assert.deepEqual(fs.readdirSync(odd), ['static.json']);
+});
+
+test('export --static: names the disk takes for a file of the copy, and a scenario that cannot be read', async () => {
+  const d = copyOf('static-names'),
+    site = path.join(tmp, 'site-names');
+  // pictures of finishes: in a folder named as one of the copy's own (in another case), named as a folder of the
+  // copy, under a script of the copy, and one that is also a photo of the house
+  fs.mkdirSync(path.join(d, 'Scenarios'), { recursive: true });
+  for (const f of ['Scenarios/pic.jpg', 'photos/f-01.jpg', 'vendor']) fs.writeFileSync(path.join(d, f), JPEG);
+  fs.mkdirSync(path.join(d, 'core.js'));
+  fs.writeFileSync(path.join(d, 'core.js', 'pic.jpg'), JPEG);
+  fs.writeFileSync(
+    path.join(d, 'photos', 'photos.json'),
+    JSON.stringify({ format: 1, photos: { 'f-01': { file: 'f-01.jpg' } } }),
+  );
+  await runIn(d, 'link', 'living', 'f-01');
+  const hf = path.join(d, 'house.json'),
+    hj = JSON.parse(fs.readFileSync(hf, 'utf8')),
+    paper = image => ({ name: image, color: '#ffffff', image });
+  hj.materials = {
+    ...hj.materials,
+    a: paper('Scenarios/pic.jpg'),
+    c: paper('core.js/pic.jpg'),
+    d: paper('vendor'),
+    e: paper('photos/f-01.jpg'),
+  };
+  // the scenario the house opens on cannot be read
+  hj.defaultScenario = 'reno';
+  fs.writeFileSync(hf, JSON.stringify(hj));
+  fs.writeFileSync(path.join(d, 'scenarios', 'reno.json'), '{ "name": "Renovation", "items": [');
+  // on Windows, names that are another way to say a file of the copy
+  const win = process.platform === 'win32';
+  if (win) {
+    fs.writeFileSync(path.join(d, 'windows.jpg'), JPEG);
+    hj.materials.f = paper('data.js.');
+    hj.materials.g = paper('plan.html::$DATA');
+    hj.materials.h = paper('windows.jpg:other');
+    fs.writeFileSync(path.join(d, 'data.js'), JPEG);
+    fs.writeFileSync(path.join(d, 'plan.html'), JPEG);
+    fs.writeFileSync(hf, JSON.stringify(hj));
+  }
+  const r = await jsonIn(d, 'export', '--static', site, '--scenario', 'current');
+  for (const said of [
+    'texture: Scenarios/pic.jpg is the name of a file of the copy itself',
+    'texture: core.js/pic.jpg is taken on this disk for another file of the copy',
+    'texture: vendor is taken on this disk for another file of the copy',
+    'scenario reno (it cannot be read)',
+    ...(win ? ['texture: plan.html::$DATA is taken on this disk for another file of the copy'] : []),
+  ])
+    assert.ok(r.skipped.includes(said), `${said} in ${r.skipped.join(' | ')}`);
+  // (a name with a dot at its end, or a stream of another file, is not a file of the house to begin with)
+  if (win)
+    for (const name of ['data.js.', 'windows.jpg:other'])
+      assert.ok(r.skipped.includes(`texture ${name}`), `${name} in ${r.skipped.join(' | ')}`);
+  assert.ok(!r.skipped.some(x => /f-01/.test(x)), 'a photo that is also a finish is one file, named twice');
+  // the pages and scripts of the copy are the copy's
+  assert.match(fs.readFileSync(path.join(site, 'core.js'), 'utf8'), /^\/\/|^\/\*|^import|^export/);
+  assert.match(fs.readFileSync(path.join(site, 'plan.html'), 'utf8'), /^<!doctype html>/i);
+  assert.match(fs.readFileSync(path.join(site, 'data.js'), 'utf8'), /fetch\(/);
+  assert.deepEqual(
+    fs.readdirSync(path.join(site, 'vendor')),
+    fs.readdirSync(path.join(SHOWCASE, '..', '..', 'app', 'vendor')),
+  );
+  assert.deepEqual(fs.readdirSync(path.join(site, 'scenarios')), ['current.json']);
+  // and the copy opens on a scenario it has
+  const st = JSON.parse(fs.readFileSync(path.join(site, 'static.json'), 'utf8'));
+  assert.deepEqual([st.defaultScenario, st.scenarios.map(s => s.id)], ['current', ['current']]);
+  for (const f of st.files) assert.ok(fs.statSync(path.join(site, f)).isFile(), f);
+  // with no scenario left to read there is no copy to make
+  fs.writeFileSync(path.join(d, 'scenarios', 'current.json'), '{');
+  const { staticCopy } = await import('../src/export.js'),
+    { open: openHouse } = await import('../src/house.js');
+  assert.throws(() => staticCopy(openHouse(d), path.join(tmp, 'site-none')), /no scenario of this house can be read/);
+  assert.equal(fs.existsSync(path.join(tmp, 'site-none')), false);
+});
+
 test('a JSON file saved with a byte order mark reads like any other', async () => {
   const d = copyOf('bom'),
     f = path.join(d, 'scenarios', 'current.json');
@@ -461,6 +734,133 @@ test('a folder that refuses the lock is said so at once, not as "busy" after the
     else process.env.FLOORPLAN3D_LOCK_WAIT = before;
     fs.rmSync(lock, { force: true });
   }
+});
+
+test('a refused lock is "cannot write" only when nobody holds it, and for 2 seconds on end', async () => {
+  const d = copyOf('lock-refused'),
+    lock = path.join(d, 'scenarios', 'current.json.lock'),
+    real = fs.writeFileSync,
+    eperm = () => Object.assign(new Error('EPERM: operation not permitted, open'), { code: 'EPERM' }),
+    theirs = () =>
+      real(
+        lock,
+        JSON.stringify({ pid: process.pid, host: os.hostname(), token: 'theirs', at: new Date().toISOString() }),
+      );
+  // what each try at the lock meets, by the time since the first
+  const meets = async phases => {
+    let t0 = 0;
+    fs.writeFileSync = (f, ...a) => {
+      if (String(f) !== lock) return real(f, ...a);
+      t0 ||= Date.now();
+      const [, act] = phases.find(([until]) => Date.now() - t0 < until) || [];
+      return act ? act() : real(f, ...a);
+    };
+    try {
+      return (await jsonIn(d, 'set', 'kitchen', `notes=${phases.length}`)).ok;
+    } finally {
+      fs.writeFileSync = real;
+      fs.rmSync(lock, { force: true });
+    }
+  };
+  // refused for a while, then held by someone, then refused again: 2.4 s of refusals, never 2 s on end
+  assert.equal(
+    await meets([
+      [
+        1200,
+        () => {
+          throw eperm();
+        },
+      ],
+      [
+        1500,
+        () => {
+          theirs();
+          throw Object.assign(new Error('EEXIST'), { code: 'EEXIST' });
+        },
+      ],
+      [
+        2700,
+        () => {
+          fs.rmSync(lock, { force: true });
+          throw eperm();
+        },
+      ],
+    ]),
+    true,
+  );
+  // Windows also refuses while the holder is letting go of its lock: someone holds it, so that is "busy", and the
+  // wait goes on past the 2 s
+  theirs();
+  assert.equal(
+    await meets([
+      [
+        2300,
+        () => {
+          throw eperm();
+        },
+      ],
+      [
+        2400,
+        () => {
+          fs.rmSync(lock, { force: true });
+          throw eperm();
+        },
+      ],
+    ]),
+    true,
+  );
+});
+
+test('a file is written whole or not at all: a rename Windows refuses for a moment is tried again', async () => {
+  const { writeAtomic } = await import('../src/house.js'),
+    d = fs.mkdtempSync(path.join(tmp, 'atomic-')),
+    f = path.join(d, 'deep', 'file.json'),
+    real = fs.renameSync;
+  let tries = 0;
+  // someone reads the old file (the server sending it, an antivirus): refused twice, then let through
+  fs.renameSync = (...a) => {
+    if (++tries < 3) throw Object.assign(new Error('EBUSY: resource busy or locked, rename'), { code: 'EBUSY' });
+    return real(...a);
+  };
+  try {
+    writeAtomic(f, 'first');
+    assert.deepEqual([tries, fs.readFileSync(f, 'utf8'), fs.readdirSync(path.dirname(f))], [3, 'first', ['file.json']]);
+    // a failure that waiting does not mend is thrown at once, the file is as it was, and no other name stays behind
+    tries = 0;
+    fs.renameSync = () => {
+      tries++;
+      throw Object.assign(new Error('ENOSPC: no space left on device, rename'), { code: 'ENOSPC' });
+    };
+    assert.throws(() => writeAtomic(f, 'second'), /ENOSPC/);
+    assert.deepEqual([tries, fs.readFileSync(f, 'utf8'), fs.readdirSync(path.dirname(f))], [1, 'first', ['file.json']]);
+  } finally {
+    fs.renameSync = real;
+  }
+});
+
+test('an overlay with no base, a base that goes round or one that cannot be read is listed as unreadable', async () => {
+  const d = copyOf('odd-bases'),
+    at = id => path.join(d, 'scenarios', id + '.json');
+  for (const id of ['nobase', 'a', 'b', 'onbroken']) await runIn(d, 'copy', id, id, '--overlay');
+  const edit = (id, change) => {
+    const c = JSON.parse(fs.readFileSync(at(id), 'utf8'));
+    change(c);
+    fs.writeFileSync(at(id), JSON.stringify(c));
+  };
+  edit('nobase', c => delete c.base);
+  edit('a', c => (c.base = 'b'));
+  edit('b', c => (c.base = 'a'));
+  edit('onbroken', c => (c.base = 'broken'));
+  fs.writeFileSync(at('broken'), '{ "name": "Broken", "items": [');
+  const said = Object.fromEntries((await jsonIn(d, 'scenarios')).map(s => [s.id, s.error]));
+  assert.equal(said.current, undefined);
+  assert.match(said.nobase, /^scenario nobase is an overlay and it has no base$/);
+  assert.match(said.a, /^scenario a is an overlay and its base goes round \(a . b . a\)$/);
+  assert.match(said.b, /^scenario b is an overlay and its base a cannot be read$/, 'the other half of the round');
+  assert.match(said.onbroken, /^scenario onbroken is an overlay and its base broken cannot be read$/);
+  assert.match(said.broken, /not valid JSON/);
+  // the rest of the house goes on
+  assert.match((await runIn(d, 'summary', '--plan')).out, /^Example house/);
 });
 
 test('an overlay whose base is gone is listed as unreadable, and the rest of the house goes on', async () => {
@@ -521,16 +921,55 @@ test('material-remove sees the finishes a scenario names in its own settings, an
   );
   await assert.rejects(runIn(d, 'material-remove', 'wood2'), /wood2 is in use: alt\/defaults/);
   await assert.rejects(runIn(d, 'material-remove', 'wood3'), /wood3 is in use: alt\/fences/);
-  // taken out all the same (a file edited by hand): validate names it
+  // taken out of one scenario, it is looked for in that one alone: "current" does not wear it, "alt" keeps it
+  assert.equal((await jsonIn(d, 'material-remove', 'wood2', '--in-scenario')).ok, true);
+  await assert.rejects(
+    runIn(d, 'material-remove', 'wood2', '--in-scenario', '--scenario', 'alt'),
+    /wood2 is in use: alt\/defaults/,
+  );
+  // a scenario with a finish of its own under a key does not wear the one of the house: that one goes, its own stays
+  await runIn(d, 'material', 'paint', '--color', '#ffffff');
+  await runIn(d, 'material', 'paint', '--color', '#101010', '--in-scenario', '--scenario', 'alt');
+  await runIn(d, 'house-set', 'defaults.wall=paint', '--in-scenario', '--scenario', 'alt');
+  assert.equal((await jsonIn(d, 'material-remove', 'paint')).ok, true);
+  const file = f => JSON.parse(fs.readFileSync(path.join(d, f), 'utf8'));
+  assert.equal(file('house.json').materials.paint, undefined);
+  assert.equal(file('scenarios/alt.json').house.materials.paint.color, '#101010');
+  assert.deepEqual(
+    (await jsonIn(d, 'validate', '--scenario', 'alt')).filter(p => p.code === 'material'),
+    [],
+  );
+
+  // every setting that names a finish holds it: the beams, the ground around the house, the lining of a roof
   const hf = path.join(d, 'house.json'),
-    h = JSON.parse(fs.readFileSync(hf, 'utf8'));
+    h = file('house.json');
+  for (const k of ['beam1', 'turf', 'felt']) h.materials[k] = { name: k, color: '#777777' };
+  h.defaults = { ...h.defaults, beam: 'beam1' };
+  h.surroundings = [
+    ...(h.surroundings || []),
+    { id: 'lawn', name: 'Lawn', x0: -3, x1: 0, y0: 0, y1: 5, material: 'turf' },
+  ];
+  h.roofs = [...(h.roofs || []), { name: 'Porch', x0: 0, x1: 3, y0: -2, y1: 0, height: 2.5, lining: 'felt' }];
+  fs.writeFileSync(hf, JSON.stringify(h));
+  for (const [key, where] of [
+    ['beam1', 'defaults'],
+    ['turf', 'surroundings'],
+    ['felt', 'roofs'],
+  ])
+    await assert.rejects(runIn(d, 'material-remove', key), new RegExp(`${key} is in use: ${where}`));
+  // taken out all the same (a file edited by hand): validate names it
   delete h.materials.wood3;
+  delete h.materials.felt;
   fs.writeFileSync(hf, JSON.stringify(h));
   const v = await jsonIn(d, 'validate', '--scenario', 'alt');
-  assert.ok(
-    v.some(p => p.code === 'material' && /fences "Front" has material "wood3", which is not in materials/.test(p.msg)),
-    JSON.stringify(v.map(p => p.msg)),
-  );
+  for (const said of [
+    /fences "Front" has material "wood3", which is not in materials/,
+    /roofs "Porch" has lining "felt", which is not in materials/,
+  ])
+    assert.ok(
+      v.some(p => p.code === 'material' && said.test(p.msg)),
+      JSON.stringify(v.map(p => p.msg)),
+    );
 });
 
 test('the measure on an exported plan is the inside one, or the box marked "max." with the real floor', async () => {
@@ -566,6 +1005,29 @@ test('a drawn wall standing in a room takes its inside measure away, and edge --
   const svg = path.join(tmp, 'drawn-in.svg');
   await runIn(d, 'export', '--svg', svg);
   assert.match(fs.readFileSync(svg, 'utf8'), />max\. 4\.8 × 1\.5 \(6\.48 m²\)</);
+  // the end of that wall reaches 25 cm into the corner of the kitchen, which is not a wall along one of its sides
+  assert.deepEqual(await inside('kitchen'), [4.8, 4.925]);
+
+  // whatever the size of the room and the thickness of the wall: a long room with the drawn wall on its short side,
+  // where the floor that wall takes is a small part of the whole, and walls thinner than the house's
+  for (const [x1, y1, thickness] of [
+    [15, 3.5, 0.15],
+    [13, 2.5, 0.15],
+    [17, 4, 0.2],
+    [17, 3, 0.25],
+    [10, 5, 0.1],
+    [9, 4, 0.1],
+  ]) {
+    const h = path.join(tmp, `drawn-in-${x1}-${y1}-${thickness}`);
+    await main(['new-house', `in-${x1}-${String(thickness).slice(2)}`, h, '--width', '30', '--keep-default'], () => {});
+    await runIn(h, 'add', 'living', 'a', 'x0=1', 'x1=5', 'y0=1', `y1=${y1}`);
+    await runIn(h, 'add', 'living', 'b', 'x0=5', `x1=${x1}`, 'y0=1', `y1=${y1}`);
+    const b = async () => (await jsonIn(h, 'summary')).rooms.find(r => r.id === 'b').inside;
+    assert.deepEqual(await b(), [x1 - 5 - 0.075, y1 - 1], 'worked-out walls: wall face to wall face');
+    await runIn(h, 'walls-around', 'a', '--thickness', String(thickness));
+    assert.equal(await b(), null, `${x1 - 5} × ${y1 - 1} m beside a ${thickness} m wall`);
+    await assert.rejects(runIn(h, 'edge', 'b', 'x+', '4', '--inside'), /b is not one rectangle inside/);
+  }
 });
 
 test('export --static reads only inside the house folder and writes only inside its own', async () => {

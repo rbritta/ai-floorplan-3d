@@ -218,9 +218,10 @@ export default [
     usage: 'summary [--plan | --room ID]',
     help: 'the plan as short text (to paste into a prompt); with --json, as data',
     more:
-      'A furnished house is mostly furniture. --plan leaves the objects out and counts them by room: rooms, outdoor\n' +
-      'areas, doors and windows, the place to start. --room ID gives one room or outdoor area with the objects in\n' +
-      'it, the doors that lead to it and its windows. Without either, everything.',
+      'A furnished house is mostly furniture. --plan leaves the objects out and counts them by room (and the walls\n' +
+      'drawn one by one, counted): rooms, outdoor areas, doors and windows, the place to start. --room ID gives one\n' +
+      'room or outdoor area with the objects in it, its drawn walls, the doors that lead to it or open onto it and\n' +
+      'its windows. Without either, everything.',
     options: { plan: 'bool', room: 'text' },
     run: ctx => {
       const { c, h } = scenarioHouse(ctx),
@@ -656,8 +657,11 @@ export default [
           where.opensInto &&
           where.opensInto !== inner[0]
         ) {
+          // kept only when it then does: on a wall of an odd shape the other side may be no better
           byId(c, id).side = -1;
-          where = placed();
+          const turned = placed();
+          if (turned.opensInto === inner[0]) where = turned;
+          else delete byId(c, id).side;
         }
       });
       if (same) return done(`${id} is already there as given`, r);

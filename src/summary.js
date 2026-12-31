@@ -41,21 +41,26 @@ import { areas, buildLevels, ceilingHeight, coarseNote } from './wall-grid.js';
 /**
  * Where a door's leaf goes: `side` 1 opens towards -y at rot 0 (+x at rot 90), -1 the other way; the hinge is at the
  * low end of the door's line, or the high end with `flip`. { opensInto: room id or 'outside', hinge } for a swing or
- * pivot door; nothing for a sliding door or an opening.
+ * pivot door; nothing for a sliding door or an opening. `reach` is how far from the door's line the floor on that
+ * side is looked for: past the face of its wall.
  */
-function swing(d, rooms) {
+function swing(d, rooms, reach) {
   const kind = d.opens || 'swing';
   if (kind !== 'swing' && kind !== 'pivot') return {};
   const l = d.side === -1 ? -1 : 1,
     a = ((Number(d.rot) || 0) * Math.PI) / 180,
-    px = d.x + 0.35 * l * Math.sin(a),
-    py = d.y - 0.35 * l * Math.cos(a),
     // a pivot door turns on an axis halfway between its middle and its end
     hx = ((d.flip ? 1 : -1) * (d.w || 0.8)) / (kind === 'pivot' ? 4 : 2);
-  const has = r => (shaped(r) ? insideOf(r, px, py) : inBox(box(r), px, py)),
-    into = rooms.find(r => isRoom(r) && has(r)) || rooms.find(r => isOutdoor(r) && has(r));
+  const into = beside(d, rooms, l, reach, isRoom) || beside(d, rooms, l, reach, isOutdoor);
   const hinge = Math.abs(Math.cos(a)) > 0.5 ? d.x + hx * Math.cos(a) : d.y + hx * Math.sin(a);
   return { opensInto: into ? into.id : 'outside', hinge: r3(hinge) };
+}
+/** The room or area (the first of `rooms` that `is` one) `reach` metres from a door or window's line, on side l. */
+function beside(d, rooms, l, reach, is) {
+  const a = ((Number(d.rot) || 0) * Math.PI) / 180,
+    px = d.x + reach * l * Math.sin(a),
+    py = d.y - reach * l * Math.cos(a);
+  return rooms.find(r => is(r) && (shaped(r) ? insideOf(r, px, py) : inBox(box(r), px, py))) || null;
 }
 
 /**
@@ -85,6 +90,21 @@ export function summaryData(house, items, scenario = null) {
       here = placedHere(r),
       a = here.find(a => isRoom(a) && has(a)) || here.find(a => isOutdoor(a) && has(a));
     return a ? { room: a.id } : {};
+  };
+  // how far from the line of a door the floor begins: half its wall (a drawn one has its own thickness) and a step
+  const reachOf = res => {
+    const w = res && res.drawn && byId[res.drawn[0]];
+    return ((w && w.thickness) || wallThickness(house)) / 2 + 0.275;
+  };
+  // the rooms and areas a drawn wall stands between: what is on each side of its middle
+  const sidesOf = w => {
+    const [x0, y0] = w.from,
+      [x1, y1] = w.to,
+      mid = { x: (x0 + x1) / 2, y: (y0 + y1) / 2, rot: (Math.atan2(y1 - y0, x1 - x0) * 180) / Math.PI },
+      reach = (w.thickness || wallThickness(house)) / 2 + 0.1,
+      here = placedHere(w),
+      sides = [1, -1].map(l => beside(mid, here, l, reach, r => isRoom(r) || isOutdoor(r)));
+    return [...new Set(sides.filter(Boolean).map(r => r.id))];
   };
   const placed = r => {
     const [a, b, c, e] = box(r),
@@ -142,6 +162,7 @@ export function summaryData(house, items, scenario = null) {
         ...(w.arc ? { arc: w.arc } : {}),
         ...(w.left ? { left: w.left } : {}),
         ...(w.right ? { right: w.right } : {}),
+        rooms: sidesOf(w),
       })),
     outdoor: items.filter(isOutdoor).map(r => ({ ...placed(r), floor: floorOf(r, house) })),
     objects: items
@@ -163,7 +184,13 @@ export function summaryData(house, items, scenario = null) {
       .filter(r => isDoor(r) && onPlan(r))
       .map(d => {
         const l = doorLine(d),
-          res = result(d.id, 'doors');
+          res = result(d.id, 'doors'),
+          here = placedHere(d),
+          reach = reachOf(res),
+          onto =
+            res && res.ok && res.rooms.includes(null)
+              ? beside(d, here, 1, reach, isOutdoor) || beside(d, here, -1, reach, isOutdoor)
+              : null;
         return {
           id: d.id,
           name: d.name ?? null,
@@ -175,19 +202,23 @@ export function summaryData(house, items, scenario = null) {
             : { line: null, x: d.x, y: d.y, rot: d.rot }),
           ...(d.glass ? { glass: true } : {}),
           between: res && res.ok ? res.rooms.map(x => x || 'outside') : null,
-          ...swing(d, placedHere(d)),
+          ...swing(d, here, reach),
+          // the yard, terrace or garage on its outer side, when one is drawn there
+          ...(onto ? { onto: onto.id } : {}),
         };
       }),
     windows: items
       .filter(r => isWindow(r) && onPlan(r))
       .map(j => {
         const l = windowLine(j, byId[j.room]),
-          free = isFreeWindow(j);
+          free = isFreeWindow(j),
+          res = free ? result(j.id, 'windows') : null;
         return {
           id: j.id,
           name: j.name ?? null,
           ...(free
-            ? { x: j.x, y: j.y, rot: j.rot || 0, level: levelOf(j, byId) }
+            ? // one on a drawn wall says the rooms that wall closes
+              { x: j.x, y: j.y, rot: j.rot || 0, level: levelOf(j, byId), rooms: res ? res.rooms.filter(Boolean) : [] }
             : { room: j.room, wall: j.wall || 'x+' }),
           w: j.full ? null : j.w || 1.2,
           full: !!j.full,
@@ -208,9 +239,10 @@ export function summaryData(house, items, scenario = null) {
 }
 
 /**
- * A part of the plan's data, for a shorter answer. `plan`: everything but the objects, which are only counted, by the
- * room they stand in (`objectCount`; furniture is most of a furnished house's summary). `room`: one room or outdoor
- * area with the objects in it, the doors that lead to it and its windows (`only` names it).
+ * A part of the plan's data, for a shorter answer. `plan`: everything but the objects and the drawn walls, which are
+ * only counted (`objectCount`, by the room they stand in, and `wallCount`: furniture is most of a furnished house's
+ * summary, and walls most of one drawn wall by wall). `room`: one room or outdoor area with the objects in it, its
+ * drawn walls, the doors that lead to it and its windows (`only` names it).
  */
 export function summaryPart(d, { plan = false, room = null } = {}) {
   if (room != null) {
@@ -219,19 +251,19 @@ export function summaryPart(d, { plan = false, room = null } = {}) {
       ...d,
       only: room,
       rooms: d.rooms.filter(mine),
-      walls: [],
+      walls: d.walls.filter(w => w.rooms.includes(room)),
       outdoor: d.outdoor.filter(mine),
       objects: d.objects.filter(o => o.room === room),
-      doors: d.doors.filter(x => (x.between || []).includes(room)),
-      windows: d.windows.filter(j => j.room === room),
+      doors: d.doors.filter(x => (x.between || []).includes(room) || x.onto === room),
+      windows: d.windows.filter(j => j.room === room || (j.rooms || []).includes(room)),
       offPlan: [],
     };
   }
   if (!plan) return d;
   const byRoom = {};
   for (const o of d.objects) byRoom[o.room || ''] = (byRoom[o.room || ''] || 0) + 1;
-  const { objects, ...rest } = d;
-  return { ...rest, objectCount: { total: objects.length, byRoom } };
+  const { objects, walls, ...rest } = d;
+  return { ...rest, objectCount: { total: objects.length, byRoom }, wallCount: walls.length };
 }
 
 /**
@@ -304,9 +336,13 @@ export function summary(house, items, scenario, part = {}) {
       (r.group ? ` group ${r.group}` : '') +
       (r.model ? ` model ${r.model}` : ''),
   );
+  if (d.wallCount)
+    lines.push(
+      `drawn walls: ${d.wallCount}, not listed here: summary --room <id> lists a room's, summary lists them all`,
+    );
   sec(
     'drawn walls',
-    d.walls,
+    d.walls || [],
     w =>
       `${w.id}${w.name ? ` "${w.name}"` : ''}: ${w.from.join(',')} to ${w.to.join(',')} (${fmt(w.length)} m, ${cm(w.thickness)} cm thick, ${fmt(w.height)}${w.heightTo ? ` to ${fmt(w.heightTo)}` : ''} m high${w.arc ? `, curved ${w.arc}°` : ''})` +
       (w.left || w.right ? ` left ${w.left || '-'} right ${w.right || '-'}` : '') +
@@ -320,7 +356,7 @@ export function summary(house, items, scenario, part = {}) {
       (x.line
         ? `on line ${x.line.axis}=${x.line.at} from ${x.line.from} to ${x.line.to}`
         : `at ${x.x},${x.y} turned ${x.rot}°`) +
-      (x.between ? ` between ${x.between.join(' and ')}` : ' NOT ON A WALL') +
+      (x.between ? ` between ${x.between.join(' and ')}${x.onto ? ` (${x.onto})` : ''}` : ' NOT ON A WALL') +
       (x.opensInto
         ? `, opens into ${x.opensInto}` +
           (x.line
@@ -333,7 +369,7 @@ export function summary(house, items, scenario, part = {}) {
     'windows',
     d.windows,
     j =>
-      `${j.id} "${j.name}" ${j.room ? `in ${j.room} wall ${j.wall}` : `at ${j.x},${j.y}${j.rot ? ` turned ${j.rot}°` : ''}`}` +
+      `${j.id} "${j.name}" ${j.room ? `in ${j.room} wall ${j.wall}` : `at ${j.x},${j.y}${j.rot ? ` turned ${j.rot}°` : ''}${j.rooms && j.rooms.length ? ` of ${j.rooms.join(' and ')}` : ''}`}` +
       (j.full ? ' full' : ` ${fmt(j.w)} m`) +
       (j.center != null ? ` center ${j.axis}=${j.center}` : '') +
       ` sill ${j.sill} top ${j.top}${j.open ? (j.glass ? ' (beam, glass below it)' : ' (no glass below)') : ''}`,

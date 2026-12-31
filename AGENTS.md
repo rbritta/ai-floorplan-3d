@@ -12,7 +12,7 @@ Installed from npm, the command is `ai-floorplan-3d` in place of `node bin/cli.j
 
 ## Before anything else
 
-1. `summary --plan` prints rooms, sizes, doors and windows as short text, with the furniture only counted by room; `summary --room <id>` lists what is in one room, and plain `summary` everything (a line per piece: the furnished example house is 63 lines with `--plan` and 184 without). Do not read `scenarios/*.json` to understand the house.
+1. `summary --plan` prints rooms, sizes, doors and windows as short text, with the furniture only counted by room (and the walls drawn one by one, in an imported plan, only counted); `summary --room <id>` lists what is in one room, with its drawn walls, doors and windows, and plain `summary` everything (a line per piece: the furnished example house is 63 lines with `--plan` and 184 without). Do not read `scenarios/*.json` to understand the house.
 2. `validate` points out nearly aligned walls, doors off any wall (or off its line, or wider than it), windows above the ceiling, rooms with no way in from outside, walls past the lot line, and furniture drawn into a wall, into another piece or in the way of a door. `--json` gives each a `code` ([FORMAT.md](FORMAT.md#what-validate-reports)); `--strict` makes warnings fail too.
 3. To look at photos, make a single image with `sheet --room X`, `sheet --unassigned` or `compare X`. Opening photos one by one costs far more tokens.
 4. `photos` lists the description of each photo. If a description exists, read the text and do not open the image.
