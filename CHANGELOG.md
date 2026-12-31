@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- The picture under the plan is called a base image by the editor's slider and by the answers of `base` and `house`: it is a scanned plan as often as an aerial photo.
+- README: how an agent works with the tool comes before the quick start; a short "Show it to someone" (a static copy and `npx serve` for a phone on the same Wi-Fi); when to script a BIM tool instead, and that there is no IFC export. It said there were no stairs: there is the `steps` piece.
+
 ## [0.5.0] - 2026-12-31
 
 A shorter way into a house for an agent, and a round of review over what a house folder can do to the tool: `summary` by plan or by room, `guide` for the documents of the package, a recipe from a floor plan, a static copy that is made whole or not at all, and checks that know a cellar, a slope and a staircase.

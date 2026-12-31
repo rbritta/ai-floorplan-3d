@@ -2,6 +2,8 @@
 
 A toolkit that lets an AI agent build a 3D model of a house and keep it accurate: build the plan from photos and an aerial view, change it, try a renovation on a copy, and check measurements and window positions against the photos. The house is plain JSON, with a plan editor and a 3D view in the browser, and every change is a new version that can be restored.
 
+It has no AI model of its own: the agent you already use (Claude Code, Codex, Cursor or a script) does the looking, and the CLI gives it what the JSON does not say outright: the inside measurements of each room, which door connects which rooms, and what would look wrong on site.
+
 [![CI](https://github.com/rbritta/ai-floorplan-3d/actions/workflows/ci.yml/badge.svg)](https://github.com/rbritta/ai-floorplan-3d/actions/workflows/ci.yml) [![Release](https://img.shields.io/github/v/release/rbritta/ai-floorplan-3d)](https://github.com/rbritta/ai-floorplan-3d/releases) [![License: MIT](https://img.shields.io/github/license/rbritta/ai-floorplan-3d)](LICENSE)
 
 [![The example house in 3D after the renovation, at night with the lights on and the roof off: a single-storey house on a corner lot with an office, three bedrooms, living room, kitchen, covered terrace, garage and pool, furnished room by room, with the layers panel on the side](docs/example-3d.jpg)](https://rbritta.github.io/ai-floorplan-3d/3d.html)
@@ -13,9 +15,7 @@ A toolkit that lets an AI agent build a 3D model of a house and keep it accurate
 
 [![The example apartment in 3D, as it comes in from Sweet Home 3D, seen from above with the walls cut low and no roof: an enclosed terrace with a curved glass front and a brick barbecue, the kitchen, a dining table for six, the living room with sofa and curtains, and the bedrooms behind, in their wooden floors and textures](docs/example-apartment.jpg)](https://rbritta.github.io/ai-floorplan-3d/apartment/3d.html)
 
-It has no AI model of its own: the agent you already use (Claude Code, Codex, Cursor or a script) does the looking, and the CLI gives it what the JSON does not say outright: the inside measurements of each room, which door connects which rooms, and what would look wrong on site.
-
-[Quick start](#quick-start) · [What an agent does with it](#what-an-agent-does-with-it) · [When to use it](#when-to-use-it) · [Behind a proxy](#behind-a-proxy) · [For AI agents](AGENTS.md) · [Recipes](RECIPES.md) · [Features](FEATURES.md) · [Format](FORMAT.md) · [Design](DESIGN.md)
+[What an agent does with it](#what-an-agent-does-with-it) · [Quick start](#quick-start) · [Show it to someone](#show-it-to-someone) · [When to use it](#when-to-use-it) · [Behind a proxy](#behind-a-proxy) · [For AI agents](AGENTS.md) · [Recipes](RECIPES.md) · [Features](FEATURES.md) · [Format](FORMAT.md) · [Design](DESIGN.md)
 
 ## What is in it
 
@@ -28,6 +28,20 @@ It has no AI model of its own: the agent you already use (Claude Code, Codex, Cu
 - **A local server** for several houses, with live updates: a change from the CLI shows up in every open tab, and two people changing the same thing get a conflict message instead of one silently losing their work (only with the server: a static site keeps its edits in each visitor's browser).
 
 Node 22 or newer, no runtime dependencies. Three.js r147 is bundled in `app/vendor`. The pages are in English and Brazilian Portuguese.
+
+## What an agent does with it
+
+The loop that built the first real house with this tool:
+
+1. `new-house` from the template with the lot size; `base <image>` puts the aerial photo under the plan (`--points` places it from two spots you know on the lot).
+2. `import` the listing photos and `frames` from a walk-through video, then `sheet --unassigned` to look at many photos in one image.
+3. `describe` each photo once and `link` it to its room. The next agent reads the descriptions instead of opening the images again.
+4. `add` and `edge` the rooms, `validate`, `align`.
+5. `compare <room>`: the 3D view from inside the room next to its photos, in one image. Fix what differs and repeat.
+6. `copy` the scenario to try a renovation; `open` and `close` take walls out and put them back.
+7. `export --svg`, `--dxf` or `--gltf` to take the plan or the model to other tools, or `export --static` to share the pages.
+
+[RECIPES.md](RECIPES.md) has these flows step by step, and [AGENTS.md](AGENTS.md) the rules and how to add a command.
 
 ## Quick start
 
@@ -120,27 +134,26 @@ With `--json`, an error comes out as JSON too.
 | `FLOORPLAN3D_LOCK_WAIT` | | seconds a write waits for another process before it stops with "busy" (exit code 5); 20 when not set |
 | `FLOORPLAN3D_FETCH_WAIT` | | seconds `model-add` waits for an address that sends nothing before it gives up; 30 when not set |
 
-## What an agent does with it
-
-The loop that built the first real house with this tool:
-
-1. `new-house` from the template with the lot size; `base <image>` puts the aerial photo under the plan (`--points` places it from two spots you know on the lot).
-2. `import` the listing photos and `frames` from a walk-through video, then `sheet --unassigned` to look at many photos in one image.
-3. `describe` each photo once and `link` it to its room. The next agent reads the descriptions instead of opening the images again.
-4. `add` and `edge` the rooms, `validate`, `align`.
-5. `compare <room>`: the 3D view from inside the room next to its photos, in one image. Fix what differs and repeat.
-6. `copy` the scenario to try a renovation; `open` and `close` take walls out and put them back.
-7. `export --svg`, `--dxf` or `--gltf` to take the plan or the model to other tools, or `export --static` to share the pages.
-
-[RECIPES.md](RECIPES.md) has these flows step by step, and [AGENTS.md](AGENTS.md) the rules and how to add a command.
-
 ## When to use it
 
 Use it when an AI agent should build or change the plan of a real house from photos and measurements, and keep the record of what came from where: a purchase, a renovation, a talk with an architect. A house is a few rooms in a JSON file, every change is a version, and the agent checks its own work with images.
 
 To capture a house in minutes with a phone, a LiDAR scanner app such as [magicplan](https://www.magicplan.app) or Apple's RoomPlan measures better than photos do; this tool is for the record an agent keeps and checks afterwards, and for houses you can only see in photos.
 
-Use something else to design: [Sweet Home 3D](https://www.sweethome3d.com) for furnishing and interior views by hand (its files come in here with `import-sh3d`), SketchUp or Blender for modelling shapes freely, a BIM tool (Revit, ArchiCAD, FreeCAD) for construction documents. Here a roof is a rectangle of one or two pitches (no hips or valleys), there are no stairs yet, and the DXF and glTF exports are for taking the plan to those tools, not for building from it.
+Use something else to design: [Sweet Home 3D](https://www.sweethome3d.com) for furnishing and interior views by hand (its files come in here with `import-sh3d`), SketchUp or Blender for modelling shapes freely, a BIM tool (Revit, ArchiCAD, FreeCAD) for construction documents. Here a roof is a rectangle of one or two pitches (no hips or valleys), stairs are a piece drawn as steps and not a flight worked out between two floors, and the DXF and glTF exports are for taking the plan to those tools, not for building from it.
+
+An agent can also script a BIM tool itself (IfcOpenShell and Bonsai, or FreeCAD, in Python), and that is the way when the result has to be IFC. There is no IFC export here. What this gives in exchange is a house small enough to read whole in a prompt: rooms as rectangles in one JSON file, walls that follow from where the rooms meet, a version for every change and the photos beside the model.
+
+## Show it to someone
+
+The server answers only the machine it runs on. For a phone on the same Wi-Fi, or a link to send, make a copy of the pages and the house as plain files:
+
+```
+ai-floorplan-3d export --static site
+npx serve site
+```
+
+`serve` prints a Network address: open it on the phone, with `/3d.html` at its end for the 3D view (the copy opens on the plan). The same folder goes on any static host, GitHub Pages for one, as the demos above do. The copy is read-only, and [what it leaves out](#your-houses-stay-yours) is the private part of a house.
 
 ## Behind a proxy
 

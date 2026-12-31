@@ -108,7 +108,7 @@ export default [
     name: 'house',
     group: 'House',
     usage: 'house',
-    help: 'the house settings: lot, defaults, materials, fences, roofs, aerial photo (and the scenario’s own, if any)',
+    help: 'the house settings: lot, defaults, materials, fences, roofs, base image (and the scenario’s own, if any)',
     run: ctx => {
       const h = ctx.house().house,
         c = ctx.house().scenario(ctx.scenarioId()),
@@ -130,7 +130,7 @@ export default [
         `surroundings: ${(eff.surroundings || []).map((x, i) => `${i} ${x.name || '?'} ${x.color || x.material || ''}`.trim()).join(', ') || 'none'}`,
         `labels: ${(eff.labels || []).map((x, i) => `${i} "${x.text}"${x.style ? ` (${x.style})` : ''}`).join(', ') || 'none'}`,
         `references: ${eff.references ? Object.keys(eff.references).join(', ') : 'none'}${eff.north ? ` · north arrow at ${eff.north.x},${eff.north.y}` : ''}`,
-        `aerial photo: ${eff.baseImage ? `${eff.baseImage.file} at ${eff.baseImage.x},${eff.baseImage.y} ${fmt(eff.baseImage.width)} × ${fmt(eff.baseImage.height)} m` : 'none'}`,
+        `base image: ${eff.baseImage ? `${eff.baseImage.file} at ${eff.baseImage.x},${eff.baseImage.y} ${fmt(eff.baseImage.width)} × ${fmt(eff.baseImage.height)} m` : 'none'}`,
       ];
       if (h.view3d && typeof h.view3d === 'object' && opens(h.view3d)) lines.push(`3D opens: ${opens(h.view3d)}`);
       if (c.house) lines.push(`scenario ${c.id} changes: ${JSON.stringify(c.house)}`);
@@ -442,14 +442,14 @@ export default [
       if (o.remove) {
         if (ctx.args.length) throw fail('base --remove takes no image');
         return ctx.done(
-          'aerial photo removed',
+          'base image removed',
           H.changeHouse(h => void delete h.baseImage, ctx.guard()),
         );
       }
       if (o.points != null && ['x', 'y', 'width', 'height', 'angle'].some(k => o[k] != null))
         throw fail('--points works out x, y, width, height and angle: give one or the other');
       const cur = H.house.baseImage || null;
-      if (!ctx.args.length && !cur) throw fail('base <image>: no aerial photo yet');
+      if (!ctx.args.length && !cur) throw fail('base <image>: no base image yet');
       if (o.opacity != null && !(o.opacity >= 0 && o.opacity <= 1)) throw fail('--opacity goes from 0 to 1');
       for (const k of ['width', 'height']) if (o[k] != null && !(o[k] > 0)) throw fail(`--${k} in metres, above 0`);
       let file = cur && cur.file,
@@ -508,7 +508,7 @@ export default [
         h.baseImage = next;
       }, ctx.guard());
       ctx.done(
-        `aerial photo ${file} at ${next.x},${next.y}, ${fmt(next.width)} × ${fmt(next.height)} m${next.angle ? `, turned ${next.angle}°` : ''}`,
+        `base image ${file} at ${next.x},${next.y}, ${fmt(next.width)} × ${fmt(next.height)} m${next.angle ? `, turned ${next.angle}°` : ''}`,
         r,
         { baseImage: next },
       );
