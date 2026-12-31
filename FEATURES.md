@@ -129,6 +129,7 @@ Each feature has a fixed number. A new feature goes at the end of its group with
 | F6.2 | 3D from inside (from two opposite corners) and from above next to the room's photos | `compare`, `render --inside --from` | ✅ |
 | F6.3 | Render at phone size | `render --phone` | ✅ |
 | F6.4 | Contact sheets in pages, small enough for a model to read | `sheet --page`, `--per-page` | ✅ |
+| F6.5 | Guides for an image model, from the same camera as the picture: depth (near in white, far in black) and the lines of what is seen (white on black), as PNG | `render --guides depth,lines` | ✅ |
 
 ## F7 Use
 

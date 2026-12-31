@@ -62,12 +62,12 @@ Step-by-step recipes are in [RECIPES.md](RECIPES.md): checking against photos, s
 | `src/house.js` | Disk: the config and which house a command uses (`pickHouse`), scenarios, `change()` (lock, version, history, note), copy, rename, remove, restore, house settings. Item operations, including the three-way merge of a browser save. |
 | `src/photos.js` | Photo catalog (with its own history), import (ffmpeg → JPEG + thumbnail), video frames. |
 | `src/image.js` | `withoutMetadata`: a JPEG, PNG or WebP without EXIF, XMP and text blocks (the aerial photo, on its way into `base/` and into a static copy). |
-| `src/render.js` | Images: `render` (3D/plan through Chrome), `sheet` (many photos in one image), the glTF export. |
+| `src/render.js` | Images: `render` (3D/plan through Chrome, and with `--guides` the depth and lines an image model draws from), `sheet` (many photos in one image), the glTF export. |
 | `src/videos.js` | Videos of the 3D view: takes (camera path and actions) kept in `videos/`, played back frame by frame in Chrome into ffmpeg, the server's queue, 7 days kept. |
 | `src/export.js` | SVG and DXF of the plan, the static copy of the pages, and `SHARED_FILES`: the files of `src/` the pages load too. |
 | `src/server.js` | Local HTTP (127.0.0.1 and `allowedHosts`): pages, scenario API and live updates (SSE). |
 | `src/commands/*.js` | The CLI commands, one file per subject. |
-| `app/` | Pages: `plan.html/js` (2D editor), `3d.html/js` (Three.js r147 in `vendor/`), `data.js` (server, artifact or local), `layers.js` (the layers of both pages: a menu on the plan, a section of the 3D side panel), `record.js` (Record and its replay, the videos list), `strings.js` (every visible word, en and pt-BR). |
+| `app/` | Pages: `plan.html/js` (2D editor), `3d.html/js` (Three.js r147 in `vendor/`), `data.js` (server, artifact or local), `layers.js` (the layers of both pages: a menu on the plan, a section of the 3D side panel), `record.js` (Record and its replay, the videos list), `guides.js` (depth and lines worked out from how far each point of a picture is: no DOM, tested without a browser), `strings.js` (every visible word, en and pt-BR). |
 | `FORMAT.md` | Every field of `house.json`, the scenarios and the photo catalog. |
 | `FEATURES.md` | What exists, with the command or screen for each feature, and what is planned. |
 | `DESIGN.md` | Why it is built this way: walls from a cell grid, a CLI instead of a server for agents, no bundler. |

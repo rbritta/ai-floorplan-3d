@@ -152,6 +152,15 @@ A floor half way up a tall room, with something else under it. It is an object, 
 - `export --static site/` makes a folder for a static web host (GitHub Pages, or `npx serve site/` on your machine; opened from disk it does not load). It opens read-only, and `?edit=1` lets a visitor change their own copy, kept in their browser. `--no-photos` leaves the photos out.
 - The DXF is R12 in metres (`$INSUNITS` 6); letters outside ASCII are written as `\U+XXXX`, which CAD programs show as the letter.
 
+## A realistic picture from an image model
+
+The 3D view is flat colours: enough to check a plan, plain as a picture to show. An image model that draws from a guide (a ControlNet for depth or for lines, or a service that asks for a "depth" or "structure" image) makes the realistic one and keeps the walls, the openings and the furniture where the house has them.
+
+- `render --inside living --guides depth,lines --out living.jpg` writes `living.jpg`, `living-depth.png` and `living-lines.png`: one camera, one size, no names of rooms over the picture. Any camera does (`--camera`, `--view`, `--from`).
+- Depth is near in white and far in black, relative to what the picture shows, as a depth model gives it for a photo. Lines are the edges of what is seen, white on black, as an edge or line-art guide takes them. Glass is left out of both: they show what is behind a window.
+- Give the model one guide or both, and the picture itself as the reference for colours where it takes one. Say the finishes in the prompt: `summary --room living` lists them.
+- The tool calls no model: which one, and what it costs, is yours. Put the result next to the render before showing it: a model can still add a window or move a door.
+
 ## A new house
 
 Starting from a scanned plan with its measures: "From a floor plan", below.

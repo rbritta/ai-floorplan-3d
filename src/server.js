@@ -56,7 +56,7 @@ function stampedCode(f) {
     : text.replace(/(\bfrom\s*'\.\/[\w-]+\.js)'/g, `$1?v=${v}'`);
 }
 const FROM_APP =
-  /^(plan\.html|3d\.html|plan\.js|3d\.js|data\.js|strings\.js|layers\.js|record\.js|vendor\/[A-Za-z0-9_.-]+\.(js|txt))$/;
+  /^(plan\.html|3d\.html|plan\.js|3d\.js|data\.js|strings\.js|layers\.js|record\.js|guides\.js|vendor\/[A-Za-z0-9_.-]+\.(js|txt))$/;
 // house folders that may be served: images and models, any file name without control characters
 // eslint-disable-next-line no-control-regex -- the control characters are what it refuses
 const FROM_HOUSE = /^(photos|base|models|textures)\/[^\0-\x1f\\]+\.(jpg|jpeg|png|webp|glb)$/i;

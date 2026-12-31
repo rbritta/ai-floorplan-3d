@@ -63,6 +63,7 @@ import {
   pacer,
 } from './record.js';
 import { connect } from './data.js';
+import { GUIDES, distances, depthPicture, linePicture } from './guides.js';
 import { pickLocale, stringsFor, applyStrings, fill } from './strings.js';
 
 const THREE = window.THREE;
@@ -111,6 +112,8 @@ renderer.outputEncoding = THREE.sRGBEncoding;
 renderer.localClippingEnabled = true; // see cutAt
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+// where no colour is drawn there is nothing at all: the picture always has its sky, and guides() reads the rest
+renderer.setClearColor(0x000000, 0);
 stage.prepend(renderer.domElement);
 const scene = new THREE.Scene();
 scene.background = new THREE.Color('#b9d3e6');
@@ -1919,8 +1922,93 @@ const replay = {
     await frameDrawn();
   },
 };
+// ---------- guides for an image model ----------
+/**
+ * The picture of the moment as an image model takes it for a guide (app/guides.js): `depth` and `lines`, each a PNG
+ * as a data address, of the size the picture is drawn in. The house is drawn once more with every surface writing
+ * how far it is instead of its colour, and the two pictures are worked out from that. What is seen through (a pane
+ * of glass, the field of view of a camera) is left out, so the guides show what the picture shows behind it.
+ */
+function guides(kinds = GUIDES) {
+  const size = renderer.getDrawingBufferSize(new THREE.Vector2()),
+    w = size.x,
+    h = size.y,
+    far = cam.far,
+    made = new Map(),
+    put = [],
+    hidden = [];
+  const farOf = m => {
+    if (!made.has(m))
+      made.set(
+        m,
+        new THREE.ShaderMaterial({
+          uniforms: { far: { value: far } },
+          vertexShader:
+            '#include <common>\n#include <clipping_planes_pars_vertex>\nvarying float vFar;\nvoid main() {\n' +
+            '#include <begin_vertex>\n#include <project_vertex>\n#include <clipping_planes_vertex>\n' +
+            'vFar = -mvPosition.z;\n}',
+          fragmentShader:
+            '#include <common>\n#include <packing>\n#include <clipping_planes_pars_fragment>\n' +
+            'uniform float far;\nvarying float vFar;\nvoid main() {\n#include <clipping_planes_fragment>\n' +
+            'gl_FragColor = packDepthToRGBA(clamp(vFar / far, 0.0, 0.999999));\n}',
+          // a curtain or a leaf of an imported model, one sheet seen from both sides, is there from both
+          side: m.side,
+          clipping: true,
+          clippingPlanes: m.clippingPlanes || null,
+          visible: m.visible && !(m.transparent && m.opacity < 0.5),
+        }),
+      );
+    return made.get(m);
+  };
+  scene.traverse(o => {
+    if (o.isMesh) {
+      put.push([o, o.material]);
+      o.material = Array.isArray(o.material) ? o.material.map(farOf) : farOf(o.material);
+    } else if ((o.isLine || o.isPoints || o.isSprite) && o.visible) {
+      // drawn in its own colours, it would be read as a distance
+      o.visible = false;
+      hidden.push(o);
+    }
+  });
+  const target = new THREE.WebGLRenderTarget(w, h, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }),
+    bytes = new Uint8Array(w * h * 4),
+    sky = scene.background;
+  try {
+    scene.background = null;
+    renderer.setRenderTarget(target);
+    renderer.clear();
+    renderer.render(scene, cam);
+    renderer.readRenderTargetPixels(target, 0, 0, w, h, bytes);
+  } finally {
+    renderer.setRenderTarget(null);
+    scene.background = sky;
+    for (const [o, m] of put) o.material = m;
+    for (const o of hidden) o.visible = true;
+    for (const m of made.values()) m.dispose();
+    target.dispose();
+  }
+  const z = distances(bytes, w, h, far),
+    view = { width: w, height: h, fov: cam.fov },
+    c = document.createElement('canvas'),
+    out = {};
+  c.width = w;
+  c.height = h;
+  const g = c.getContext('2d');
+  for (const kind of GUIDES.filter(k => kinds.includes(k))) {
+    const grey = kind === 'depth' ? depthPicture(z) : linePicture(z, view),
+      image = g.createImageData(w, h);
+    for (let i = 0; i < grey.length; i++) {
+      image.data[i * 4] = image.data[i * 4 + 1] = image.data[i * 4 + 2] = grey[i];
+      image.data[i * 4 + 3] = 255;
+    }
+    g.putImageData(image, 0, 0);
+    out[kind] = c.toDataURL('image/png');
+  }
+  return out;
+}
 // for automation (src/render.js) and for anyone with the console open
 window.floorplan3d = {
+  guides,
   replay,
   gltf,
   pos,

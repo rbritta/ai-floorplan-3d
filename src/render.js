@@ -11,6 +11,7 @@ import { readConfig, open, fail, pickHouse } from './house.js';
 import { createServer } from './server.js';
 import { esc, levels, isMezzanine, isObject, isRoom, isOutdoor } from './core.js';
 import { LAYERS, layerOf } from './furniture.js';
+import { GUIDES } from '../app/guides.js';
 
 // On Windows, Chrome 153 and later ask the system, each time they start on a new profile, whether the account's
 // password is blank. Windows counts that question as a failed logon, and ten of them lock the account. A profile whose
@@ -188,6 +189,11 @@ export const ready = (p, page) =>
  * Picture of the 3D view (open, top, front, low) or of the 2D plan. `inside` walks into a room; `camera`
  * ({ from, to }, each [x, y, height] of the plan) looks from one point at another.
  * Starts a temporary server just for this. Returns the file path.
+ *
+ * `guides` (some of GUIDES: depth, lines) also writes, from the same camera, the pictures an image model takes as a
+ * guide: PNG files beside the picture, named after it (`-depth.png`, `-lines.png`). The picture is then of the scene
+ * alone and without the names of the rooms, so that all of them have one size and show the same, and the answer is
+ * { file, guides: { depth, lines } }.
  */
 export async function render({
   house,
@@ -209,8 +215,17 @@ export async function render({
   fences = true,
   config = readConfig(),
   size = null,
+  guides = null,
 } = {}) {
   if (hide && only) throw fail('--hide or --only, not both');
+  if (guides) {
+    const no = guides.filter(k => !GUIDES.includes(k));
+    if (!guides.length || no.length)
+      throw fail(`--guides: ${GUIDES.join(', ')}${no.length ? ` (not ${no.join(', ')})` : ''}`);
+    if (page !== '3d') throw fail('--guides goes with the 3D page (the plan has no depth)');
+    if (phone) throw fail('--guides is for a picture of the scene alone: not with --phone');
+    sceneOnly = true;
+  }
   if (night && page !== '3d') throw fail('--night goes with the 3D page');
   if (!['open', 'top', 'front', 'low'].includes(view)) throw fail('--view: open, top, front or low');
   if (!['3d', 'plan'].includes(page)) throw fail('--page: 3d or plan');
@@ -273,7 +288,8 @@ export async function render({
       ...(night ? { night: '1' } : { night: '0' }),
       mezzanine: mezzanine ? '1' : '0',
       fences: fences ? '1' : '0',
-      labels: '1',
+      // a picture that goes to an image model with its guides has no names written over it
+      labels: guides ? '0' : '1',
     });
     await p.goto(`${base}${page === 'plan' ? 'plan' : '3d'}.html?${q}`);
     await ready(p, page);
@@ -296,7 +312,15 @@ export async function render({
     if (sceneOnly) await p.addStyleTag({ content: '#hint{display:none!important}' });
     const target = sceneOnly ? p.locator(page === 'plan' ? '#wrap' : '#stage') : p;
     await target.screenshot({ path: f, ...(/\.jpe?g$/i.test(f) ? { type: 'jpeg', quality: 85 } : {}) });
-    return f;
+    if (!guides) return f;
+    // from the camera of the picture just taken: the page draws the house once more and works them out
+    const made = await p.evaluate(kinds => window.floorplan3d.guides(kinds), guides),
+      files = {};
+    for (const kind of GUIDES.filter(k => guides.includes(k))) {
+      files[kind] = f.replace(/(\.[A-Za-z0-9]+)?$/, `-${kind}.png`);
+      fs.writeFileSync(files[kind], Buffer.from(made[kind].split(',')[1], 'base64'));
+    }
+    return { file: f, guides: files };
   });
 }
 

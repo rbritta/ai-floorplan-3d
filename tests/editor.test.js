@@ -11,6 +11,7 @@ import { browser } from '../src/render.js';
 import { createServer } from '../src/server.js';
 import { open } from '../src/house.js';
 import { main } from '../bin/cli.js';
+import { writeGlb } from '../src/models.js';
 import { noBrowser, noWebglIn } from './webgl.js';
 import { boxOf, centreOf } from './page.js';
 
@@ -468,6 +469,124 @@ test('by day nothing pale burns out: the house from above, and a room walked int
   }
 });
 
+test(
+  'the guides of the 3D page: what is behind a window, the lines of what is seen, the picture left as it was',
+  { timeout: 60000 },
+  async t => {
+    if (skip || noWebgl) return t.skip(skip || noWebgl);
+    const p = await pageOf(base + '3d.html?lang=en&night=0&labels=0');
+    try {
+      // in the living room, 2.5 m from its window and facing it: the middle of the picture is glass, and under it
+      // is the wall the window is in, at the same distance from the eye
+      await p.evaluate(() => {
+        window.floorplan3d.enter('living');
+        window.floorplan3d.pos([1.2, 1.55, 5.5], [1.2, 1.55, 3]);
+      });
+      await p.waitForTimeout(900);
+      const got = await p.evaluate(async () => {
+        const gl = document.querySelector('#stage canvas');
+        const small = () => {
+          const c = document.createElement('canvas');
+          c.width = 64;
+          c.height = 48;
+          const g = c.getContext('2d');
+          g.drawImage(gl, 0, 0, 64, 48);
+          return [...g.getImageData(0, 0, 64, 48).data];
+        };
+        const read = async url => {
+          const im = new window.Image();
+          im.src = url;
+          await im.decode();
+          const c = document.createElement('canvas');
+          c.width = im.width;
+          c.height = im.height;
+          const g = c.getContext('2d');
+          g.drawImage(im, 0, 0);
+          const d = g.getImageData(0, 0, im.width, im.height).data;
+          return {
+            w: im.width,
+            h: im.height,
+            at: (fx, fy) => d[(Math.floor(fy * im.height) * im.width + Math.floor(fx * im.width)) * 4],
+            d,
+          };
+        };
+        const before = small(),
+          made = window.floorplan3d.guides(),
+          depth = await read(made.depth),
+          lines = await read(made.lines);
+        await new Promise(ok => window.requestAnimationFrame(() => window.requestAnimationFrame(ok)));
+        let on = 0,
+          other = 0;
+        for (let i = 0; i < lines.d.length; i += 4) lines.d[i] === 255 ? on++ : lines.d[i] === 0 || other++;
+        return {
+          kinds: Object.keys(made),
+          only: Object.keys(window.floorplan3d.guides(['lines'])),
+          sizes: [depth.w, depth.h, lines.w, lines.h, gl.width, gl.height],
+          glass: depth.at(0.5, 0.5),
+          wall: depth.at(0.5, 0.92),
+          on: on / (lines.d.length / 4),
+          other,
+          // across the middle of the picture, from the wall on the left into the glass: the edge of the window
+          frame: Array.from({ length: Math.floor(lines.w / 2) }, (_, x) => lines.at(x / lines.w, 0.5)).filter(
+            v => v === 255,
+          ).length,
+          same: JSON.stringify(before) === JSON.stringify(small()),
+          before: gl.toDataURL(),
+        };
+      });
+      assert.deepEqual(got.kinds, ['depth', 'lines']);
+      assert.deepEqual(got.only, ['lines']);
+      assert.deepEqual(
+        got.sizes.slice(0, 4),
+        [...got.sizes.slice(4), ...got.sizes.slice(4)],
+        'the size the picture is drawn in',
+      );
+      // glass is seen through: behind it is the yard, farther than the wall, so darker
+      assert.ok(got.glass < got.wall - 40, `behind the glass ${got.glass}, the wall under it ${got.wall}`);
+      assert.equal(got.other, 0, 'a line is white and the rest is black');
+      assert.ok(got.on > 0.001 && got.on < 0.15, `${(got.on * 100).toFixed(2)}% of the picture is line`);
+      assert.ok(got.frame >= 1, 'the edge of the window is a line');
+      assert.ok(got.same, 'the picture is as it was before the guides were made');
+      // from above the street, looking down at the house: the sky is nothing, and the far end of the ground is as
+      // dark as the sky over it, with no step between them. The page goes on drawing: the picture is another one now
+      const read = () =>
+        p.evaluate(async () => {
+          const gl = document.querySelector('#stage canvas'),
+            im = new window.Image(),
+            made = window.floorplan3d.guides(['depth']);
+          im.src = made.depth;
+          await im.decode();
+          const d = document.createElement('canvas');
+          d.width = im.width;
+          d.height = im.height;
+          const g = d.getContext('2d');
+          g.drawImage(im, 0, 0);
+          const x = Math.floor(im.width * 0.05),
+            down = Array.from({ length: im.height }, (_, y) => g.getImageData(x, y, 1, 1).data[0]);
+          return { picture: gl.toDataURL(), depth: made.depth, sky: down[0], ground: down.find(v => v > 0) };
+        });
+      await p.evaluate(() => {
+        window.floorplan3d.setView('open');
+        window.floorplan3d.pos([5, 6, -6], [5, 0, 10]);
+      });
+      await p.waitForTimeout(900);
+      const open = await read();
+      assert.equal(open.sky, 0);
+      assert.ok(open.ground > 0 && open.ground < 10, `the far end of the ground is ${open.ground}`);
+      assert.notEqual(open.picture, got.before);
+      // with the walls cut low, from the same place: the guides are of the walls as the picture has them
+      await p.evaluate(() => window.floorplan3d.setView('low', true));
+      await p.waitForTimeout(900);
+      const low = await read();
+      assert.notEqual(low.picture, open.picture, 'the walls are cut in the picture');
+      assert.notEqual(low.depth, open.depth, 'and in its depth');
+      assert.deepEqual(p.errors, []);
+    } finally {
+      await p.close();
+    }
+  },
+);
+
 test('the red trash asks first, then deletes the video', { timeout: 60000 }, async t => {
   if (skip || noWebgl) return t.skip(skip || noWebgl);
   const { addTake, listVideos, removeVideo } = await import('../src/videos.js');
@@ -502,6 +621,70 @@ test('the red trash asks first, then deletes the video', { timeout: 60000 }, asy
   await p.locator('#pn .vids details').waitFor({ state: 'detached' });
   assert.deepEqual(errors, []);
   await p.close();
+});
+
+test('the guides of a model: a sheet shown from both of its sides is there from both', { timeout: 60000 }, async t => {
+  if (skip || noWebgl) return t.skip(skip || noWebgl);
+  // one leaning sheet of 1 × 1.5 m, as a curtain or the leaf of a plant comes in a model, in the middle of the yard
+  const points = Buffer.from(new Float32Array([-0.5, 0, -0.1, 0.5, 0, -0.1, 0.5, 1.5, 0.1, -0.5, 1.5, 0.1]).buffer),
+    corners = Buffer.from(new Uint16Array([0, 1, 2, 0, 2, 3]).buffer),
+    file = path.join(tmp, 'sheet.glb');
+  fs.writeFileSync(
+    file,
+    writeGlb(
+      {
+        asset: { version: '2.0' },
+        buffers: [{ byteLength: 60 }],
+        bufferViews: [
+          { buffer: 0, byteOffset: 0, byteLength: 48 },
+          { buffer: 0, byteOffset: 48, byteLength: 12 },
+        ],
+        accessors: [
+          { bufferView: 0, componentType: 5126, count: 4, type: 'VEC3', min: [-0.5, 0, -0.1], max: [0.5, 1.5, 0.1] },
+          { bufferView: 1, componentType: 5123, count: 6, type: 'SCALAR' },
+        ],
+        materials: [{ doubleSided: true }],
+        meshes: [{ primitives: [{ attributes: { POSITION: 0 }, indices: 1, material: 0 }] }],
+        nodes: [{ mesh: 0 }],
+        scenes: [{ nodes: [0] }],
+        scene: 0,
+      },
+      Buffer.concat([points, corners]),
+    ),
+  );
+  const h = await ownHouse('sheet', async (d, cli) => {
+    await cli('model-add', file, 'sheet');
+    await cli('place', 'sheet', 'sheet', 'room=yard');
+  });
+  const p = await pageOf(h.base + '3d.html?lang=en&night=0&labels=0&view=open');
+  try {
+    await p.waitForFunction(() => !window.floorplan3d.loading);
+    // from 2 m, on each side of the middle of the yard: the middle of the picture is the sheet, far nearer than the
+    // wall behind it
+    const from = side =>
+      p.evaluate(async side => {
+        window.floorplan3d.pos([5, 0.75, 15.975 + 2 * side], [5, 0.75, 15.975]);
+        await new Promise(ok => window.requestAnimationFrame(() => window.requestAnimationFrame(ok)));
+        const im = new window.Image();
+        im.src = window.floorplan3d.guides(['depth']).depth;
+        await im.decode();
+        const c = document.createElement('canvas');
+        c.width = im.width;
+        c.height = im.height;
+        const g = c.getContext('2d');
+        g.drawImage(im, 0, 0);
+        const at = part => g.getImageData(Math.floor(im.width * part), Math.floor(im.height / 2), 1, 1).data[0];
+        return { middle: at(0.5), beside: at(0.1) };
+      }, side);
+    for (const side of [1, -1]) {
+      const got = await from(side);
+      assert.ok(got.middle - got.beside > 100, `from ${side > 0 ? 'one side' : 'the other'}: ${JSON.stringify(got)}`);
+    }
+    assert.deepEqual(p.errors, []);
+  } finally {
+    await p.close();
+    await h.close();
+  }
 });
 
 /** A house of its own with its server, for a test that must not see what the others left. */

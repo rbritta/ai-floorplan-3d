@@ -1,6 +1,6 @@
 // A house that came from Sweet Home 3D in a real browser: its walls, corners and curves dragged on the plan, and its
 // models, pictures and openings in 3D. Skips when playwright-core or Chrome is missing (and 3D without WebGL).
-/* global window, THREE -- the checks run in the page */
+/* global window, document, THREE -- the checks run in the page */
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -283,6 +283,31 @@ test(
         above.some(m => m.cut > 0 && m.cut < 2),
         `the window model ends where the low walls do: ${JSON.stringify(above)}`,
       );
+      // the guides of a picture cut it too. Facing the window from 2 m, the eye at 1.6 m: all that is in the upper
+      // part of the picture stands higher than the eye, which is the window in its wall, or the sky over a low wall
+      const over = view =>
+        p.evaluate(async view => {
+          const w = window.floorplan3d.items.find(i => i.type === 'window');
+          window.floorplan3d.setView(view, true);
+          window.floorplan3d.pos([w.x, 1.6, w.y + 2], [w.x, 1.6, w.y]);
+          await new Promise(ok => window.requestAnimationFrame(() => window.requestAnimationFrame(ok)));
+          const im = new window.Image();
+          im.src = window.floorplan3d.guides(['depth']).depth;
+          await im.decode();
+          const c = document.createElement('canvas');
+          c.width = im.width;
+          c.height = Math.floor(im.height * 0.4);
+          const g = c.getContext('2d');
+          g.drawImage(im, 0, 0);
+          const d = g.getImageData(0, 0, c.width, c.height).data;
+          let seen = 0;
+          for (let i = 0; i < d.length; i += 4) if (d[i]) seen++;
+          return seen / (d.length / 4);
+        }, view);
+      const whole = await over('open'),
+        low = await over('low');
+      assert.ok(whole > 0.9, `the wall and its window, whole: ${whole}`);
+      assert.equal(low, 0, 'over the low walls');
       assert.deepEqual(p.errors, [], 'nothing refused by the policy of the page');
     } finally {
       await p.close();

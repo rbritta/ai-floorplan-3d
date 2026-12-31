@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- `render --guides depth,lines` also writes, from the camera of the picture, the two pictures an image model takes as a guide (a ControlNet, or a service that asks for a depth or structure image), so that it draws a realistic view with the walls, the openings and the furniture where the house has them. Depth is near in white and far in black, relative to what is seen; lines are the edges of what is seen, white on black. They are PNG files named after the picture (`-depth.png`, `-lines.png`), and the picture is then of the scene alone, without the names of the rooms: the three have one size and show the same. Glass is left out of the guides, which show what is behind a window; walls cut low and models are in them as in the picture. The tool calls no model. RECIPES.md, "A realistic picture from an image model".
+
 ## [0.5.1] - 2026-12-31
 
 - The 3D view no longer burns pale surfaces out. By day the sky and the sun added up to 1.28 on a floor, and in a room walked into the lamp took that to 1.7: a tile floor, the walls and a white bed came out as one white area, in the page, in `render`, in `compare` and in a recorded video. Now the lights add up to 1 where they are strongest (sky 0.62, sun 0.59, the lamp of the room 0.45), so each surface shows the colour it was given; the night view is as it was, but for the lamp of a room walked into. A view by day is a little darker than before.

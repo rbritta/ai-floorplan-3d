@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { browser, render, exportGltf, sheet, sweepProfiles } from '../src/render.js';
+import { pixelSize } from '../src/image.js';
 import { main } from '../bin/cli.js';
 
 let tmp,
@@ -72,6 +73,61 @@ test('the 3D view renders from outside and from inside', { timeout: 120000 }, as
   );
   await assert.rejects(render({ house: 'example', config, inside: 'nope', out: path.join(tmp, 'x.jpg') }), /nope/);
   await assert.rejects(render({ house: 'example', config, inside: 'living', from: 'x+' }), /--from/);
+});
+
+test('render with guides: depth and lines beside the picture, each of its size', { timeout: 120000 }, async t => {
+  if (noBrowser || noWebgl) return t.skip(noBrowser || noWebgl);
+  const out = path.join(tmp, 'guided.jpg'),
+    made = await render({ house: 'example', config, inside: 'kitchen', guides: ['lines', 'depth'], out });
+  assert.deepEqual(made, {
+    file: out,
+    guides: { depth: path.join(tmp, 'guided-depth.png'), lines: path.join(tmp, 'guided-lines.png') },
+  });
+  // the picture is of the scene alone, without the header and the panel of the page (1400 × 900)
+  const size = pixelSize(fs.readFileSync(out));
+  assert.ok(size.width < 1400 && size.height < 900, JSON.stringify(size));
+  for (const f of Object.values(made.guides)) {
+    const b = fs.readFileSync(f);
+    assert.equal(b.toString('latin1', 1, 4), 'PNG', f);
+    assert.deepEqual(pixelSize(b), size, f);
+  }
+  // by the command, the guides listed with a comma and a space: each file on its line, depth first
+  const folder = path.join(tmp, 'example'),
+    two = path.join(tmp, 'two.jpg'),
+    said = [];
+  await main(['render', '--view', 'low', '--guides', 'lines, depth', '--folder', folder, '--out', two], l =>
+    said.push(l),
+  );
+  assert.deepEqual(said, [
+    `${two}\ndepth: ${path.join(tmp, 'two-depth.png')}\nlines: ${path.join(tmp, 'two-lines.png')}`,
+  ]);
+  // the names of the rooms are left out of it: asked without guides, the same picture has them, and the answer is
+  // the file alone, as it always was
+  const named = path.join(tmp, 'named.jpg'),
+    plain = [];
+  await main(['render', '--view', 'low', '--scene-only', '--folder', folder, '--out', named], l => plain.push(l));
+  assert.deepEqual(plain, [named]);
+  assert.ok(!fs.readFileSync(named).equals(fs.readFileSync(two)));
+  // as JSON, and one guide asked for is one written: the picture is the same one
+  const one = path.join(tmp, 'one.jpg'),
+    json = [];
+  await main(['render', '--view', 'low', '--guides', 'depth', '--json', '--folder', folder, '--out', one], l =>
+    json.push(l),
+  );
+  assert.deepEqual(JSON.parse(json.join('\n')), { file: one, guides: { depth: path.join(tmp, 'one-depth.png') } });
+  assert.ok(!fs.existsSync(path.join(tmp, 'one-lines.png')));
+  assert.ok(fs.readFileSync(one).equals(fs.readFileSync(two)));
+  // what cannot be: said before the browser starts
+  const no = more => render({ house: 'example', config, out: path.join(tmp, 'no.jpg'), ...more });
+  await assert.rejects(no({ guides: ['depth', 'colour'] }), /--guides: depth, lines \(not colour\)/);
+  await assert.rejects(no({ guides: [] }), /--guides: depth, lines$/);
+  await assert.rejects(no({ guides: ['depth'], page: 'plan' }), /--guides goes with the 3D page/);
+  await assert.rejects(no({ guides: ['depth'], phone: true }), /not with --phone/);
+  await assert.rejects(
+    main(['render', '--guides', ' ', '--folder', folder, '--out', path.join(tmp, 'no.jpg')], () => {}),
+    /--guides: depth, lines$/,
+  );
+  assert.ok(!fs.existsSync(path.join(tmp, 'no.jpg')));
 });
 
 test(
