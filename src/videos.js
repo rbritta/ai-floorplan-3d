@@ -392,9 +392,9 @@ export async function renderVideo({ house, id, config = readConfig(), onProgress
 
 /**
  * The queue the server keeps: one video made at a time. `add(house)` looks again for takes waiting in that house
- * (a take left half made when the server stopped starts again).
+ * (a take left half made when the server stopped starts again). `make` is what makes one video (renderVideo).
  */
-export function videoQueue({ config: cfg, again = 60000 }) {
+export function videoQueue({ config: cfg, again = 60000, make = renderVideo }) {
   let running = false,
     stopped = false,
     current = null; // the video being made: { id, ctl, done }
@@ -443,7 +443,7 @@ export function videoQueue({ config: cfg, again = 60000 }) {
       halt = () => job.ctl.abort();
     ctl.signal.addEventListener('abort', halt);
     current = job;
-    job.done = renderVideo({ house, id: job.id, config: cfg(), signal: job.ctl.signal }).catch(e => {
+    job.done = make({ house, id: job.id, config: cfg(), signal: job.ctl.signal }).catch(e => {
       if (!stopped && !job.ctl.signal.aborted) console.error('[ai-floorplan-3d] video', job.id, e.message);
     });
     try {

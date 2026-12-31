@@ -154,6 +154,14 @@ export function createServer({ config = readConfig(), videos = false, watchAgain
     if (!c) throw fail('house not found', 404);
     return open(c.folder);
   };
+  /** The folders an error may name: those of every house in the config, and the package's own. */
+  const folders = () => {
+    try {
+      return [...current().houses.map(x => x.folder), ROOT];
+    } catch {
+      return [ROOT];
+    }
+  };
   // live updates: each scenario has its listening browsers; fs.watch also catches what the CLI writes
   const listeners = new Map(),
     watching = new Map(); // house id -> { folder, mark, ws, dead }
@@ -438,7 +446,7 @@ export function createServer({ config = readConfig(), videos = false, watchAgain
         if (rest === 'api/videos')
           return reply(res, 200, {
             videos: listVideos(H.folder).map(({ file: _, pid: __, ...v }) =>
-              v.error ? { ...v, error: withoutPaths(v.error, [H.folder]) } : v,
+              v.error ? { ...v, error: withoutPaths(v.error, folders()) } : v,
             ),
           });
         if ((q = rest.match(/^api\/videos\/([a-z0-9-]+)\.mp4$/))) return stream(req, res, videoFile(H.folder, q[1]));
@@ -553,7 +561,9 @@ export function createServer({ config = readConfig(), videos = false, watchAgain
       if (st >= 500) console.error('[ai-floorplan-3d]', e.stack || e.message);
       // a server error stays in the log: its text can hold paths of this machine
       if (!res.headersSent)
-        reply(res, st, { error: st >= 500 ? 'server error (see the server log)' : withoutPaths(e.message) });
+        reply(res, st, {
+          error: st >= 500 ? 'server error (see the server log)' : withoutPaths(e.message, folders()),
+        });
       else res.end();
     }
   });

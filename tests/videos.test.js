@@ -315,6 +315,56 @@ test('a file in videos/ that is not a record shows as failed, and a take that ca
   );
   await assert.rejects(renderVideo({ house: 'example', id: 'v20260101-000003-dddd', config }), /no take/);
   for (const v of listVideos(dir)) removeVideo(dir, v.id);
+
+  // a video that fails and leaves its record waiting (whatever the reason) has had its turn: it ends as failed and
+  // the next one is made, where the queue took the first again and again
+  put('v20260101-000005-ffff', { id: 'v20260101-000005-ffff', created: now, state: 'queued', duration: 1 });
+  put('v20260101-000006-gggg', {
+    id: 'v20260101-000006-gggg',
+    created: new Date(Date.now() + 1000).toISOString(),
+    state: 'queued',
+    duration: 1,
+  });
+  const turns = [];
+  console.error = () => {};
+  const q2 = videoQueue({
+    config: () => config,
+    make: async ({ id }) => {
+      turns.push(id);
+      throw new Error('the browser went away');
+    },
+  });
+  try {
+    q2.add('example');
+    assert.ok(await until(() => listVideos(dir).every(v => v.state === 'failed')), 'both ended as failed');
+    await new Promise(r => setTimeout(r, 200));
+  } finally {
+    q2.stop();
+    console.error = error;
+  }
+  assert.deepEqual(turns, ['v20260101-000005-ffff', 'v20260101-000006-gggg']);
+  assert.deepEqual(
+    listVideos(dir).map(v => v.error),
+    ['it could not be made', 'it could not be made'],
+  );
+  for (const v of listVideos(dir)) removeVideo(dir, v.id);
+
+  // a turn that breaks before any video (the videos folder cannot be listed) is said, and takes nothing down with it
+  const broken = path.join(tmp, 'house-no-videos');
+  fs.cpSync(dir, broken, { recursive: true });
+  fs.rmSync(path.join(broken, 'videos'), { recursive: true, force: true });
+  fs.writeFileSync(path.join(broken, 'videos'), 'a file where the folder goes');
+  const heard = [];
+  console.error = (...a) => heard.push(a.join(' '));
+  const q3 = videoQueue({ config: () => ({ ...config, houses: [{ id: 'example', folder: broken }] }) });
+  try {
+    q3.add('example');
+    assert.ok(await until(() => heard.length > 0), 'the error of the turn is said');
+  } finally {
+    q3.stop();
+    console.error = error;
+  }
+  assert.match(heard[0], /video queue:/);
 });
 
 test('a take another process is making is left to it, until that process is gone', async () => {

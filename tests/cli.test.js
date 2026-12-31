@@ -371,9 +371,21 @@ test('export --static: a file of the house never lands on a file of the copy, an
   await runIn(d, 'house-set', 'layers.notes.name=Notes', 'layers.source.name=Source');
   await runIn(d, 'material', 'note', '--color', '#aabbcc', '--name', 'Note paper');
   await runIn(d, 'set', 'kitchen', 'notes=private words');
+  // a finish whose picture, and an aerial photo, named as files of the copy: real pictures under those names
+  fs.writeFileSync(path.join(d, 'static.json'), JPEG);
+  fs.writeFileSync(path.join(d, '3d.html'), JPEG);
+  const hf = path.join(d, 'house.json'),
+    hj = JSON.parse(fs.readFileSync(hf, 'utf8'));
+  hj.materials = { ...hj.materials, poster: { name: 'Poster', color: '#ffffff', image: 'static.json' } };
+  hj.baseImage = { file: '3d.html', x: 0, y: 0, w: 10, h: 10 };
+  fs.writeFileSync(hf, JSON.stringify(hj));
   const r = await jsonIn(d, 'export', '--static', site);
   assert.match(fs.readFileSync(path.join(site, 'plan.js'), 'utf8'), /^(?!\/\* from the house)/);
   assert.ok(r.skipped.includes('model bad'), r.skipped.join(' | '));
+  assert.ok(r.skipped.includes('texture: static.json is the name of a file of the copy itself'), r.skipped.join(' | '));
+  assert.ok(r.skipped.includes('baseImage: 3d.html is the name of a file of the copy itself'), r.skipped.join(' | '));
+  assert.match(fs.readFileSync(path.join(site, '3d.html'), 'utf8'), /^<!doctype html>/i);
+  assert.ok(Array.isArray(JSON.parse(fs.readFileSync(path.join(site, 'static.json'), 'utf8')).files));
   assert.equal(fs.readFileSync(path.join(site, 'models', 'ok.glb'), 'utf8'), 'glTF-bytes');
   // the catalog of the copy keeps where a model came from: its licence goes with it
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(site, 'models', 'models.json'), 'utf8')).models, {
@@ -471,6 +483,20 @@ test('an overlay whose base is gone is listed as unreadable, and the rest of the
   await assert.rejects(runIn(d, 'material-remove', 'spare'), /cannot tell whether reno uses spare/);
   assert.equal((await jsonIn(d, 'material-remove', 'spare', '--force')).ok, true);
   await assert.rejects(runIn(d, 'model-remove', 'nothing'), /no model "nothing"/);
+  // the same for a model no readable scenario uses
+  fs.mkdirSync(path.join(d, 'models'), { recursive: true });
+  fs.writeFileSync(path.join(d, 'models', 'lamp.glb'), 'glTF-bytes');
+  fs.writeFileSync(
+    path.join(d, 'models', 'models.json'),
+    JSON.stringify({ format: 1, models: { lamp: { file: 'models/lamp.glb' } } }),
+  );
+  await assert.rejects(
+    runIn(d, 'model-remove', 'lamp'),
+    e => /cannot tell whether reno uses lamp: it cannot be read/.test(e.message) && e.status === 409,
+  );
+  assert.equal(fs.existsSync(path.join(d, 'models', 'lamp.glb')), true, 'refused: the file is still there');
+  assert.equal((await jsonIn(d, 'model-remove', 'lamp', '--force')).removed, 'lamp');
+  assert.equal(fs.existsSync(path.join(d, 'models', 'lamp.glb')), false);
 });
 
 test('material-remove sees the finishes a scenario names in its own settings, and validate a missing one', async () => {
@@ -561,6 +587,8 @@ test('export --static reads only inside the house folder and writes only inside 
   assert.match(lines.join('\n'), /left out .*photo f-01.*baseImage/);
   const all = fs.readdirSync(tmp, { recursive: true }).filter(f => /secret/.test(f));
   assert.deepEqual(all, ['secret.txt'], 'no copy of the secret anywhere');
+  // and the catalog of the copy does not name the photo it left out (the page would ask for it)
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(site, 'photos', 'photos.json'), 'utf8')).photos, {});
 });
 
 test('base: the image goes into base/ and keeps its proportions', async () => {

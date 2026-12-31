@@ -250,16 +250,18 @@ test('live updates go on when the scenarios folder is deleted and put back, and 
     const r = await fetch(`http://127.0.0.1:${s.address().port}/h/moves/api/events/current`, { signal: ctl.signal });
     const reader = r.body.getReader(),
       dec = new TextDecoder();
-    let text = '';
+    let text = '',
+      pending = null;
+    // one read at a time: a read left waiting when the time is up takes the next piece, and is asked for it again
     const hears = async what => {
       const until = Date.now() + 6000;
       while (!text.includes(what) && Date.now() < until) {
-        const { value, done } = await Promise.race([
-          reader.read(),
-          new Promise(ok => setTimeout(() => ok({ value: undefined }), 200)),
-        ]);
-        if (done) break;
-        if (value) text += dec.decode(value);
+        pending ||= reader.read();
+        const got = await Promise.race([pending, new Promise(ok => setTimeout(() => ok(null), 200))]);
+        if (!got) continue;
+        pending = null;
+        if (got.done) break;
+        text += dec.decode(got.value);
       }
       return text.includes(what);
     };
@@ -285,6 +287,127 @@ test('live updates go on when the scenarios folder is deleted and put back, and 
     assert.ok(await hears(`"version":${change(d2, 'third')}`), 'and in the folder the config names now');
   } finally {
     ctl.abort();
+    await new Promise(ok => s.close(ok));
+  }
+});
+
+test('a watcher that fails is replaced at the next look; a folder that cannot be watched is tried again, quietly', async () => {
+  const d = path.join(tmp, 'watch-fails'),
+    cf = path.join(tmp, 'watch-fails.json');
+  fs.cpSync(new URL('./fixtures/small-house', import.meta.url), d, { recursive: true });
+  fs.writeFileSync(cf, JSON.stringify({ houses: [{ id: 'wf', folder: 'watch-fails' }] }));
+  // the watchers the server asks the system for, and a system that refuses them for a while
+  const real = fs.watch,
+    made = [];
+  let refuse = false;
+  fs.watch = (...a) => {
+    if (refuse) throw Object.assign(new Error('EMFILE: too many open files, watch'), { code: 'EMFILE' });
+    const w = real(...a);
+    made.push(w);
+    return w;
+  };
+  const s = createServer({ config: readConfig(cf), watchAgain: 100 });
+  await new Promise(ok => s.listen(0, '127.0.0.1', ok));
+  const ctl = new AbortController();
+  try {
+    const r = await fetch(`http://127.0.0.1:${s.address().port}/h/wf/api/events/current`, { signal: ctl.signal });
+    const reader = r.body.getReader(),
+      dec = new TextDecoder();
+    let text = '',
+      pending = null;
+    // one read at a time: a read left waiting when the time is up takes the next piece, and is asked for it again
+    const listen = async (ms, what) => {
+      const until = Date.now() + ms;
+      while (!(what && text.includes(what)) && Date.now() < until) {
+        pending ||= reader.read();
+        const got = await Promise.race([pending, new Promise(ok => setTimeout(() => ok(null), 100))]);
+        if (!got) continue;
+        pending = null;
+        if (got.done) break;
+        text += dec.decode(got.value);
+      }
+      return what ? text.includes(what) : text;
+    };
+    const until = async ok => {
+      for (let i = 0; i < 60 && !ok(); i++) await new Promise(r => setTimeout(r, 50));
+      return ok();
+    };
+    const change = note =>
+      open(d).change('current', c => void (c.items.find(i => i.id === 'hall').notes = note)).version;
+    assert.ok(await listen(6000, `"version":${change('first')}`), 'a change reaches the page');
+    assert.equal(made.length, 2, 'one watcher for scenarios/, one for house.json');
+    // the system takes a watcher away: its error stops here, and the next look puts new ones in its place
+    made[0].emit('error', Object.assign(new Error('EPERM: operation not permitted, watch'), { code: 'EPERM' }));
+    assert.ok(await until(() => made.length === 4), 'watched again');
+    assert.ok(await listen(6000, `"version":${change('second')}`), 'and the page goes on hearing');
+    // while the folder cannot be watched, each look tries again and tells the page nothing
+    refuse = true;
+    made[2].emit('error', new Error('gone'));
+    await listen(300);
+    const before = (await listen(500)).length;
+    assert.equal((await listen(500)).length, before, 'no word to the page while nothing is watched');
+    refuse = false;
+    assert.ok(await until(() => made.length === 6), 'watched again once the system lets it');
+    assert.ok(await listen(6000, `"version":${change('third')}`));
+  } finally {
+    fs.watch = real;
+    ctl.abort();
+    await new Promise(ok => s.close(ok));
+  }
+});
+
+test('an error names no folder of a house, by the general door and by the list of videos', async () => {
+  // a house outside the home and the temporary folder of whoever runs the server, in a folder with a space
+  const where = path.join(tmp, 'Jane Doe', 'My Houses'),
+    d = path.join(where, 'beach'),
+    gone = path.join(where, 'lake'),
+    cf = path.join(tmp, 'named.json'),
+    id = 'v20260102-030409-leak';
+  fs.cpSync(new URL('./fixtures/small-house', import.meta.url), d, { recursive: true });
+  fs.mkdirSync(path.join(d, 'videos'), { recursive: true });
+  fs.mkdirSync(gone, { recursive: true });
+  fs.writeFileSync(
+    path.join(d, 'videos', id + '.json'),
+    JSON.stringify({
+      id,
+      created: new Date().toISOString(),
+      duration: 1,
+      state: 'failed',
+      error: `ffmpeg failed: ${path.join(d, 'videos', id + '.mp4.part.mp4')}: Permission denied`,
+    }),
+  );
+  fs.writeFileSync(
+    cf,
+    JSON.stringify({
+      houses: [
+        { id: 'beach', folder: d },
+        { id: 'lake', folder: gone },
+      ],
+    }),
+  );
+  const s = createServer({ config: readConfig(cf) });
+  await new Promise(ok => s.listen(0, '127.0.0.1', ok));
+  const at = `http://127.0.0.1:${s.address().port}/h/`,
+    names = ['TEMP', 'TMP', 'TMPDIR', 'USERPROFILE', 'HOME'],
+    kept = Object.fromEntries(names.map(n => [n, process.env[n]]));
+  const elsewhere = path.join(tmp, 'elsewhere');
+  fs.mkdirSync(elsewhere, { recursive: true });
+  try {
+    for (const n of names) process.env[n] = elsewhere;
+    assert.ok(!d.startsWith(os.homedir()) && !d.startsWith(os.tmpdir()), 'the house is not under home or temp here');
+    const video = (await (await fetch(at + 'beach/api/videos')).json()).videos[0].error;
+    assert.match(video, /^ffmpeg failed: videos.v20260102-030409-leak\.mp4\.part\.mp4: Permission denied$/);
+    // a house whose folder has no house.json: the error says so without saying where the folder is
+    const r = await fetch(at + 'lake/api/house');
+    assert.equal(r.status, 404);
+    const said = (await r.json()).error;
+    assert.match(said, /no house\.json/);
+    assert.doesNotMatch(said, /Jane|Doe|My Houses/);
+  } finally {
+    for (const n of names) {
+      if (kept[n] === undefined) delete process.env[n];
+      else process.env[n] = kept[n];
+    }
     await new Promise(ok => s.close(ok));
   }
 });
