@@ -71,6 +71,21 @@ test('serves the pages, the core and the house', async () => {
   assert.equal(c.defaultScenario, 'current');
 });
 
+test('every module a page imports is served, and so on down', async () => {
+  const reached = new Set(),
+    queue = ['plan.js', '3d.js'];
+  while (queue.length) {
+    const f = queue.pop();
+    if (reached.has(f)) continue;
+    reached.add(f);
+    const r = await fetch(base + f);
+    assert.equal(r.status, 200, `${f} is imported and not served`);
+    for (const [, dep] of (await r.text()).matchAll(/from '\.\/([\w.-]+\.js)(?:\?v=[0-9a-f]+)?'/g)) queue.push(dep);
+  }
+  // the core is several files, gathered by core.js
+  assert.ok(reached.has('validate.js') && reached.has('wall-grid.js'), [...reached].join(' '));
+});
+
 test('a proxy in front keeps no copy of the house, and new code has a new address', async () => {
   const get = async f => {
     const r = await fetch(base + f);
@@ -83,7 +98,7 @@ test('a proxy in front keeps no copy of the house, and new code has a new addres
   const page = (await get('3d.html')).body,
     v = page.match(/src="3d\.js\?v=([0-9a-f]{12})"/)?.[1];
   assert.ok(v, 'the page asks for its script by version');
-  for (const f of ['3d.js', 'plan.js', 'drawing.js']) {
+  for (const f of ['3d.js', 'plan.js', 'drawing.js', 'core.js', 'validate.js']) {
     const froms = [...(await get(`${f}?v=${v}`)).body.matchAll(/^(?:import|export|\}).*\bfrom '(\.[^']+)'/gm)].map(
       m => m[1],
     );

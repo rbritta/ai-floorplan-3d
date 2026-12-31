@@ -289,7 +289,23 @@ export function toDxf(house, items) {
 }
 
 /** Files of src/ the pages load too: the server gives them out next to the pages, a static copy takes them along. */
-export const SHARED_FILES = ['core.js', 'walls.js', 'furniture.js', 'drawing.js'];
+export const SHARED_FILES = [
+  'core.js',
+  // the core by subject, gathered by core.js
+  'items.js',
+  'fields.js',
+  'house-settings.js',
+  'shapes.js',
+  'wall-grid.js',
+  'roofs.js',
+  'edges.js',
+  'validate.js',
+  'summary.js',
+  'geo.js',
+  'walls.js',
+  'furniture.js',
+  'drawing.js',
+];
 const APP_FILES = ['plan.html', '3d.html', 'plan.js', '3d.js', 'data.js', 'strings.js', 'layers.js', 'record.js'];
 // what a page of the copy says until its script runs, which it never does when opened from disk (file://)
 const NEEDS_HTTP =

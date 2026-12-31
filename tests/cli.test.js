@@ -258,6 +258,18 @@ test('export: SVG, DXF (not mirrored, with units, accents escaped) and a static 
     'vendor/three.min.js',
   ])
     assert.ok(fs.existsSync(path.join(site, f)), f);
+  // every module a copied page imports is in the copy too, and so on down (the core is several files)
+  const reached = new Set(),
+    queue = ['plan.js', '3d.js'];
+  while (queue.length) {
+    const f = queue.pop();
+    if (reached.has(f)) continue;
+    reached.add(f);
+    assert.ok(fs.existsSync(path.join(site, f)), `${f} is imported and not in the copy`);
+    for (const [, dep] of fs.readFileSync(path.join(site, f), 'utf8').matchAll(/from '\.\/([\w.-]+\.js)'/g))
+      queue.push(dep);
+  }
+  assert.ok(reached.has('validate.js') && reached.has('wall-grid.js'), 'the core is reached through core.js');
   // the copied pages say they are a copy, so they do not ask for a server first
   for (const f of ['plan.html', '3d.html'])
     assert.ok(fs.readFileSync(path.join(site, f), 'utf8').includes('<meta name="floorplan3d" content="static" />'), f);

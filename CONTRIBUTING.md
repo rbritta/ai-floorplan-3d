@@ -18,7 +18,7 @@ npm run check:public     # the publication guard
 - Read [AGENTS.md](AGENTS.md) first: the code map, the rules and how to add a command. They apply to people too.
 - A new feature gets a number in [FEATURES.md](FEATURES.md). Numbers never change.
 - A new field is documented in [FORMAT.md](FORMAT.md) in the same pull request.
-- Geometry goes in `src/core.js` as a pure function with a test. Commands only call it.
+- Geometry goes in the core (`src/core.js` gathers it; the code is in the file of its subject, listed in AGENTS.md) as a pure function with a test. Commands only call it.
 - Tests never touch a real house: use the temporary copy the test files already make.
 - Everything committed is in English, except the `pt-BR` strings in `app/strings.js`, and holds no personal data: no real addresses, names, photos or drive paths. `npm run check:public` checks it, and so does CI. Put the names of your own houses in `.local/private-words.txt` (ignored by git) and the guard will fail if one slips in.
 - No runtime dependencies. Three.js is vendored in `app/vendor/` with its license.

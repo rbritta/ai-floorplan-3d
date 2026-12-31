@@ -4,7 +4,7 @@
 
 - `--version` prints the version of the package (`--version --json` as data).
 - The answer of `move`, `resize` and `edge` names the right rooms in "a now cuts b" when an id has a `>` in it (a file edited by hand).
-- For contributors: issue forms, a pull request template and a code of conduct.
+- For contributors: issue forms, a pull request template and a code of conduct. `src/core.js` is now ten files by subject (items, fields, house settings, shapes, wall grid, roofs, edges, validate, summary, geo) that it gathers: what it exports is the same.
 
 ## [0.4.0] - 2026-12-30
 

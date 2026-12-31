@@ -42,6 +42,6 @@ export default [
     linterOptions: { reportUnusedDisableDirectives: 'error' },
     rules,
   },
-  // the pages run in the browser; core.js runs in both
+  // the pages run in the browser; the core (core.js and the files it gathers) runs in both
   { files: ['app/**/*.js'], languageOptions: { ...base, globals: browser } },
 ];

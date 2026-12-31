@@ -1,5 +1,5 @@
 // Drawn walls: the ones that are items of their own (`type: "wall"`), from one point to another at any angle, straight
-// or curved, each side with its own finish. No DOM and no disk access: the pages load this file too, through core.js.
+// or curved, each side with its own finish. No DOM and no disk access: the pages load this file too, through the core.
 //
 // A wall is a centre line with a thickness. From there:
 //  1. path      the centre line as points (a curve becomes short straight pieces);

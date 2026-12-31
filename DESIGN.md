@@ -40,7 +40,7 @@ Every write goes through one function, `change()`: it takes a lock on the file, 
 
 ## No bundler, no runtime dependencies
 
-The pages are plain ES modules served as they are, and `core.js` is the same file in Node and in the browser. Three.js r147 is the last release with the classic `examples/js` scripts, so it loads with a `<script>` tag and needs no build step; it is vendored in `app/vendor`. Anyone can open a file, change it and reload.
+The pages are plain ES modules served as they are, and the core (`core.js` and the files it gathers) is the same code in Node and in the browser. Three.js r147 is the last release with the classic `examples/js` scripts, so it loads with a `<script>` tag and needs no build step; it is vendored in `app/vendor`. Anyone can open a file, change it and reload.
 
 Rendering images uses `playwright-core` with the installed Chrome, and photos use `ffmpeg`. Both are optional and found at run time, so `npm install` brings nothing and the core works anywhere Node 22 runs.
 

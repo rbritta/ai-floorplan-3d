@@ -56,7 +56,8 @@ Step-by-step recipes are in [RECIPES.md](RECIPES.md): checking against photos, s
 | `src/furniture.js` | Furniture kinds, presets and layers, and `furnitureParts`: the parts a piece is drawn with, inside its box. No disk and no DOM: the pages and the tests use it. |
 | `src/fit.js` | How the furniture fits, for `validate` and `place`: pieces drawn into each other or into a wall, in the way of a door, over a window. No disk and no DOM. |
 | `src/drawing.js` | What the plan editor and the SVG export draw alike: furniture from above, how a door opens, where the names go. No disk and no DOM; served to the pages like `core.js`. |
-| `src/core.js` | Geometry and rules, no disk and no DOM: item and house fields and their checks (`checkItem`, `checkHouse`), box, levels, walls (`build`), L shapes, areas, `validate`, `proposeAlignment`, `carryOpenings`, `summaryData` and `summary`. Runs in the browser and in Node. |
+| `src/core.js` | Geometry and rules, no disk and no DOM; runs in the browser and in Node. It only gathers the files of the next line, so everything is imported from `core.js`. |
+| `src/items.js`, `src/fields.js`, `src/house-settings.js`, `src/shapes.js`, `src/wall-grid.js`, `src/roofs.js`, `src/edges.js`, `src/validate.js`, `src/summary.js`, `src/geo.js` | The core by subject, each one importing only the ones before it: item types and levels; item fields and their checks (`checkItem`); house settings and theirs (`checkHouse`); box, L shapes and areas; the walls worked out from the rooms (`build`); roofs; nearly aligned edges (`proposeAlignment`, `carryOpenings`); `validate`; `summaryData` and `summary`; the plan on the Earth. A file added here goes into `SHARED_FILES` of `src/export.js`, or the pages cannot load it (two tests follow every import). |
 | `src/house.js` | Disk: the config and which house a command uses (`pickHouse`), scenarios, `change()` (lock, version, history, note), copy, rename, remove, restore, house settings. Item operations, including the three-way merge of a browser save. |
 | `src/photos.js` | Photo catalog (with its own history), import (ffmpeg → JPEG + thumbnail), video frames. |
 | `src/image.js` | `withoutMetadata`: a JPEG, PNG or WebP without EXIF, XMP and text blocks (the aerial photo, on its way into `base/` and into a static copy). |
@@ -118,7 +119,7 @@ A failure is a `throw fail(message, status)`: 404 becomes exit code 3, 409 exit 
 
 When adding a command:
 
-- A geometry rule goes in `core.js`, as a pure function with a test in `tests/core.test.js`. The command only calls it.
+- A geometry rule goes in the core (the file of its subject, exported through `core.js`), as a pure function with a test in `tests/core.test.js`. The command only calls it.
 - A new feature goes in `FEATURES.md`. A new recipe goes in `RECIPES.md`.
 - The command's test goes in `tests/cli.test.js`, on the temporary copy.
 - Run `npm test`, `npm run lint` and `npm run format:check` (Prettier, 120 columns) before you commit.
