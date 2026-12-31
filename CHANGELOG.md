@@ -2,9 +2,13 @@
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-31
+
+- The 3D view no longer burns pale surfaces out. By day the sky and the sun added up to 1.28 on a floor, and in a room walked into the lamp took that to 1.7: a tile floor, the walls and a white bed came out as one white area, in the page, in `render`, in `compare` and in a recorded video. Now the lights add up to 1 where they are strongest (sky 0.62, sun 0.59, the lamp of the room 0.45), so each surface shows the colour it was given; the night view is as it was, but for the lamp of a room walked into. A view by day is a little darker than before.
 - The picture under the plan is called a base image by the editor's slider and by the answers of `base` and `house`: it is a scanned plan as often as an aerial photo.
 - README: how an agent works with the tool comes before the quick start; a short "Show it to someone" (a static copy and `npx serve` for a phone on the same Wi-Fi); when to script a BIM tool instead, and that there is no IFC export. It said there were no stairs: there is the `steps` piece.
 - Windows: a process killed while its browser was open (a test stopped half-way, a server restarted in the middle of a video) left the temporary profile of that browser behind, ten megabytes or more each time, in a folder Windows does not clear. A profile now names the process that made it, and the next start of a browser removes those whose process is gone.
+- The picture of the example apartment in the README was taken again at the same angle, in the new light.
 
 ## [0.5.0] - 2026-12-31
 

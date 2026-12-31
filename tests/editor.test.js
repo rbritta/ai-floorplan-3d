@@ -430,6 +430,44 @@ test('the 3D panel promises photos only in a house that has some', { timeout: 60
   }
 });
 
+test('by day nothing pale burns out: the house from above, and a room walked into', { timeout: 60000 }, async t => {
+  if (skip || noWebgl) return t.skip(skip || noWebgl);
+  // the share of the picture that is at the limit (a channel at 254 or more of 255) or white (red, green and blue
+  // all at 235 or more): counted on the page, from what it drew
+  const share = (p, what) =>
+    p.evaluate(what => {
+      const gl = document.querySelector('#stage canvas'),
+        c = document.createElement('canvas');
+      c.width = 320;
+      c.height = Math.round((320 * gl.height) / gl.width);
+      const g = c.getContext('2d');
+      g.drawImage(gl, 0, 0, c.width, c.height);
+      const d = g.getImageData(0, 0, c.width, c.height).data;
+      let n = 0;
+      for (let i = 0; i < d.length; i += 4)
+        if (what === 'limit' ? Math.max(d[i], d[i + 1], d[i + 2]) >= 254 : Math.min(d[i], d[i + 1], d[i + 2]) >= 235)
+          n++;
+      return n / (d.length / 4);
+    }, what);
+  const pct = x => `${(x * 100).toFixed(1)}%`;
+  const p = await pageOf(base + '3d.html?lang=en&night=0&labels=0&view=low');
+  try {
+    // from above, in the sun: a tile floor keeps its colour, with no channel at the top of its range
+    await p.waitForTimeout(900);
+    const top = await share(p, 'limit');
+    assert.ok(top < 0.005, `${pct(top)} of the house from above has a colour at its limit`);
+    // in the kitchen (a tile floor, the walls and the ceiling in their usual pale finishes): floor, walls and
+    // ceiling are told apart
+    await p.evaluate(() => window.floorplan3d.enter('kitchen'));
+    await p.waitForTimeout(900);
+    const white = await share(p, 'white');
+    assert.ok(white < 0.1, `${pct(white)} of the kitchen from inside is white`);
+    assert.deepEqual(p.errors, []);
+  } finally {
+    await p.close();
+  }
+});
+
 test('the red trash asks first, then deletes the video', { timeout: 60000 }, async t => {
   if (skip || noWebgl) return t.skip(skip || noWebgl);
   const { addTake, listVideos, removeVideo } = await import('../src/videos.js');

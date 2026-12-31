@@ -118,9 +118,14 @@ const cam = new THREE.PerspectiveCamera(50, 1, 0.05, 400);
 const ctl = new THREE.OrbitControls(cam, renderer.domElement);
 ctl.enableDamping = true;
 ctl.maxPolarAngle = Math.PI * 0.495;
-const hemi = new THREE.HemisphereLight('#ffffff', '#b9b2a3', 0.8);
+// How much light there is. A surface shows its own colour when the lights on it add up to 1, and past that it comes
+// out white whatever its colour: with more light than this, a pale floor, the walls and a white bed were one white
+// area. By day the sky and the sun on a floor add up to 1 (the sun stands 40° up, so a floor takes 0.64 of it), and
+// the lamp of a room walked into leaves the floor under it at 1 too.
+const LIGHT = { sky: 0.62, sun: 0.59, nightSky: 0.12, nightSun: 0.04, room: 0.45 };
+const hemi = new THREE.HemisphereLight('#ffffff', '#b9b2a3', LIGHT.sky);
 scene.add(hemi);
-const sun = new THREE.DirectionalLight('#fff6e8', 0.75);
+const sun = new THREE.DirectionalLight('#fff6e8', LIGHT.sun);
 sun.castShadow = true;
 sun.shadow.mapSize.set(2048, 2048);
 sun.shadow.bias = -0.0004;
@@ -486,10 +491,10 @@ function aim(r, made, z) {
 function nightLights() {
   const on = LY.night;
   scene.background = new THREE.Color(on ? '#0f1824' : '#b9d3e6');
-  sun.intensity = on ? 0.04 : 0.75;
+  sun.intensity = on ? LIGHT.nightSun : LIGHT.sun;
   // by night the sun is too weak for its shadows to show: leaving them out spares drawing the whole house once more
   sun.castShadow = !on;
-  hemi.intensity = on ? 0.12 : 0.8;
+  hemi.intensity = on ? LIGHT.nightSky : LIGHT.sky;
   const all = lamps.map(({ r, p, z }) => ({
     x: (p.x0 + p.x1) / 2,
     y: (p.y0 + p.y1) / 2,
@@ -1301,7 +1306,7 @@ function enter(id, from = 'x-y-') {
   const cx = (a + c) / 2,
     cz = (b + e) / 2;
   lamp.position.set(cx, z + ceilingOf(r, H) - 0.4, cz);
-  lamp.intensity = 0.9;
+  lamp.intensity = LIGHT.room;
   // from the corner, unless a piece there (a door leaf, a wardrobe, a column) stands right in front of the eye or hides
   // a good part of the view: then the next place further in, towards the middle, and if none is clear the clearest
   // (the house was just built: its places in the world are only worked out when it is drawn, or here)
