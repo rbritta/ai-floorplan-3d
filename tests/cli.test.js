@@ -535,6 +535,16 @@ test('edge --inside takes a tape measure; add, open and validate --strict say wh
   assert.match((await runIn(d, 'show', 'bedroom')).out, /^\{"id":"bedroom"/);
 });
 
+test('who cuts whom names each room whole, also with an id a hand-edited file should not have', async () => {
+  const d = copyOf('cuts');
+  const f = path.join(d, 'scenarios', 'current.json');
+  // ">" is not allowed in an id, but a file edited by hand can carry one: the answer still tells the two rooms apart
+  fs.writeFileSync(f, fs.readFileSync(f, 'utf8').replaceAll('"hall"', '"ha>ll"'));
+  const moved = (await runIn(d, 'move', 'bedroom', '0.5', '0')).out;
+  assert.match(moved, /ha>ll now cuts bedroom \(an L: it takes the overlap\)/);
+  assert.match((await runIn(d, 'move', 'bedroom', '-0.5', '0')).out, /ha>ll no longer cuts bedroom/);
+});
+
 test('view3d: house-set says how the 3D opens, house shows it, validate tells when its scenario is gone', async () => {
   const d = copyOf('opens');
   await runIn(d, 'copy', 'renovation', 'Renovation');

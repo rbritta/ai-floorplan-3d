@@ -170,10 +170,11 @@ function nearestWall(items, { x, y, level = 0 }) {
   }
   return best;
 }
-/** "a>b" for each room or area that cuts another (an L shape): who takes the overlap. */
+/** Each room or area that cuts another (an L shape): [who takes the overlap, who loses it], one entry a pair. */
 const cutters = items => {
-  const out = new Set();
-  for (const r of items.filter(isArea)) for (const h of holes(r, items)) out.add(`${h.id}>${r.id}`);
+  const out = new Map();
+  for (const r of items.filter(isArea))
+    for (const h of holes(r, items)) out.set(JSON.stringify([h.id, r.id]), [h.id, r.id]);
   return out;
 };
 /** What changed in who cuts whom, as text for the answer ("" when nothing did). */
@@ -181,8 +182,9 @@ function lShapes(before, after) {
   const was = cutters(before),
     now = cutters(after),
     say = [];
-  for (const k of now) if (!was.has(k)) say.push(`${k.replace('>', ' now cuts ')} (an L: it takes the overlap)`);
-  for (const k of was) if (!now.has(k)) say.push(`${k.replace('>', ' no longer cuts ')}`);
+  // the two ids stay apart until the sentence: a key cut at a separator breaks on an id that has the separator in it
+  for (const [k, [a, b]] of now) if (!was.has(k)) say.push(`${a} now cuts ${b} (an L: it takes the overlap)`);
+  for (const [k, [a, b]] of was) if (!now.has(k)) say.push(`${a} no longer cuts ${b}`);
   return say.length ? `; ${say.join('; ')}` : '';
 }
 /**
