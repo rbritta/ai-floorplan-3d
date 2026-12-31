@@ -10,7 +10,7 @@ import { browser } from '../src/render.js';
 import { createServer } from '../src/server.js';
 import { open } from '../src/house.js';
 import { main } from '../bin/cli.js';
-import { noWebglIn } from './webgl.js';
+import { noBrowser, noWebglIn } from './webgl.js';
 import { centreOf } from './page.js';
 import { zip, png, objOf } from './make.js';
 
@@ -27,7 +27,7 @@ before(async () => {
   try {
     b = await browser();
   } catch (e) {
-    skip = e.message.split('\n')[0];
+    skip = noBrowser(e);
     return;
   }
   noWebgl = await noWebglIn(b);

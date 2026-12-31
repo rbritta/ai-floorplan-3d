@@ -1423,7 +1423,9 @@ function panel() {
       .flatMap(x => (isRoom(x) || isOutdoor(x) ? [floorOf(x, H)] : isWall(x) ? [x.left, x.right] : [])),
   );
   if (!r) {
-    pn.innerHTML = `<h2>${esc(house.name || T.theHouse)}</h2><p class="mu">${esc(T.tapRoom)}</p><div id="lyr-slot"></div><div id="vid-slot"></div><div class="grow"></div>
+    // photos are promised only where some item or street has one
+    const withPhotos = [...Object.values(R), ...(H.surroundings || [])].some(x => x && (x.photos || []).length);
+    pn.innerHTML = `<h2>${esc(house.name || T.theHouse)}</h2><p class="mu">${esc(withPhotos ? T.tapRoom : T.tapRoomPlain)}</p><div id="lyr-slot"></div><div id="vid-slot"></div><div class="grow"></div>
     <details class="sec foot" id="from"><summary>${esc(T.whereFrom)}</summary><div class="sb"><ul><li>${esc(T.fromPlan)}</li><li>${esc(T.fromRoom)}</li><li>${esc(T.fromHouse)}</li></ul>
     <div class="lg">${[...used]
       .filter(k => MAT[k])

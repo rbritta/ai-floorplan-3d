@@ -8,6 +8,8 @@ const must = why => {
   if (why && process.env.FLOORPLAN3D_REQUIRE_WEBGL === '1') throw new Error(`FLOORPLAN3D_REQUIRE_WEBGL: ${why}`);
   return why;
 };
+/** Why there is no browser, from the error of `browser()`: said by a test that then skips, thrown where 3D must run. */
+export const noBrowser = e => must(e.message.split('\n')[0]);
 /** '' when the browser `b` draws WebGL, else why not. */
 export async function noWebglIn(b) {
   const p = await b.newPage();

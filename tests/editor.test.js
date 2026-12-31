@@ -11,7 +11,7 @@ import { browser } from '../src/render.js';
 import { createServer } from '../src/server.js';
 import { open } from '../src/house.js';
 import { main } from '../bin/cli.js';
-import { noWebglIn } from './webgl.js';
+import { noBrowser, noWebglIn } from './webgl.js';
 import { boxOf, centreOf } from './page.js';
 
 let tmp,
@@ -32,7 +32,7 @@ before(async () => {
   try {
     b = await browser();
   } catch (e) {
-    skip = e.message.split('\n')[0];
+    skip = noBrowser(e);
     return;
   }
   noWebgl = await noWebglIn(b);
@@ -212,6 +212,8 @@ test(
     await p.goto(base + '3d.html?lang=en');
     await p.waitForFunction(() => window.floorplan3d && window.floorplan3d.ready > 0);
     await p.locator('#pn details.sec .lyrb').waitFor();
+    // this house has no photos: the panel does not promise any
+    assert.equal(await p.locator('#pn > p.mu').first().textContent(), 'Tap a room to walk in.');
     await p.locator('#b-rec').click();
     await new Promise(r => setTimeout(r, 300));
     await p.locator('#pn input[data-labels]').uncheck();
@@ -383,6 +385,19 @@ test(
     await p.close();
   },
 );
+
+test('the 3D panel promises photos only in a house that has some', { timeout: 60000 }, async t => {
+  if (skip || noWebgl) return t.skip(skip || noWebgl);
+  const h = await ownHouse('photos', d => {
+    const f = path.join(d, 'scenarios', 'current.json'),
+      sc = JSON.parse(fs.readFileSync(f, 'utf8'));
+    sc.items.find(i => i.id === 'kitchen').photos = ['k1'];
+    fs.writeFileSync(f, JSON.stringify(sc));
+  });
+  const p = await pageOf(h.base + '3d.html?lang=en');
+  assert.equal(await p.locator('#pn > p.mu').first().textContent(), 'Tap a room to see its photos and walk in.');
+  await p.close();
+});
 
 test('the red trash asks first, then deletes the video', { timeout: 60000 }, async t => {
   if (skip || noWebgl) return t.skip(skip || noWebgl);
