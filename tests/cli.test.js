@@ -12,6 +12,7 @@ import { configFor } from '../src/commands/render.js';
 import { imageSize, fromPoints } from '../src/commands/settings.js';
 import { insideFolder, withLock, open as openFolder } from '../src/house.js';
 import { r3 } from '../src/core.js';
+import { PLAYWRIGHT } from '../src/render.js';
 
 const CLI = fileURLToPath(new URL('../bin/cli.js', import.meta.url));
 // the tests work on the small house in tests/fixtures; the example in examples/ is the one the README and the demo show
@@ -806,6 +807,133 @@ test('--version prints the version of the package, as text and as JSON, and take
     /unknown option --house/,
   );
   assert.match(await said('help'), /--version prints the version/);
+});
+
+test('guide prints the documents of the package, lists them, and help names it', async () => {
+  const said = async (...a) => {
+    const lines = [];
+    assert.equal(await main(a, t => lines.push(t)), 0);
+    return lines.join('\n');
+  };
+  const file = n => fs.readFileSync(new URL(`../${n}`, import.meta.url), 'utf8');
+  const list = await said('guide');
+  for (const w of ['agents', 'recipes', 'format', 'features', 'design', 'changelog'])
+    assert.match(list, new RegExp(`^guide ${w} `, 'm'));
+  assert.equal(await said('guide', 'agents'), file('AGENTS.md').trimEnd());
+  assert.equal(await said('guide', 'RECIPES.md'), file('RECIPES.md').trimEnd());
+  const j = JSON.parse(await said('guide', 'format', '--json'));
+  assert.equal(j.name, 'format');
+  assert.equal(j.text, file('FORMAT.md'));
+  assert.equal(fs.readFileSync(j.file, 'utf8'), j.text);
+  assert.deepEqual(
+    JSON.parse(await said('guide', '--json')).documents.map(g => g.name),
+    ['agents', 'recipes', 'format', 'features', 'design', 'changelog'],
+  );
+  await assert.rejects(
+    main(['guide', 'recipe'], () => {}),
+    e => /no guide "recipe" \(did you mean recipes\?\)/.test(e.message) && e.status === 404,
+  );
+  assert.match(await said('help'), /guide agents prints how an AI agent works with a house/);
+  // every document it prints goes out in the package
+  const { files } = JSON.parse(file('package.json'));
+  for (const g of JSON.parse(await said('guide', '--json')).documents) assert.ok(files.includes(path.basename(g.file)));
+});
+
+test('a new door between a room and the outside opens into the room, on any side, unless side= says', async () => {
+  const d = copyOf('door-side');
+  const add = async (...a) => (await runIn(d, 'add', 'door', ...a)).out;
+  // the kitchen's x+ wall, the living room's x- wall, the kitchen's y- wall and the bedroom's y+ wall
+  assert.match(await add('dk', 'x=9.8', 'y=5'), /between kitchen and outside, opens into kitchen/);
+  assert.match(await add('dl', 'x=0.2', 'y=5'), /between outside and living, opens into living/);
+  assert.match(await add('dy', 'x=7', 'y=3'), /opens into kitchen/);
+  assert.match(await add('dh', 'x=3', 'y=12'), /between bedroom and outside, opens into bedroom/);
+  const sides = Object.fromEntries(
+    (await jsonIn(d, 'summary')).doors.filter(x => /^d[klyh]$/.test(x.id)).map(x => [x.id, x.opensInto]),
+  );
+  assert.deepEqual(sides, { dk: 'kitchen', dl: 'living', dy: 'kitchen', dh: 'bedroom' });
+  // said, it is kept; between two rooms the side is the usual one; the JSON answer carries it
+  assert.match(await add('dout', 'x=3', 'y=3', 'side=1'), /between outside and living, opens into outside/);
+  const inner = await jsonIn(d, 'add', 'door', 'dd', 'x=5', 'y=11');
+  assert.deepEqual(inner.between, ['bedroom', 'hall']);
+  assert.equal(inner.opensInto, 'hall');
+  assert.equal((await jsonIn(d, 'show', 'dd')).side, 1);
+  assert.equal((await jsonIn(d, 'show', 'dk')).side + (await jsonIn(d, 'show', 'dl')).side, 0);
+  // a sliding door opens into nothing
+  assert.doesNotMatch(await add('ds', 'x=9.8', 'y=6.5', 'opens=slide'), /opens into/);
+  await assert.rejects(runIn(d, 'set', 'dk', 'side=in'), /side must be one of 1, -1 \(got "in"\): 1 opens towards/);
+});
+
+/** The commands a recipe gives in `backticks`, by their first words, as the words the CLI takes. */
+const recipeCommand = (section, start) => {
+  const text = fs.readFileSync(new URL('../RECIPES.md', import.meta.url), 'utf8');
+  const part = text.slice(text.indexOf(`## ${section}\n`)).split(/\n## /)[0];
+  const cmd = [...part.matchAll(/`([^`]+)`/g)].map(m => m[1]).find(c => c.startsWith(start));
+  assert.ok(cmd, `the recipe "${section}" has a command that starts with "${start}"`);
+  return [...cmd.matchAll(/(?:[^\s"]+|"[^"]*")+/g)].map(m => m[0].replace(/"/g, ''));
+};
+
+test('the mezzanine recipe, run as written on the example house, leaves its desk on the slab', async () => {
+  const d = path.join(tmp, 'recipe-mezzanine');
+  fs.cpSync(SHOWCASE, d, { recursive: true });
+  for (const start of ['set office ceilingHeight', 'add object loft', 'place desk-up'])
+    await runIn(d, ...recipeCommand('A mezzanine', start));
+  const office = await jsonIn(d, 'summary', '--room', 'office');
+  const desk = office.objects.find(o => o.id === 'desk-up');
+  assert.equal(desk.on, 'loft');
+  assert.deepEqual(
+    (await jsonIn(d, 'validate')).filter(p => ['desk-up', 'loft'].includes(p.id)),
+    [],
+  );
+  // the picture it gives looks from above the slab at a point over it
+  const cam = recipeCommand('A mezzanine', 'render --camera')[2]
+    .split(' ')
+    .map(p => p.split(',').map(Number));
+  const loft = office.objects.find(o => o.id === 'loft');
+  const over = ([x, y, z]) => x > loft.x[0] && x < loft.x[1] && y > loft.y[0] && y < loft.y[1] && z > 2.65;
+  assert.equal(cam.length, 2);
+  assert.ok(cam.every(over), 'it looks from a point over the slab at another, both above its top');
+  assert.ok(cam[0][2] > cam[1][2], 'and down, from eye height');
+});
+
+test('the playwright-core the error asks for is the one the README names and the CI installs', async () => {
+  const file = n => fs.readFileSync(new URL(`../${n}`, import.meta.url), 'utf8');
+  assert.match(PLAYWRIGHT, /^\d+\.\d+\.\d+$/);
+  for (const f of ['README.md', '.github/workflows/ci.yml', '.github/workflows/release.yml']) {
+    const named = [...file(f).matchAll(/playwright-core@([0-9.]+[0-9])/g)].map(m => m[1]);
+    assert.ok(named.length, `${f} names a version`);
+    assert.deepEqual([...new Set(named)], [PLAYWRIGHT], f);
+  }
+  process.env.FLOORPLAN3D_PLAYWRIGHT = path.join(tmp, 'no-such-playwright');
+  try {
+    const { browser } = await import('../src/render.js');
+    await assert.rejects(browser(), new RegExp(`npm i playwright-core@${PLAYWRIGHT.replace(/\./g, '\\.')}"`));
+  } finally {
+    delete process.env.FLOORPLAN3D_PLAYWRIGHT;
+  }
+});
+
+test('the floor plan recipe, run as written, gives the inside measure the plan prints', async () => {
+  const d = path.join(tmp, 'recipe-plan');
+  await main(['new-house', 'recipe-plan', d, '--width', '10', '--depth', '20', '--keep-default'], () => {});
+  for (const start of [
+    'house-set defaults.wallThickness',
+    'add living living',
+    'add service kitchen',
+    'edge living x+',
+    'add door d-living',
+    'add window w-living',
+  ])
+    await runIn(d, ...recipeCommand('From a floor plan', start));
+  const s = await jsonIn(d, 'summary', '--plan');
+  const living = s.rooms.find(r => r.id === 'living');
+  assert.deepEqual(living.inside, [4.6, 5]);
+  assert.deepEqual(s.doors.find(x => x.id === 'd-living').between, ['outside', 'living']);
+  assert.equal(s.doors.find(x => x.id === 'd-living').opensInto, 'living');
+  // what is left is what the recipe says validate will point out: the room with no door yet
+  assert.deepEqual(
+    (await jsonIn(d, 'validate')).map(p => `${p.id} ${p.code}`),
+    ['kitchen no-way-in'],
+  );
 });
 
 test('who cuts whom names each room whole, also with an id a hand-edited file should not have', async () => {

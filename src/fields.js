@@ -309,7 +309,13 @@ export function checkValue(field, value) {
   const kind = KIND[field];
   if (value === undefined) return null;
   if (Array.isArray(kind))
-    return kind.includes(value) ? null : `${field} must be one of ${kind.join(', ')} (got ${JSON.stringify(value)})`;
+    return kind.includes(value)
+      ? null
+      : `${field} must be one of ${kind.join(', ')} (got ${JSON.stringify(value)})` +
+          // the two ways a door opens are numbers nobody guesses
+          (field === 'side'
+            ? ': 1 opens towards the street (-y) on a wall along x and towards +x on a wall along y, -1 the other way; summary says the room a door opens into'
+            : '');
   switch (kind) {
     case 'id':
       return typeof value === 'string' && ITEM_ID.test(value)

@@ -8,7 +8,7 @@ node bin/cli.js summary --plan   # rooms, sizes, doors and windows as short text
 node bin/cli.js summary --room kitchen   # one room with the furniture in it
 ```
 
-Installed from npm, the command is `ai-floorplan-3d` in place of `node bin/cli.js`.
+Installed from npm, the command is `ai-floorplan-3d` in place of `node bin/cli.js`, and the documents this one names are printed by `ai-floorplan-3d guide recipes`, `guide format`, `guide features` and `guide design` (`guide agents` is this one).
 
 ## Before anything else
 
@@ -17,7 +17,7 @@ Installed from npm, the command is `ai-floorplan-3d` in place of `node bin/cli.j
 3. To look at photos, make a single image with `sheet --room X`, `sheet --unassigned` or `compare X`. Opening photos one by one costs far more tokens.
 4. `photos` lists the description of each photo. If a description exists, read the text and do not open the image.
 
-Step-by-step recipes are in [RECIPES.md](RECIPES.md): checking against photos, sorting photos, pulling frames from video, recording a walkthrough, trying a renovation, adjusting a measurement, a new house.
+Step-by-step recipes are in [RECIPES.md](RECIPES.md): checking against photos, sorting photos, pulling frames from video, recording a walkthrough, trying a renovation, adjusting a measurement, a new house, starting from a scanned floor plan, a mezzanine.
 
 ## Rules
 

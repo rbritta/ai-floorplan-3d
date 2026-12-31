@@ -75,7 +75,7 @@ export const hostName = h => {
 export const withoutPaths = (m, roots = []) => {
   let s = String(m);
   // the folders known here go first, whole and in either spelling of the slashes: a folder with a space in its name
-  // ("C:\Users\Jane Doe") is not one word, and what would be left of it is the person's name
+  // (a user folder named "Jane Doe") is not one word, and what would be left of it is the person's name
   for (const r of [...roots, os.homedir(), os.tmpdir()]
     .filter(r => typeof r === 'string' && r.length > 3)
     .sort((a, b) => b.length - a.length))

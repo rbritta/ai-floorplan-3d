@@ -25,7 +25,7 @@ Each feature has a fixed number. A new feature goes at the end of its group with
 | F1.15 | A door added without `rot` takes it from the nearest wall (and says when no wall is near) | `add door` | ✅ |
 | F1.16 | Straight walls: a side shared with another room keeps its wall on the line for its whole length, and so does the outer side of the next room on the same line; the inside measure of each room | `core.build`, `summary`, `edge --inside` | ✅ |
 | F1.17 | A room from its edges, as `summary` gives them: `x0`, `x1`, `y0`, `y1` instead of centre and size | `add`, `set` | ✅ |
-| F1.18 | Which room a door opens into, and where its hinge is; a door added where two storeys meet asks for its level | `summary`, `add door` | ✅ |
+| F1.18 | Which room a door opens into, and where its hinge is; a door added between a room and the outside opens into the room; a door added where two storeys meet asks for its level | `summary`, `add door` | ✅ |
 | F1.19 | Groups of objects that move and turn as one (a bar and its stools, a bed and its nightstands): dragging one drags the group, Alt drags only it | `group`, `ungroup`, `move <group>`, `turn`, editor | ✅ |
 | F1.20 | Turn an object or a group a quarter turn: places, fronts and targets turn about the group's centre | `turn`, editor (R, *Turn group 90°*) | ✅ |
 | F1.21 | A lot whose corner is not the plan's 0, 0 (a plan started from the house, with the lot line before it) | `lot.x`, `lot.y` | ✅ |
@@ -161,6 +161,7 @@ Each feature has a fixed number. A new feature goes at the end of its group with
 | F8.4 | JSON output for any command | `--json` | ✅ |
 | F8.5 | Tests that never touch a real house | `npm test` | ✅ |
 | F8.6 | The version of the package, for a bug report or a script that needs a feature | `--version` | ✅ |
+| F8.7 | The documents of the package printed from wherever it was installed, for an agent that starts in the folder of a house | `guide`, `guide agents` | ✅ |
 
 ## F9 Export
 

@@ -141,8 +141,9 @@ A floor half way up a tall room, with something else under it. It is an object, 
 
 1. The room is tall enough for two: `set office ceilingHeight=5`.
 2. The slab: `add object loft kind=mezzanine x0=8.1 x1=11.8 y0=4.6 y1=6.7 z=2.5 name="Mezzanine"` (`z` is its underside, 2.5 m of room under it; 15 cm thick unless `height=` says). `floor=<material>` gives it a finish. A floor of another shape is two slabs side by side.
-3. What stands on it has `z` at the top of the slab: `place desk-up desk room=office wall=x+ z=2.65`. The lamp and the air conditioner above it keep their own `z` and layer. The stairs start on the floor (`kind=steps`, `height=2.65`) and a railing is one more object with `z=2.65`.
-4. `summary` marks each piece the mezzanine takes with it (`on loft`): its middle is over the slab and its base at the slab or higher. `render --inside office` shows it, and `render --inside office --no-mezzanine` what is under it. On the pages that is the *Mezzanine* button (`?mezzanine=0` in the address).
+3. What stands on it has `z` at the top of the slab, and stands over the slab: `place desk-up desk room=office wall=y+ z=2.65` puts a desk against the wall the slab runs along (`at=` slides it along that wall). The lamp and the air conditioner above it keep their own `z` and layer. The stairs start on the floor (`kind=steps`, `height=2.65`) and a railing is one more object with `z=2.65`.
+4. `summary --room office` marks each piece the mezzanine takes with it (`on loft`): its middle is over the slab and its base at the slab or higher. A piece without that mark is past the slab's edge, in the air: move it. `validate` says when one goes through the ceiling.
+5. `render --inside office` looks from the floor, so it shows the slab from below, and `render --inside office --no-mezzanine` what is under it. To see what is on the slab, look from someone standing on it (the top of the slab plus 1.6 m), towards the piece: `render --camera "8.2,5.4,4.3 10.4,6.5,2.9"`. On the pages the *Mezzanine* button hides it (`?mezzanine=0` in the address).
 
 ## Take the house to other tools
 
@@ -152,6 +153,8 @@ A floor half way up a tall room, with something else under it. It is an object, 
 - The DXF is R12 in metres (`$INSUNITS` 6); letters outside ASCII are written as `\U+XXXX`, which CAD programs show as the letter.
 
 ## A new house
+
+Starting from a scanned plan with its measures: "From a floor plan", below.
 
 1. `new-house <id> "<folder>" --name "..." --width 12 --depth 30 --locale en` creates the folder, adds the house to the config and makes it the default.
 2. The aerial photo: `base <image>` copies it into `base/` and, until you place it, starts with its corner 4 m left of and 4 m above the lot's corner, as wide as the lot plus 8 m (its height follows the image). The quickest way to place it is from two spots you can find on the image and on the lot, such as two corners of the lot: `base --points "212,96=0,0;988,120=12,0"` (pixel x,y of each spot = where it is on the lot, in metres) works out the position, size and angle. By hand: `base --x -3.5 --y -4.2 --width 23 --angle 1.5`, until the lot lines sit on it (`--width` or `--height` alone keeps the photo's proportions; give both only to stretch it). The copy kept in `base/` has no metadata: a photo from a drone or a phone says where it was taken, and that stays out of the house folder and of a static copy. On the plan, x=0 is the left of the lot as seen from above with the street at the top (standing on the street facing the lot, x=0 is on your right).
@@ -164,6 +167,20 @@ A floor half way up a tall room, with something else under it. It is an object, 
    - The JSON above needs its double quotes to reach the CLI. bash, zsh and PowerShell 7 (`pwsh`) keep them inside single quotes; Windows PowerShell 5.1 strips them, so there use `pwsh`, or escape each one (`'labels+={\"text\":\"Main St\"}'`).
 4. Rooms: `add living living-room x0=.. x1=.. y0=.. y1=..` (or `x= y= w= h=`, the centre and size), or draw them in the browser (`serve`, then `/h/<id>/`). A room's rectangle is the inside face of its outer walls: the outer wall is drawn outside it. So when you trace the outline of the house on the aerial photo (the roof, the outer face of the walls), draw each room a wall's thickness (`defaults.wallThickness`, 15 cm unless set) inside that outline on every side that faces outside, or the house comes out 30 cm too wide and too long. Where two rooms meet, the edge is the middle of the wall between them. `validate` says when a room has no way in from outside, and when the areas are far from `references.areas` (the deed, the listing).
 5. Photos: follow "Import loose photos" and "Pull photos from a video".
+
+## From a floor plan
+
+A plan that was scanned, photographed or saved from a PDF as an image (the builder's leaflet, the architect's sheet) goes under the editor, and the rooms are drawn over it from the measures printed on it.
+
+1. `new-house <id> "<folder>" --name "..." --width 10 --depth 20`: the lot as the plan gives it. A plan with no lot: the house and the margin you want around it.
+2. The wall thickness, when the plan says it, before any room: `house-set defaults.wallThickness=0.2` (15 cm unless set).
+3. `base plan.jpg --points "100,100=0,0;500,100=10,0"` puts the image under the editor from two spots you can find on it: pixel x,y of each = where it is on the lot, in metres. The two ends of a printed dimension are the best pair (a 10.00 across the front: one end is x=0, the other x=10), the farther apart the better. Scale, position and turn come out of them, so a plan printed with the street at the bottom or to one side is fine: on the lot, y=0 is the street and x runs from left to right with the street at the top.
+4. The rooms, roughly: draw them over the image in the browser (`serve`, then `/h/<id>/`), or `add living living x0=0.2 x1=5 y0=3 y1=8 name="Living room"` and `add service kitchen x0=5 x1=9.8 y0=3 y1=8` (`add` alone lists the types). Rooms that share a wall share an edge: the wall stands half in each.
+5. Then each printed measure. A plan prints the inside of a room, wall face to wall face, which is what `--inside` takes: `edge living x+ 4.60 --inside` moves that side until the inside is 4.60 and keeps the opposite one; the room on the other side of the wall follows. Work from one corner of the house outwards, so each measure moves a side nothing was measured from yet.
+6. Doors and windows where the plan draws them: `add door d-living x=2.5 y=3` (on the wall line; the answer says which rooms it joins and where it opens) and `add window w-living room=living wall=y+ w=1.5`.
+7. `summary --plan` prints each room's `inside W × H` to read against the plan's numbers, and `validate` what does not close (a room with no door yet, a wall past the lot line). `render --page plan` gives the plan drawn over the image, to see what is off; `base --opacity 0.5` shows less of the image.
+
+From here on it is "Check the model against the photos" and "Furnish a room from its photos".
 
 ## Save tokens
 

@@ -2,11 +2,65 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { readConfig, configPath, readJson, writeJson, withLock, pickHouse, ID, fail, ROOT, LOCALES } from '../house.js';
-import { FORMAT } from '../core.js';
+import { FORMAT, suggest } from '../core.js';
 import { checkNewHouse, holds, register } from '../new-house.js';
 import { stringsFor } from '../../app/strings.js';
 
+/** The documents that ship with the package, by the word guide takes. */
+const GUIDES = {
+  agents: ['AGENTS.md', 'how an AI agent works with a house: where to start, the rules, the commands'],
+  recipes: [
+    'RECIPES.md',
+    'step by step: a new house, from a floor plan, photos, a renovation, a mezzanine, other tools',
+  ],
+  format: ['FORMAT.md', 'every field of house.json and of a scenario, and every check of validate'],
+  features: ['FEATURES.md', 'what the package does, a line each'],
+  design: ['DESIGN.md', 'why it is made this way'],
+  changelog: ['CHANGELOG.md', 'what changed in each version'],
+};
+
 export default [
+  {
+    name: 'guide',
+    group: 'Houses',
+    usage: 'guide [agents|recipes|format|features|design|changelog]',
+    help: 'prints a document of the package (agents: how an AI agent works with a house); alone, lists them',
+    more:
+      'The documents come with the package, wherever it was installed: an agent that starts in the folder of a house\n' +
+      'reads them from here. To make it do so, put a line in its instructions (CLAUDE.md, AGENTS.md): "This house is\n' +
+      'modelled with ai-floorplan-3d: run ai-floorplan-3d guide agents before you change it". Links between the\n' +
+      'documents ([RECIPES.md](RECIPES.md)) name the other words of this command.',
+    args: [0, 1],
+    options: {},
+    globals: ['json'],
+    run: ({ out, args }) => {
+      const all = Object.entries(GUIDES).map(([name, [file, what]]) => ({ name, file: path.join(ROOT, file), what }));
+      if (!args[0]) {
+        const wide = Math.max(...all.map(g => g.name.length));
+        return out(all.map(g => `guide ${g.name.padEnd(wide)}  ${g.what}`).join('\n') + `\nthe files are in ${ROOT}`, {
+          ok: true,
+          folder: ROOT,
+          documents: all,
+        });
+      }
+      const word = String(args[0]).toLowerCase().replace(/\.md$/, ''),
+        g = all.find(x => x.name === word);
+      if (!g) {
+        const near = suggest(word, Object.keys(GUIDES));
+        throw fail(
+          `no guide "${args[0]}"${near ? ` (did you mean ${near}?)` : ''}; there are ${Object.keys(GUIDES).join(', ')}`,
+          404,
+        );
+      }
+      let text;
+      try {
+        text = fs.readFileSync(g.file, 'utf8').replace(/^\uFEFF/, '');
+      } catch {
+        throw fail(`${path.basename(g.file)} is not in this install (${ROOT})`, 404);
+      }
+      out(text.trimEnd(), { ok: true, name: g.name, file: g.file, text });
+    },
+  },
   {
     name: 'houses',
     group: 'Houses',

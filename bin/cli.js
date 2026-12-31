@@ -126,7 +126,8 @@ function help(commands) {
     `\nphoto catalog) and keep the previous one in the history; --note "..." says why (history shows it; without it,` +
     `\nthe command itself is noted) and --if-version N refuses if that version is no longer N.` +
     `\nExit codes: 0 done, 1 error, 2 validate found errors (or a change brought one), 3 not found, 4 conflict,` +
-    `\n5 busy. --version prints the version of the package. Recipes: RECIPES.md.`
+    `\n5 busy. --version prints the version of the package. guide agents prints how an AI agent works with a house,` +
+    `\nguide recipes the step-by-step recipes (guide lists the documents of the package).`
   );
 }
 function helpFor(c) {

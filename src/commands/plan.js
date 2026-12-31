@@ -564,7 +564,8 @@ export default [
     more:
       'Rooms, areas and objects need x y w h (the centre and the size), or the edges x0 y0 x1 y1 as summary shows\n' +
       'them; a room of another shape, outline="0,0 4,0 4,3 0,3", its corners in order. A door needs x y (w 0.8 by\n' +
-      'default, and rot from the nearest wall: 90 on a wall along y); a window needs room= (wall x+ by default), or\n' +
+      'default, and rot from the nearest wall: 90 on a wall along y); the answer says the room it opens into: a door\n' +
+      'to the outside opens into its room, and side=1 or side=-1 says otherwise. A window needs room= (wall x+ by default), or\n' +
       'x y like a door. A wall, where walls are drawn one by one, needs from=0,0 to=4,0. An id is ASCII letters, digits, "-" and "_" (suite-2, not su\u00edte-2).',
     args: [2, Infinity],
     run: ({ args, change, done, house }) => {
@@ -642,7 +643,22 @@ export default [
           ...fields,
           id,
         });
-        if (type === 'door') where = summaryData(houseFor(house().house, c), c.items).doors.find(x => x.id === id);
+        const placed = () => summaryData(houseFor(house().house, c), c.items).doors.find(x => x.id === id);
+        if (type === 'door') where = placed();
+        // a door between a room and the outside (the street, a yard, a terrace) opens into the room, as front doors
+        // do, unless side= says: with one number for all it would open inwards on two walls of a room and outwards
+        // on the other two
+        const inner = where && where.between ? where.between.filter(b => b !== 'outside') : [];
+        if (
+          fields.side === undefined &&
+          inner.length === 1 &&
+          where.between.length === 2 &&
+          where.opensInto &&
+          where.opensInto !== inner[0]
+        ) {
+          byId(c, id).side = -1;
+          where = placed();
+        }
       });
       if (same) return done(`${id} is already there as given`, r);
       done(
@@ -656,9 +672,12 @@ export default [
               : '') +
           (where && where.between
             ? `, between ${where.between.join(' and ')}${where.level ? ` (level ${where.level})` : ''}`
-            : ''),
+            : '') +
+          (where && where.opensInto ? `, opens into ${where.opensInto}` : ''),
         r,
-        where ? { between: where.between, level: where.level } : {},
+        where
+          ? { between: where.between, level: where.level, ...(where.opensInto ? { opensInto: where.opensInto } : {}) }
+          : {},
       );
     },
   },

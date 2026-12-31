@@ -43,6 +43,9 @@ async function start(chromium, options) {
   return chromium.launch(options);
 }
 
+/** The playwright-core the CI tests: the README and the two workflows name the same one (a test compares them). */
+export const PLAYWRIGHT = '1.63.0';
+
 /** Chrome through playwright-core: the one FLOORPLAN3D_CHROME (or "chrome" in the config) names, else Chrome, else Edge. */
 export async function browser() {
   const cfg = readConfig(),
@@ -53,8 +56,9 @@ export async function browser() {
     ({ chromium } = createRequire(import.meta.url)(where));
   } catch {
     throw fail(
-      `playwright-core was not found (${where}). Install it next to ai-floorplan-3d with ` +
-        '"npm i --no-save playwright-core" (npm i -g when it was installed with -g), or point FLOORPLAN3D_PLAYWRIGHT (or "playwright" in config.local.json) to it.',
+      `playwright-core was not found (${where}). Install it where ai-floorplan-3d is: "npm i playwright-core@${PLAYWRIGHT}" in ` +
+        'the project that has it (-g when it was installed with -g, --no-save in a clone), or point ' +
+        'FLOORPLAN3D_PLAYWRIGHT (or "playwright" in config.local.json) to it.',
       500,
     );
   }

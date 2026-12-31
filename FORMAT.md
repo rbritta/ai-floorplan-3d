@@ -129,7 +129,7 @@ The room beside a drawn wall reaches its face: draw the outline of the room alon
 | `rot` | 0 = wall along x; 90 = wall along y |
 | `opens` | `swing`, `slide`, `pivot`, `fold` (folding, in `leaves` panels) or `none` (a doorway without a door) |
 | `leaves`, `glass` | a folding or sliding door: how many panels (a folding door 3 if absent, a sliding one 1; a sliding door's run on tracks one behind the other) and `glass: true` for glass panes in a frame of `color` (a balcony door) |
-| `side` | 1 or -1: which way the leaf opens. At `rot` 0, 1 opens towards -y (towards the street) and -1 towards +y; at 90, 1 opens towards +x and -1 towards -x. `summary` says it in words: "opens into bedroom" |
+| `side` | 1 or -1: which way the leaf opens. At `rot` 0, 1 opens towards -y (towards the street) and -1 towards +y; at 90, 1 opens towards +x and -1 towards -x. `summary` and the answer of `add door` say it in words: "opens into bedroom". `add door` without `side=` gives a door between a room and the outside the side that opens into the room |
 | `flip` | `false`: the hinge is at the low end of the door's line (the smaller x, or y at 90); `true` moves it, the sliding direction or the end a folding door stacks at, to the other end. `summary` gives the hinge's coordinate |
 | `height` | height of the opening. Default 2.1; pivot 2.4 |
 | `color` | colour of the leaf, like `#8a5a35` |
