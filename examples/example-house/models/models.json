@@ -15,6 +15,131 @@
    "license": "CC0 1.0",
    "author": "Quaternius",
    "added": "2026-12-18"
+  },
+  "mezzanine-slab": {
+   "name": "Mezzanine slab with the straight stair opening",
+   "kind": "mezzanine",
+   "size": [
+    3.44,
+    3.48,
+    0.15
+   ],
+   "file": "models/mezzanine-slab.glb",
+   "bytes": 13304,
+   "source": "made for this example",
+   "license": "MIT",
+   "added": "2026-12-30"
+  },
+  "mezzanine-slab-corner": {
+   "name": "Mezzanine slab, hall corner",
+   "kind": "mezzanine",
+   "size": [
+    0.39,
+    1.33,
+    0.15
+   ],
+   "file": "models/mezzanine-slab-corner.glb",
+   "bytes": 5060,
+   "source": "made for this example",
+   "license": "MIT",
+   "added": "2026-12-30"
+  },
+  "mezzanine-stair": {
+   "name": "L-shaped mezzanine stair with two winders at the corner (white metal)",
+   "kind": "steps",
+   "size": [
+    2.68,
+    1.16,
+    2.553
+   ],
+   "file": "models/mezzanine-stair.glb",
+   "bytes": 34340,
+   "source": "made for this example",
+   "license": "MIT",
+   "added": "2026-12-30"
+  },
+  "mezzanine-guardrail": {
+   "name": "Mezzanine guardrail, straight (white metal)",
+   "kind": "fence",
+   "size": [
+    2.786,
+    0.06,
+    1.135
+   ],
+   "file": "models/mezzanine-guardrail.glb",
+   "bytes": 19280,
+   "source": "made for this example",
+   "license": "MIT",
+   "added": "2026-12-30"
+  },
+  "flower-vase": {
+   "name": "White vase with flowers",
+   "kind": "plant",
+   "size": [
+    0.3,
+    0.266,
+    0.542
+   ],
+   "file": "models/flower-vase.glb",
+   "bytes": 71508,
+   "source": "made for this example",
+   "license": "MIT",
+   "added": "2026-12-30"
+  },
+  "under-stair-cabinets": {
+   "name": "Stepped cabinets under the stair (one door a module)",
+   "kind": "wardrobe",
+   "size": [
+    1.752,
+    0.474,
+    1.86
+   ],
+   "file": "models/under-stair-cabinets.glb",
+   "bytes": 14620,
+   "source": "made for this example",
+   "license": "MIT",
+   "added": "2026-12-30"
+  },
+  "niche-counter-long": {
+   "name": "Niche counter, long leg (filament in the niches)",
+   "kind": "counter",
+   "size": [
+    3.26,
+    0.565,
+    0.75
+   ],
+   "file": "models/niche-counter-long.glb",
+   "bytes": 52848,
+   "source": "made for this example",
+   "license": "MIT",
+   "added": "2026-12-30"
+  },
+  "niche-counter-short": {
+   "name": "Niche counter, short leg (3D printers on top)",
+   "kind": "counter",
+   "size": [
+    1.32,
+    0.55,
+    0.75
+   ],
+   "file": "models/niche-counter-short.glb",
+   "bytes": 27656,
+   "source": "made for this example",
+   "license": "MIT",
+   "added": "2026-12-30"
+  },
+  "office-printer": {
+   "name": "Office printer (desktop all-in-one)",
+   "size": [
+    0.42,
+    0.36,
+    0.19
+   ],
+   "file": "models/office-printer.glb",
+   "bytes": 7788,
+   "source": "made for this example",
+   "license": "MIT",
+   "added": "2026-12-30"
   }
  }
 }

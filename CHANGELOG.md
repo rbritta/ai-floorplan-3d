@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- The example house has a third scenario, *Option 2 (mezzanine office)*, kept as what it changes in the renovation: an office on a mezzanine over the entry, with its stair, guardrail and cabinets as models made for it, a winter garden by the living room, and the pantry and the laundry in each other's place. The demo and the picture of the README open on it, and the README shows the other two scenarios from the same place. The house as it is has a few doors corrected.
+
 ## [0.6.0] - 2026-12-31
 
 - `render --guides depth,lines` also writes, from the camera of the picture, the two pictures an image model takes as a guide (a ControlNet, or a service that asks for a depth or structure image), so that it draws a realistic view with the walls, the openings and the furniture where the house has them. Depth is near in white and far in black, relative to what is seen; lines are the edges of what is seen, white on black. They are PNG files named after the picture (`-depth.png`, `-lines.png`), and the picture is then of the scene alone, without the names of the rooms: the three have one size and show the same. Glass is left out of the guides, which show what is behind a window; walls cut low and models are in them as in the picture. The tool calls no model. RECIPES.md, "A realistic picture from an image model".

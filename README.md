@@ -6,11 +6,17 @@ It has no AI model of its own: the agent you already use (Claude Code, Codex, Cu
 
 [![CI](https://github.com/rbritta/ai-floorplan-3d/actions/workflows/ci.yml/badge.svg)](https://github.com/rbritta/ai-floorplan-3d/actions/workflows/ci.yml) [![Release](https://img.shields.io/github/v/release/rbritta/ai-floorplan-3d)](https://github.com/rbritta/ai-floorplan-3d/releases) [![License: MIT](https://img.shields.io/github/license/rbritta/ai-floorplan-3d)](LICENSE)
 
-[![The example house in 3D after the renovation, at night with the lights on and the roof off: a single-storey house on a corner lot with an office, three bedrooms, living room, kitchen, covered terrace, garage and pool, furnished room by room, with the layers panel on the side](docs/example-3d.jpg)](https://rbritta.github.io/ai-floorplan-3d/3d.html)
+[![The example house in 3D in its second option, at night with the lights on and the roof off: a house on a corner lot with an office on a mezzanine over the entry, three bedrooms, a living room with a winter garden, a kitchen with an island, covered terrace, garage and pool, furnished room by room, with the layers panel on the side](docs/example-3d.jpg)](https://rbritta.github.io/ai-floorplan-3d/3d.html)
+
+One house in three scenarios: as it is, after a renovation, and a second option on top of the renovation, with the office on a mezzanine (above). The last two keep only what they change. The first two, from the same place:
+
+| As it is | After renovation |
+| --- | --- |
+| [![The example house as it is, from the same place: the wall between the living room and the kitchen stands, and the office is one tall room](docs/example-3d-current.jpg)](https://rbritta.github.io/ai-floorplan-3d/3d.html?scenario=current) | [![The example house after the renovation, from the same place: the wall between the living room and the kitchen is gone, and the kitchen has an island with stools](docs/example-3d-renovation.jpg)](https://rbritta.github.io/ai-floorplan-3d/3d.html?scenario=renovation) |
 
 **Live demos**, read-only copies made by `export --static` and served as plain files (`?edit=1` edits a copy kept in your browser):
 
-- **A house** drawn here from the lot up, before and after a renovation: [in 3D](https://rbritta.github.io/ai-floorplan-3d/3d.html), [on the plan](https://rbritta.github.io/ai-floorplan-3d/plan.html).
+- **A house** drawn here from the lot up, in the three scenarios above: [in 3D](https://rbritta.github.io/ai-floorplan-3d/3d.html), [on the plan](https://rbritta.github.io/ai-floorplan-3d/plan.html).
 - **An apartment imported from [Sweet Home 3D](https://www.sweethome3d.com)**, with its furniture and textures: [in 3D](https://rbritta.github.io/ai-floorplan-3d/apartment/3d.html), [on the plan](https://rbritta.github.io/ai-floorplan-3d/apartment/plan.html). The [file it comes from](examples/sweet-home-3d) is in the repository, and `import-sh3d` turns it into what you see.
 
 [![The example apartment in 3D, as it comes in from Sweet Home 3D, seen from above with the walls cut low and no roof: an enclosed terrace with a curved glass front and a brick barbecue, the kitchen, a dining table for six, the living room with sofa and curtains, and the bedrooms behind, in their wooden floors and textures](docs/example-apartment.jpg)](https://rbritta.github.io/ai-floorplan-3d/apartment/3d.html)
@@ -69,7 +75,7 @@ An agent that works in the folder of your house does not see the documents of th
 
 ```
 Example house · scenario As it is v1 · lot 15 × 25 m · walls 15 cm
-areas: rooms 193.52 m², usable 181.21, built 202.58, rooms + garage 233.61 (reference: usable 180.0, built 203.0)
+areas: rooms 193.52 m², usable 181.81, built 202.58, rooms + garage 233.61 (reference: usable 180.0, built 203.0)
 rooms:
   office "Office" living: x 7.925–11.85, y 3.15–6.725 (3.93 × 3.58 m), L-shaped: cut by powder, net 13.2 m² (usable 12.62) floor tile ceiling 5
   powder "Powder room" bathroom: x 6.675–8.325, y 3.15–5.225 (1.65 × 2.08 m), 3.42 m² (usable 3.0, inside 1.5 × 2.0) floor tile ceiling 3
@@ -82,7 +88,7 @@ objects:
   … 120 more
 doors:
   d-entry "Front door" pivot 1.5 m on line x=11.85 from 5.1 to 6.6 between office and outside, opens into office (pivot at y=6.225)
-  … 17 more
+  … 16 more
 windows:
   w-office "Office glass front" in office wall x+ 1.35 m center y=3.825 sill 0 top 2.5
   … 12 more

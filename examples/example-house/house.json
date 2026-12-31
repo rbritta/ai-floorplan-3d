@@ -584,7 +584,7 @@
   }
  },
  "view3d": {
-  "scenario": "renovation",
+  "scenario": "renovation-2",
   "view": "open",
   "night": true,
   "labels": false,
