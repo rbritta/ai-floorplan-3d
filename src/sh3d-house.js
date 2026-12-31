@@ -191,6 +191,8 @@ export async function houseFromSh3d(home, { id, name, locale = 'en', template, T
       id: newId('wall', 'wall'),
       type: 'wall',
       ...onLevel(w.z),
+      // the walls of a hidden level stay off the plan, like its rooms and its furniture
+      ...(levelOf(w).shown ? {} : { onPlan: false }),
       from: w.from,
       to: w.to,
       ...(same(w.thickness, thick) ? {} : { thickness: r3(clamp(w.thickness, 0.005, 5)) }),
@@ -483,6 +485,16 @@ export async function houseFromSh3d(home, { id, name, locale = 'en', template, T
   if (loose.length) note(`doors and windows on no wall came as objects: ${list(loose)}`);
   if (sunk.length) note(`pieces that began under the floor now stand on it: ${list(sunk)}`);
   if (hidden.length) note(`hidden in the file, kept off the plan here: ${list(hidden)}`);
+  const hiddenWalls = walls.filter(w => !levelOf(w).shown).length;
+  if (hiddenWalls) note(`${plural(hiddenWalls, 'wall')} of a hidden level kept off the plan`);
+  // two levels at one height are two layouts of the same floor: said, so that nobody takes them for one
+  const atHeight = new Map();
+  for (const l of home.levels) atHeight.set(zOf({ level: l.id }), [...(atHeight.get(zOf({ level: l.id })) || []), l]);
+  for (const same of atHeight.values())
+    if (same.length > 1)
+      note(
+        `levels ${list(same.map(l => l.name || l.id))} are at the same height${same.some(l => !l.shown) ? ': what is on the hidden one is off the plan (set <id> onPlan=true shows a piece; a layout to compare belongs in a scenario of its own)' : ': their rooms and walls share one floor here'}`,
+      );
   if (moved.length) note(`pieces with parts moved by hand (a door left open) are as their model comes: ${list(moved)}`);
   if (crossed)
     note(`${plural(crossed, 'room')} with an outline that crosses itself: redraw ${crossed > 1 ? 'them' : 'it'}`);
@@ -546,8 +558,9 @@ function joined(home, zOf, note) {
     });
   const finishes = w => ['left', 'right'].filter(s => w[s] || w.boards[s]).length;
   const covers = (a, b) => {
-    // whether b lies in a: the same line and thickness, no longer and no higher
-    if (a.z !== b.z || a.arc || b.arc || !same(a.thickness, b.thickness, 0.002)) return false;
+    // whether b lies in a: the same level, line and thickness, no longer and no higher. Two levels at one height
+    // (a layout as it is and a hidden one as it could be) each keep their walls
+    if (a.z !== b.z || a.level !== b.level || a.arc || b.arc || !same(a.thickness, b.thickness, 0.002)) return false;
     if (Math.max(b.height, b.heightTo ?? 0) > Math.min(a.height, a.heightTo ?? a.height) + 0.001) return false;
     const [dx, dy] = [a.to[0] - a.from[0], a.to[1] - a.from[1]],
       l = Math.hypot(dx, dy);

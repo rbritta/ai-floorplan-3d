@@ -348,6 +348,49 @@ test('levels, compass, scan, ground and what does not come', async () => {
     );
 });
 
+test('a hidden level at the height of a shown one keeps its walls to itself, off the plan', async () => {
+  // the flat as it is (5 × 4 m), and hidden at the same height an option 6.2 m long whose north wall covers the first
+  const box = (lv, w) =>
+    [
+      wall(lv + 'n', [0, 0], [w, 0], `level='${lv}'`),
+      wall(lv + 'e', [w, 0], [w, 400], `level='${lv}'`),
+      wall(lv + 's', [w, 400], [0, 400], `level='${lv}'`),
+      wall(lv + 'w', [0, 400], [0, 0], `level='${lv}'`),
+    ].join('');
+  const square = w => [
+    [0, 0],
+    [w, 0],
+    [w, 400],
+    [0, 400],
+  ];
+  const got = await convert(
+    `<level id='now' name='Now' elevation='0' floorThickness='12' height='250' elevationIndex='0'/>
+    <level id='opt' name='Option 2' elevation='0' floorThickness='12' height='250' elevationIndex='1' viewable='false'/>
+    ${box('now', 500)}${box('opt', 620)}
+    ${room(square(500), "level='now' name='Living'")}${room(square(620), "level='opt' name='Bigger living'")}`,
+  );
+  const walls = got.items.filter(i => i.type === 'wall'),
+    shown = walls.filter(w => w.onPlan !== false),
+    long = w => Math.round(Math.hypot(w.to[0] - w.from[0], w.to[1] - w.from[1]) * 10) / 10;
+  // the four walls of the level that shows are all there, none dropped as "drawn over" a wall of the other
+  assert.deepEqual(shown.map(long).sort(), [4, 4, 5, 5]);
+  assert.deepEqual(
+    walls
+      .filter(w => w.onPlan === false)
+      .map(long)
+      .sort(),
+    [4, 4, 6.2, 6.2],
+  );
+  assert.equal(byId(got, 'bigger-living').onPlan, false);
+  assert.equal(byId(got, 'living').onPlan, undefined);
+  for (const said of [/4 walls of a hidden level kept off the plan/, /levels Now, Option 2 are at the same height/])
+    assert.ok(
+      got.notes.some(n => said.test(n)),
+      `${said} in ${got.notes.join('\n')}`,
+    );
+  assert.ok(!got.notes.some(n => /drawn over another/.test(n)), got.notes.join('\n'));
+});
+
 test('a plan with walls and no rooms gets the rooms its walls close', async () => {
   const got = await convert(
     `${BOX}${wall('mid', [200, 5], [200, 290])}${wall('stub', [100, 0], [100, 100])}${wall('far', [600, 0], [700, 0])}`,
