@@ -234,3 +234,27 @@ test('a layer nobody knows is refused, instead of a picture with everything hidd
     /--inside goes with the 3D page/,
   );
 });
+
+test(
+  'on Windows the browser starts on a profile that asks Windows nothing, removed when it closes',
+  { timeout: 60000 },
+  async t => {
+    if (process.platform !== 'win32') return t.skip('only Windows counts the question as a failed logon');
+    if (noBrowser) return t.skip(noBrowser);
+    const b = await browser();
+    let dir;
+    try {
+      const p = await b.newPage();
+      await p.goto('chrome://version');
+      // the page gives <profile>\Default
+      dir = path.dirname((await p.locator('#profile_path').textContent()).trim());
+      assert.match(path.basename(dir), /^floorplan3d-chrome-/);
+      const state = JSON.parse(fs.readFileSync(path.join(dir, 'Local State'), 'utf8'));
+      assert.equal(state.password_manager.os_password_blank, false, 'the profile says the password is not blank');
+    } finally {
+      await b.close();
+    }
+    for (let i = 0; fs.existsSync(dir) && i < 100; i++) await new Promise(ok => setTimeout(ok, 100));
+    assert.equal(fs.existsSync(dir), false, `${dir} is removed`);
+  },
+);

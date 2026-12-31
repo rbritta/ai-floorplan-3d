@@ -12,6 +12,37 @@ import { createServer } from './server.js';
 import { esc, levels, isMezzanine, isObject, isRoom, isOutdoor } from './core.js';
 import { LAYERS, layerOf } from './furniture.js';
 
+// On Windows, Chrome 153 and later ask the system, each time they start on a new profile, whether the account's
+// password is blank. Windows counts that question as a failed logon, and ten of them lock the account. A profile whose
+// "Local State" already holds the answer is not asked, so on Windows the browser starts on a temporary one that does.
+const ANSWERED = '{"password_manager":{"os_password_blank":false,"os_password_last_changed":"9223372036854775807"}}';
+
+/** Starts the browser. On Windows, on a temporary profile Chrome asks Windows nothing about, removed when it closes. */
+async function start(chromium, options) {
+  if (process.platform !== 'win32') return chromium.launch(options);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'floorplan3d-chrome-'));
+  // Chrome lets go of its files a moment after the browser is gone, hence the retries; what stays is the system's to clear
+  const drop = () =>
+    fs.promises.rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }).catch(() => {});
+  let context;
+  try {
+    fs.writeFileSync(path.join(dir, 'Local State'), ANSWERED);
+    context = await chromium.launchPersistentContext(dir, options);
+  } catch (e) {
+    await drop();
+    throw e;
+  }
+  const b = context.browser();
+  if (b) {
+    b.on('disconnected', drop);
+    return b;
+  }
+  // a playwright-core too old to give the browser of a profile: the plain start, which Chrome does ask about
+  await context.close();
+  await drop();
+  return chromium.launch(options);
+}
+
 /** Chrome through playwright-core: the one FLOORPLAN3D_CHROME (or "chrome" in the config) names, else Chrome, else Edge. */
 export async function browser() {
   const cfg = readConfig(),
@@ -31,7 +62,7 @@ export async function browser() {
   let first = null;
   for (const how of exe ? [{ executablePath: exe }] : [{ channel: 'chrome' }, { channel: 'msedge' }])
     try {
-      return await chromium.launch({ ...how, args });
+      return await start(chromium, { ...how, args });
     } catch (e) {
       first = first || e;
     }

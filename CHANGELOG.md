@@ -15,6 +15,8 @@
 - Writing a model, a finish's picture or a video's record tries again while Windows holds the old file, like every other write, and leaves no `.tmp` behind.
 - A folder that refuses the write (no permission, a read-only disk) is said so after 2 seconds, with the system's error, where it was "busy: another process holds the lock" after the whole 20 seconds.
 - A JSON file saved with a byte order mark (an editor on Windows) reads like any other.
+- Server: a page keeps getting live updates after the `scenarios/` folder of its house is deleted and put back (a checkout, a backup restored) and after the house moves to another folder in the config; before, both stopped them until a restart.
+- Server: a body over the size limit always gets its 413 (it could get a cut connection, which a page takes for a bad network), `GET //` is a 400 instead of a server error, and an error sent to a page no longer leaves part of a folder name when the path has a space in it (`C:\\Users\\Jane Doe\\...`).
 - `--version` prints the version of the package (`--version --json` as data).
 - 3D page: with no room picked, the panel speaks of photos only in a house that has some (the example house has none, and the demo promised them).
 - The answer of `move`, `resize` and `edge` names the right rooms in "a now cuts b" when an id has a `>` in it (a file edited by hand).

@@ -7,10 +7,11 @@
 import crypto from 'node:crypto';
 import http from 'node:http';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { ROOT, open, readConfig, fail, ID, ITEM_ID, mergeItem, removeWithWindows, insideFolder } from './house.js';
 import { esc } from './core.js';
-import { SHARED_FILES } from './export.js';
+import { PAGE_CSP, SHARED_FILES } from './export.js';
 import { readCatalog } from './photos.js';
 import { readModels } from './models.js';
 import { addTake, listVideos, removeVideo, videoFile, videoQueue, sweep } from './videos.js';
@@ -29,8 +30,8 @@ const MIME = {
   '.txt': 'text/plain; charset=utf-8',
   '.mp4': 'video/mp4',
 };
-const CSP =
-  "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' blob:; object-src 'none'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'";
+// what a page may load and run: its own files. frame-ancestors only counts in a header, so it is added here
+const CSP = `${PAGE_CSP}; frame-ancestors 'self'`;
 const APP = path.join(ROOT, 'app'),
   SRC = path.join(ROOT, 'src');
 // app files the browser may ask for (the core comes from src/)
@@ -71,10 +72,27 @@ export const hostName = h => {
 };
 
 /** A message for the browser: a path of this machine goes as its last name only (current.json, not C:\\Users\\...). */
-export const withoutPaths = m =>
-  String(m).replace(/(?:[A-Za-z]:)?(?:[\\/][^\s"'\\/:]+)*[\\/]([^\s"'\\/:]+)/g, (p, last) =>
+export const withoutPaths = (m, roots = []) => {
+  let s = String(m);
+  // the folders known here go first, whole and in either spelling of the slashes: a folder with a space in its name
+  // ("C:\Users\Jane Doe") is not one word, and what would be left of it is the person's name
+  for (const r of [...roots, os.homedir(), os.tmpdir()]
+    .filter(r => typeof r === 'string' && r.length > 3)
+    .sort((a, b) => b.length - a.length))
+    s = s.replace(
+      new RegExp(
+        r
+          .split(/[\\/]+/)
+          .map(x => x.replace(/[.*+?^${}()|[\]]/g, '\\$&'))
+          .join('[\\\\/]+') + '[\\\\/]*',
+        'gi',
+      ),
+      '',
+    );
+  return s.replace(/(?:[A-Za-z]:)?(?:[\\/][^\s"'\\/:]+)*[\\/]([^\s"'\\/:]+)/g, (p, last) =>
     /^(?:[A-Za-z]:)?[\\/]/.test(p) && /[\\/].*[\\/]/.test(p) ? last : p,
   );
+};
 /** The errors a write brought (saved all the same), for the page to say. */
 const said = r =>
   r.problems && r.problems.length ? { problems: r.problems.map(p => ({ id: p.id, code: p.code, msg: p.msg })) } : {};
@@ -109,7 +127,7 @@ function applyChange(c, id, item, base) {
  * `videos`: make the videos of the takes the pages send (the server that `serve` starts); a server without it keeps
  * the takes for later.
  */
-export function createServer({ config = readConfig(), videos = false } = {}) {
+export function createServer({ config = readConfig(), videos = false, watchAgain = 5000 } = {}) {
   // the config is read again when its file changes: a house created with new-house shows up without a restart
   let cfg = config,
     seen = 0;
@@ -138,7 +156,7 @@ export function createServer({ config = readConfig(), videos = false } = {}) {
   };
   // live updates: each scenario has its listening browsers; fs.watch also catches what the CLI writes
   const listeners = new Map(),
-    watching = new Map();
+    watching = new Map(); // house id -> { folder, mark, ws, dead }
   const notify = (hid, sid) => {
     const k = hid + '/' + sid,
       l = listeners.get(k);
@@ -162,12 +180,39 @@ export function createServer({ config = readConfig(), videos = false } = {}) {
     for (const [k, l] of listeners)
       if (k.startsWith(hid + '/')) for (const res of l) res.write(`data: ${JSON.stringify({ house: v })}\n\n`);
   };
+  // which folders are watched, as the disk tells them apart: one deleted and made again (a checkout, a backup put
+  // back) is another folder, and the watcher of the old one has gone quiet without a word
+  const markOf = folder => {
+    try {
+      return [folder, path.join(folder, 'scenarios')]
+        .map(d => fs.statSync(d))
+        .map(s => `${s.ino}:${s.birthtimeMs}`)
+        .join(' ');
+    } catch {
+      return null;
+    }
+  };
+  const unwatch = hid => {
+    for (const w of (watching.get(hid) || { ws: [] }).ws)
+      try {
+        w.close();
+      } catch {
+        // gone already
+      }
+    watching.delete(hid);
+  };
+  /** Watches the folder of a house; true when it began to (again): the house moved in the config, or came back. */
   const watch = hid => {
-    if (watching.has(hid)) return;
     const folder = house(hid).folder,
-      t = {},
-      ws = [];
-    watching.set(hid, ws);
+      mark = markOf(folder),
+      now = watching.get(hid);
+    if (now && !now.dead && now.folder === folder && now.mark === mark) return false;
+    unwatch(hid);
+    const t = {},
+      ws = [],
+      entry = { folder, mark, ws, dead: mark == null };
+    watching.set(hid, entry);
+    if (entry.dead) return false;
     try {
       ws.push(
         fs.watch(path.join(folder, 'scenarios'), (ev, f) => {
@@ -199,10 +244,27 @@ export function createServer({ config = readConfig(), videos = false } = {}) {
           t[' house'] = setTimeout(() => notifyHouse(hid), 80);
         }),
       );
+      for (const w of ws) w.on('error', () => (entry.dead = true));
     } catch {
       // no live updates for this house (a folder that cannot be watched): the pages still load and save
+      entry.dead = true;
     }
+    return !entry.dead;
   };
+  // a page stays open while the folder of its house goes and comes back, or moves in the config: every few seconds
+  // the houses someone listens to are looked at, watched again when needed, and their pages told to read again
+  const tend = setInterval(() => {
+    const open = new Set([...listeners].filter(([, l]) => l.size).map(([k]) => k.slice(0, k.indexOf('/'))));
+    for (const hid of open)
+      try {
+        if (!watch(hid)) continue;
+        notifyHouse(hid);
+        for (const k of listeners.keys()) if (k.startsWith(hid + '/')) notify(hid, k.slice(hid.length + 1));
+      } catch {
+        // the house is not in the config now
+      }
+  }, watchAgain);
+  tend.unref();
 
   const reply = (res, st, body, type = MIME['.json'], extra = {}) => {
     res.writeHead(st, {
@@ -238,16 +300,34 @@ export function createServer({ config = readConfig(), videos = false } = {}) {
       req.resume();
       throw fail('send JSON', 415);
     }
-    let size = 0;
-    const parts = [];
-    for await (const t of req) {
-      size += t.length;
-      if (size > limit) throw fail('request too large', 413);
-      parts.push(t);
+    // too large is said with a 413 the page can read: the rest of the body is let through unread instead of cutting
+    // the connection, which a page takes for a bad network and sends again
+    if (Number(req.headers['content-length']) > limit) {
+      req.resume();
+      throw fail('request too large', 413);
     }
+    const bytes = await new Promise((ok, ko) => {
+      const parts = [];
+      let size = 0,
+        over = false;
+      req.on('data', t => {
+        size += t.length;
+        if (over) {
+          // far past the limit and still coming: not worth reading to the end
+          if (size > limit * 64) req.destroy();
+        } else if (size > limit) {
+          over = true;
+          parts.length = 0;
+          ko(fail('request too large', 413));
+        } else parts.push(t);
+      });
+      req.on('end', () => over || ok(Buffer.concat(parts)));
+      req.on('error', ko);
+      req.on('close', () => ko(fail('the request went away', 499)));
+    });
     let o;
     try {
-      o = JSON.parse(Buffer.concat(parts).toString('utf8') || '{}');
+      o = JSON.parse(bytes.toString('utf8') || '{}');
     } catch {
       throw fail('invalid JSON');
     }
@@ -303,9 +383,9 @@ export function createServer({ config = readConfig(), videos = false } = {}) {
           error: `unknown host ${hostName(req.headers.host) || '(none)'}: add it to allowedHosts in the config`,
         });
       }
-      const url = new URL(req.url, 'http://localhost');
-      let p;
+      let p, url;
       try {
+        url = new URL(req.url, 'http://localhost');
         p = decodeURIComponent(url.pathname);
       } catch {
         throw fail('bad address', 400);
@@ -358,7 +438,7 @@ export function createServer({ config = readConfig(), videos = false } = {}) {
         if (rest === 'api/videos')
           return reply(res, 200, {
             videos: listVideos(H.folder).map(({ file: _, pid: __, ...v }) =>
-              v.error ? { ...v, error: withoutPaths(v.error) } : v,
+              v.error ? { ...v, error: withoutPaths(v.error, [H.folder]) } : v,
             ),
           });
         if ((q = rest.match(/^api\/videos\/([a-z0-9-]+)\.mp4$/))) return stream(req, res, videoFile(H.folder, q[1]));
@@ -481,8 +561,8 @@ export function createServer({ config = readConfig(), videos = false } = {}) {
   srv.on('close', () => {
     if (VQ) VQ.stop();
     for (const g of pending) g.abort();
-    for (const ws of watching.values()) for (const w of ws) w.close();
-    watching.clear();
+    clearInterval(tend);
+    for (const hid of [...watching.keys()]) unwatch(hid);
     for (const l of listeners.values()) for (const r of l) r.end();
   });
   const close = srv.close.bind(srv);

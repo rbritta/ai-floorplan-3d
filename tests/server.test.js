@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
-import { createServer } from '../src/server.js';
+import { createServer, withoutPaths } from '../src/server.js';
 import { open, readConfig } from '../src/house.js';
 
 let tmp, dir, cfg, srv, port, base;
@@ -115,6 +115,8 @@ test('only known hosts get an answer', async () => {
 
 test('a bad address is 400, a path out of the folder is 404', async () => {
   assert.equal((await raw('/h/example/%E0%A4%A')).status, 400);
+  // an address no URL can be made of is a bad address too, not an error of the server
+  assert.equal((await raw('//')).status, 400);
   // a real image next to the house folder, and an image name: only the folder guard stands between them
   fs.writeFileSync(path.join(tmp, 'outside.jpg'), 'not of this house');
   fs.mkdirSync(path.join(dir, 'photos'), { recursive: true });
@@ -186,6 +188,105 @@ test('checks the origin, the read-only header and the body', async () => {
   assert.match((await bad.json()).error, /room nowhere does not exist/);
   const r = await fetch(base + 'api/scenarios/current/items/table', { method: 'PUT', body: '{}' });
   assert.equal(r.status, 415);
+  // too large is an answer the page can read, every time: whether the size is said up front or not
+  const big = JSON.stringify({ item: t, base: t, pad: 'x'.repeat(2 * 1024 * 1024) });
+  for (let i = 0; i < 3; i++) {
+    const said = await fetch(base + 'api/scenarios/current/items/table', {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: big,
+    });
+    assert.equal(said.status, 413, 'with its size');
+    const stream = await new Promise((ok, ko) => {
+      const q = http.request(
+        {
+          host: '127.0.0.1',
+          port,
+          path: '/h/example/api/scenarios/current/items/table',
+          method: 'PUT',
+          headers: { 'content-type': 'application/json', 'transfer-encoding': 'chunked' },
+        },
+        res => {
+          res.resume();
+          res.on('end', () => ok(res.statusCode));
+        },
+      );
+      q.on('error', ko);
+      for (let k = 0; k < 16; k++) q.write(big.slice(k * 131072, (k + 1) * 131072));
+      q.end();
+    });
+    assert.equal(stream, 413, 'in pieces, without its size');
+  }
+});
+
+test('an error sent to the page holds no folder of this machine, also one with a space in its name', () => {
+  const house = path.join('C:', 'Users', 'Jane Doe', 'My Houses', 'beach'),
+    at = path.join(house, 'videos', 'v1.mp4');
+  const said = withoutPaths(`ffmpeg failed: ${at}: Permission denied`, [house]);
+  assert.doesNotMatch(said, /Jane|Doe|My Houses|beach/);
+  assert.match(said, /^ffmpeg failed: videos.v1\.mp4: Permission denied$/);
+  // the same folder written with the other slashes, and the home and temporary folders of whoever runs it
+  assert.doesNotMatch(withoutPaths(`no ${at.replace(/\\/g, '/')}`, [house]), /Jane|beach/);
+  assert.doesNotMatch(
+    withoutPaths(`no ${path.join(os.homedir(), 'x y', 'f.json')}`),
+    new RegExp(path.basename(os.homedir())),
+  );
+  // what is not a path stays as it was
+  assert.equal(withoutPaths('room nowhere does not exist (1/2)'), 'room nowhere does not exist (1/2)');
+});
+
+test('live updates go on when the scenarios folder is deleted and put back, and when the house moves in the config', async () => {
+  const d = path.join(tmp, 'moves'),
+    d2 = path.join(tmp, 'moved-to'),
+    cf = path.join(tmp, 'moves.json');
+  fs.cpSync(new URL('./fixtures/small-house', import.meta.url), d, { recursive: true });
+  fs.cpSync(new URL('./fixtures/small-house', import.meta.url), d2, { recursive: true });
+  const put = folder => fs.writeFileSync(cf, JSON.stringify({ houses: [{ id: 'moves', folder }] }));
+  put('moves');
+  const s = createServer({ config: readConfig(cf), watchAgain: 150 });
+  await new Promise(ok => s.listen(0, '127.0.0.1', ok));
+  const ctl = new AbortController();
+  try {
+    const r = await fetch(`http://127.0.0.1:${s.address().port}/h/moves/api/events/current`, { signal: ctl.signal });
+    const reader = r.body.getReader(),
+      dec = new TextDecoder();
+    let text = '';
+    const hears = async what => {
+      const until = Date.now() + 6000;
+      while (!text.includes(what) && Date.now() < until) {
+        const { value, done } = await Promise.race([
+          reader.read(),
+          new Promise(ok => setTimeout(() => ok({ value: undefined }), 200)),
+        ]);
+        if (done) break;
+        if (value) text += dec.decode(value);
+      }
+      return text.includes(what);
+    };
+    const change = (folder, note) =>
+      open(folder).change('current', c => void (c.items.find(i => i.id === 'hall').notes = note)).version;
+    assert.ok(await hears(`"version":${change(d, 'first')}`), 'a change reaches the page');
+    // the folder goes and comes back, as a checkout or a restored backup does
+    const keep = path.join(tmp, 'moves-scenarios');
+    fs.cpSync(path.join(d, 'scenarios'), keep, { recursive: true });
+    fs.rmSync(path.join(d, 'scenarios'), { recursive: true, force: true });
+    await new Promise(ok => setTimeout(ok, 400));
+    fs.cpSync(keep, path.join(d, 'scenarios'), { recursive: true });
+    await new Promise(ok => setTimeout(ok, 600));
+    assert.ok(await hears(`"version":${change(d, 'second')}`), 'and after its folder came back');
+    // the same house id, another folder: the page follows it
+    const later = new Date(Date.now() + 5000);
+    put('moved-to');
+    fs.utimesSync(cf, later, later);
+    await fetch(`http://127.0.0.1:${s.address().port}/h/moves/house.json`);
+    await new Promise(ok => setTimeout(ok, 600));
+    change(d2, 'a');
+    change(d2, 'b');
+    assert.ok(await hears(`"version":${change(d2, 'third')}`), 'and in the folder the config names now');
+  } finally {
+    ctl.abort();
+    await new Promise(ok => s.close(ok));
+  }
 });
 
 test('a delete keeps a copy in the history, and a stale delete is a conflict', async () => {
