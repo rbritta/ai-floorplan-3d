@@ -480,7 +480,8 @@ export function videoList({ text, name, fold = () => {} }) {
     try {
       const r = await fetch('api/videos');
       if (!r.ok) return;
-      list = (await r.json()).videos || [];
+      // an id goes into the page's markup: only the ones the server gives its videos are listed
+      list = ((await r.json()).videos || []).filter(v => /^v[0-9]{8}-[0-9]{6}-[a-z0-9]{4}$/.test(v.id));
     } catch {
       return;
     }

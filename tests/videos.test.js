@@ -207,6 +207,70 @@ test('a take may switch a piece between its states (variant), and is as long as 
   assert.equal(page, MAX_SECONDS, 'the page stops where the server stops taking');
 });
 
+test('a file in videos/ that is not a record shows as failed, and a take that cannot be made is tried once', async () => {
+  const until = async ok => {
+    for (let i = 0; i < 100; i++) {
+      if (ok()) return true;
+      await new Promise(r => setTimeout(r, 50));
+    }
+    return false;
+  };
+  for (const v of listVideos(dir)) removeVideo(dir, v.id);
+  const config = { ...readConfig(), houses: [{ id: 'example', folder: dir }] },
+    at = id => path.join(dir, 'videos', id + '.json'),
+    put = (id, o) => fs.writeFileSync(at(id), typeof o === 'string' ? o : JSON.stringify(o));
+  fs.mkdirSync(path.join(dir, 'videos'), { recursive: true });
+  // an empty record, text that is not JSON, and a record whose id says something else than its file
+  put('v20260101-000000-aaaa', {});
+  put('v20260101-000001-bbbb', 'not json');
+  put('v20260101-000002-cccc', {
+    id: 'x"><h1>in</h1>',
+    created: new Date().toISOString(),
+    state: 'done',
+    duration: '<b>',
+    progress: 'all',
+  });
+  const seen = Object.fromEntries(listVideos(dir).map(v => [v.id, v]));
+  assert.deepEqual(Object.keys(seen).sort(), [
+    'v20260101-000000-aaaa',
+    'v20260101-000001-bbbb',
+    'v20260101-000002-cccc',
+  ]);
+  assert.equal(seen['v20260101-000000-aaaa'].state, 'failed');
+  assert.match(seen['v20260101-000000-aaaa'].error, /not the record of a video/);
+  assert.equal(seen['v20260101-000001-bbbb'].state, 'failed');
+  assert.ok(!Number.isNaN(Date.parse(seen['v20260101-000000-aaaa'].expires)));
+  // the id is the name of the file, and what the page writes as a number is one
+  assert.deepEqual([seen['v20260101-000002-cccc'].duration, seen['v20260101-000002-cccc'].progress], [0, 0]);
+  // each of them can be deleted
+  for (const id of Object.keys(seen)) assert.equal(removeVideo(dir, id), true);
+  assert.equal(listVideos(dir).length, 0);
+
+  // two records that wait with no take: the queue gives each one turn, both end as failed, and it stops there
+  const now = new Date().toISOString();
+  put('v20260101-000003-dddd', { id: 'v20260101-000003-dddd', created: now, state: 'queued', duration: 1 });
+  put('v20260101-000004-eeee', { id: 'v20260101-000004-eeee', created: now, state: 'queued', duration: 1 });
+  const said = [],
+    error = console.error;
+  console.error = (...a) => said.push(a.join(' '));
+  const q = videoQueue({ config: () => config });
+  try {
+    q.add('example');
+    assert.ok(await until(() => listVideos(dir).every(v => v.state === 'failed')), 'both ended as failed');
+    await new Promise(r => setTimeout(r, 300));
+  } finally {
+    q.stop();
+    console.error = error;
+  }
+  assert.equal(said.length, 2, said.join(' | '));
+  assert.deepEqual(
+    listVideos(dir).map(v => v.error),
+    ['its take is missing', 'its take is missing'],
+  );
+  await assert.rejects(renderVideo({ house: 'example', id: 'v20260101-000003-dddd', config }), /no take/);
+  for (const v of listVideos(dir)) removeVideo(dir, v.id);
+});
+
 test('a take another process is making is left to it, until that process is gone', async () => {
   for (const v of listVideos(dir)) removeVideo(dir, v.id);
   const config = { ...readConfig(), houses: [{ id: 'example', folder: dir }] };

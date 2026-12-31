@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 - `summary --plan` leaves the objects out and counts them by room, and `summary --room <id>` gives one room or outdoor area with the objects in it, the doors that lead to it and its windows: a furnished house is mostly furniture (the example house is 184 lines whole, 63 with `--plan`). In `summary --json` each object says the `room` it stands in.
+- Videos: a file in `videos/` that is not a video's record (an empty object, no date) no longer stops `serve`: it shows in the list as a video that failed, to be deleted there. A take that cannot be made gets one turn and ends as failed, where two of them kept the queue busy for ever. A video's id is the name of its file, whatever the file says.
 - `--version` prints the version of the package (`--version --json` as data).
 - 3D page: with no room picked, the panel speaks of photos only in a house that has some (the example house has none, and the demo promised them).
 - The answer of `move`, `resize` and `edge` names the right rooms in "a now cuts b" when an id has a `>` in it (a file edited by hand).

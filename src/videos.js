@@ -81,6 +81,34 @@ const write = (dir, m) => {
   fs.renameSync(tmp, f);
 };
 const pad = n => String(n).padStart(2, '0');
+const STATES = new Set(['queued', 'rendering', 'done', 'failed']);
+/**
+ * The record of the video `id` as the rest reads it. Its id is the name of its file, whatever the file says. A file
+ * that is not a record (not JSON, no date, an unknown state) shows as a video that failed, so the list still opens
+ * and the file can be deleted from it; nothing makes a video of it.
+ */
+const record = (dir, id) => {
+  const f = metaFile(dir, id),
+    m = read(f);
+  if (m && typeof m === 'object' && !Array.isArray(m) && !Number.isNaN(Date.parse(m.created)) && STATES.has(m.state))
+    return {
+      ...m,
+      id,
+      duration: num(m.duration, 0, MAX_SECONDS) ? m.duration : 0,
+      progress: num(m.progress, 0, 1) ? m.progress : 0,
+    };
+  try {
+    return {
+      id,
+      created: fs.statSync(f).mtime.toISOString(),
+      duration: m && num(m.duration, 0, MAX_SECONDS) ? m.duration : 0,
+      state: 'failed',
+      error: 'this file is not the record of a video',
+    };
+  } catch {
+    return null;
+  }
+};
 
 /** Takes and videos older than 7 days go away. */
 export function sweep(folder, now = Date.now()) {
@@ -108,7 +136,7 @@ export function listVideos(folder) {
   return fs
     .readdirSync(dir)
     .filter(f => /^v[0-9]{8}-[0-9]{6}-[a-z0-9]{4}\.json$/.test(f))
-    .map(f => read(path.join(dir, f)))
+    .map(f => record(dir, f.slice(0, -5)))
     .filter(Boolean)
     .map(({ take, ...m }) => ({
       ...m,
@@ -211,7 +239,11 @@ export async function renderVideo({ house, id, config = readConfig(), onProgress
   const entry = pickHouse(config, house),
     dir = videosDir(entry.folder),
     meta = read(metaFile(dir, id));
-  if (!meta || !meta.take) throw fail(`no take ${id}`, 404);
+  if (!meta || !meta.take) {
+    // a record that waits with no take would wait for ever: it ends as failed
+    if (meta && meta.state !== 'done') update(entry.folder, id, { state: 'failed', error: 'its take is missing' });
+    throw fail(`no take ${id}`, 404);
+  }
   if (making.has(id)) throw fail(`${id} is being made already`, 409);
   const take = meta.take,
     n = Math.max(1, Math.ceil(take.duration * FPS)),
@@ -342,7 +374,14 @@ export function videoQueue({ config: cfg, again = 60000 }) {
     t.unref();
     later.set(house, t);
   };
-  async function next() {
+  // nothing waits for the queue's turns: an error in one is said and the queue goes on, the server with it
+  const next = () =>
+    turn().catch(e => {
+      running = false;
+      current = null;
+      console.error('[ai-floorplan-3d] video queue:', e.message);
+    });
+  async function turn() {
     if (running || stopped) return;
     const house = waiting.values().next().value;
     if (!house) return;
@@ -376,6 +415,11 @@ export function videoQueue({ config: cfg, again = 60000 }) {
       current = null;
       ctl.signal.removeEventListener('abort', halt);
     }
+    // whatever went wrong, a take is tried once: one still waiting after its turn ends as failed, or the queue
+    // would take it again and again and never reach the next
+    const after = stopped ? null : listVideos(entry.folder).find(v => v.id === job.id);
+    if (after && (after.state === 'queued' || (after.state === 'rendering' && !beingMade(entry.folder, after))))
+      update(entry.folder, job.id, { state: 'failed', error: 'it could not be made' });
     if (todo.length > 1) waiting.add(house);
     setImmediate(next);
   }
