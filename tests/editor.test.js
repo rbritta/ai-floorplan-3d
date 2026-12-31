@@ -917,6 +917,39 @@ test(
   },
 );
 
+test('the list of videos on the 3D page shows only ids as the server makes them', { timeout: 120000 }, async t => {
+  if (skip || noWebgl) return t.skip(skip || noWebgl);
+  const h = await ownHouse('video-ids'),
+    p = await pageOf(h.base + '3d.html?lang=en', { width: 1000, height: 640 });
+  try {
+    // a server that is not this one (a proxy, an older version) names a video with markup in its id
+    const now = new Date().toISOString();
+    await p.route('**/api/videos', route =>
+      route.request().method() !== 'GET'
+        ? route.continue()
+        : route.fulfill({
+            contentType: 'application/json',
+            body: JSON.stringify({
+              videos: [
+                { id: 'x"><h1 id="in">in</h1>', created: now, state: 'done', duration: 1, progress: 1 },
+                { id: 'v20260101-000000-good', created: now, state: 'done', duration: 1, progress: 1 },
+              ],
+            }),
+          }),
+    );
+    await p.reload();
+    await p.waitForFunction(() => window.floorplan3d && window.floorplan3d.ready > 0);
+    await p.waitForSelector('[data-play]', { state: 'attached' });
+    assert.deepEqual(await p.evaluate(() => [...document.querySelectorAll('[data-play]')].map(b => b.dataset.play)), [
+      'v20260101-000000-good',
+    ]);
+    assert.equal(await p.evaluate(() => !!document.querySelector('#in')), false);
+  } finally {
+    await p.close();
+    await h.close();
+  }
+});
+
 test('in an overlay, a new item never takes the id of one the overlay took away', { timeout: 60000 }, async t => {
   if (skip) return t.skip(skip);
   const h = await ownHouse('overlay-ids', async (d, run) => {

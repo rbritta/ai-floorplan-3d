@@ -264,6 +264,55 @@ export function frameSize(take, width = 1920) {
 }
 
 /**
+ * Gives ffmpeg the frames of a video, one at a time, and waits for it to end. `frame(i)` draws frame i and gives its
+ * JPEG; `progress(i)`, every 15 frames, gives an error to stop with (the take was removed) or nothing. A stop (that
+ * error, or the signal) closes ffmpeg's input and waits for it to let go of the half made file: one that does not
+ * end by itself in `wait` milliseconds is ended. `ff` is the child process (the tests give one of their own).
+ */
+export async function feed(ff, { frames, frame, progress = () => null, signal, wait = STOP_WAIT }) {
+  let said = '';
+  ff.stderr.on('data', d => (said += d));
+  const done = new Promise((ok, ko) => {
+    ff.on('error', e => ko(fail(`ffmpeg did not run (${e.message}); install it or set FLOORPLAN3D_FFMPEG`, 500)));
+    ff.on('close', c =>
+      c === 0 ? ok() : ko(fail(`ffmpeg failed: ${said.trim().split('\n').slice(-2).join(' / ')}`, 500)),
+    );
+  });
+  // ffmpeg may fail long before anyone waits for it (not installed, a bad build): the failure is kept, the frames
+  // stop, and the video ends as failed instead of taking the process down
+  let broke = false;
+  done.catch(() => (broke = true));
+  // a stop is heard also while the frames wait for ffmpeg to take the last one
+  const aborted = () => !!(signal && signal.aborted),
+    stopped = new Promise(ok => signal && signal.addEventListener('abort', ok, { once: true }));
+  ff.stdin.on('error', () => {});
+  let stop = null;
+  try {
+    for (let i = 0; i < frames && !broke && !stop; i++) {
+      if (aborted()) break;
+      const jpg = await frame(i);
+      if (broke) break;
+      if (!ff.stdin.write(jpg)) await Promise.race([once(ff.stdin, 'drain'), done.catch(() => {}), stopped]);
+      if (i % 15 === 0) stop = progress(i) || null;
+    }
+  } finally {
+    ff.stdin.end();
+  }
+  // also when the stop came with the last frame: it is a stop all the same, not a video to wait for
+  if (!stop && !broke && aborted()) stop = fail('stopped', 499);
+  // stopped: ffmpeg lets go of the half made file before it is taken away. It ends by itself when its input
+  // closes; one that does not (stuck on a disk, a build that hangs) is ended, or the stop would never return
+  // and no later video would be made
+  if (stop) {
+    const end = setTimeout(() => ff.kill('SIGKILL'), wait);
+    await done.catch(() => {});
+    clearTimeout(end);
+    throw stop;
+  }
+  await done;
+}
+
+/**
  * Makes the video of a take: plays it back in the 3D page frame by frame and pipes the frames into ffmpeg (H.264,
  * quality 18). `onProgress(0..1)`. A video that fails keeps its error in its record.
  */
@@ -322,55 +371,21 @@ export async function renderVideo({ house, id, config = readConfig(), onProgress
         ],
         { windowsHide: true, stdio: ['pipe', 'ignore', 'pipe'] },
       );
-      let said = '';
-      ff.stderr.on('data', d => (said += d));
-      const done = new Promise((ok, ko) => {
-        ff.on('error', e => ko(fail(`ffmpeg did not run (${e.message}); install it or set FLOORPLAN3D_FFMPEG`, 500)));
-        ff.on('close', c =>
-          c === 0 ? ok() : ko(fail(`ffmpeg failed: ${said.trim().split('\n').slice(-2).join(' / ')}`, 500)),
-        );
-      });
-      // ffmpeg may fail long before anyone waits for it (not installed, a bad build): the failure is kept, the frames
-      // stop, and the video ends as failed instead of taking the process down
-      let broke = false;
-      done.catch(() => (broke = true));
-      // a stop is heard also while the frames wait for ffmpeg to take the last one
-      const stopped = new Promise(ok => signal && signal.addEventListener('abort', ok, { once: true }));
-      ff.stdin.on('error', () => {});
-      let stop = null;
-      try {
-        for (let i = 0; i < n && !broke; i++) {
-          if (signal && signal.aborted) {
-            stop = fail('stopped', 499);
-            break;
-          }
+      await feed(ff, {
+        frames: n,
+        signal,
+        frame: async i => {
           await p.evaluate(t => window.floorplan3d.replay.frame(t), i / FPS);
-          const jpg = await p.screenshot({ type: 'jpeg', quality: 92 });
-          if (broke) break;
-          if (!ff.stdin.write(jpg)) await Promise.race([once(ff.stdin, 'drain'), done.catch(() => {}), stopped]);
-          if (i % 15 === 0) {
-            const pr = Math.round((i / n) * 100) / 100;
-            // the take was deleted meanwhile: nothing left to make
-            if (!update(entry.folder, id, { progress: pr })) {
-              stop = fail(`${id} was removed`, 499);
-              break;
-            }
-            onProgress(pr);
-          }
-        }
-      } finally {
-        ff.stdin.end();
-      }
-      // stopped: ffmpeg lets go of the half made file before it is taken away. It ends by itself when its input
-      // closes; one that does not (stuck on a disk, a build that hangs) is ended, or the stop would never return
-      // and no later video would be made
-      if (stop) {
-        const end = setTimeout(() => ff.kill('SIGKILL'), STOP_WAIT);
-        await done.catch(() => {});
-        clearTimeout(end);
-        throw stop;
-      }
-      await done;
+          return p.screenshot({ type: 'jpeg', quality: 92 });
+        },
+        progress: i => {
+          const pr = Math.round((i / n) * 100) / 100;
+          // the take was deleted meanwhile: nothing left to make
+          if (!update(entry.folder, id, { progress: pr })) return fail(`${id} was removed`, 499);
+          onProgress(pr);
+          return null;
+        },
+      });
     });
     fs.renameSync(tmp, out);
     update(entry.folder, id, {

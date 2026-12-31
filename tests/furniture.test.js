@@ -247,6 +247,28 @@ test('a bathtub is hollow: nothing over its bottom but the filler', () => {
   assert.ok(over[0].z1 < h / 2, 'deep enough to lie in');
 });
 
+test('every text of the pages is there in each language', async () => {
+  const { stringsFor } = await import('../app/strings.js');
+  const en = stringsFor('en'),
+    pt = stringsFor('pt-BR');
+  assert.notEqual(pt, en);
+  // the names of the texts, and of the texts inside a group (kinds, types...), are the same in both
+  const names = (o, at = '') =>
+    Object.entries(o).flatMap(([k, v]) => (v && typeof v === 'object' ? names(v, `${at}${k}.`) : [`${at}${k}`]));
+  const [a, b] = [names(en).sort(), names(pt).sort()];
+  assert.deepEqual(
+    a.filter(k => !b.includes(k)),
+    [],
+    'in English only',
+  );
+  // the finishes of a new house have their English names in the house template itself
+  assert.deepEqual(
+    b.filter(k => !a.includes(k) && !k.startsWith('materialNames.')),
+    [],
+    'in Portuguese only',
+  );
+});
+
 test('every kind and every state has a name on the pages, in each language', async () => {
   const { stringsFor } = await import('../app/strings.js');
   for (const l of ['en', 'pt-BR']) {

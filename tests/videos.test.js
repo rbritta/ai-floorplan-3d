@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
+import { EventEmitter } from 'node:events';
 import {
   takeProblem,
   addTake,
@@ -15,6 +16,7 @@ import {
   tidyTake,
   frameSize,
   renderVideo,
+  feed,
   removeVideo,
   videoQueue,
   KEEP_DAYS,
@@ -365,6 +367,108 @@ test('a file in videos/ that is not a record shows as failed, and a take that ca
     console.error = error;
   }
   assert.match(heard[0], /video queue:/);
+});
+
+test('a stop is heard while ffmpeg takes no more frames, and an ffmpeg that does not end by itself is ended', async () => {
+  // a stand-in for ffmpeg: it takes a frame and asks to wait, never says "go on", and ends only when ended
+  const child = () => {
+    const ff = new EventEmitter();
+    ff.stdin = Object.assign(new EventEmitter(), {
+      wrote: 0,
+      write() {
+        this.wrote++;
+        return false;
+      },
+      end() {
+        this.ended = true;
+      },
+    });
+    ff.stderr = new EventEmitter();
+    ff.killed = [];
+    ff.kill = how => {
+      ff.killed.push(how);
+      setImmediate(() => ff.emit('close', null));
+    };
+    return ff;
+  };
+  // one that takes every frame and ends when its input closes, with this exit code
+  const good = (code = 0, last = '') => {
+    const ff = child();
+    ff.stdin.write = function () {
+      this.wrote++;
+      return true;
+    };
+    ff.stdin.end = () => {
+      if (last) ff.stderr.emit('data', last);
+      setImmediate(() => ff.emit('close', code));
+    };
+    return ff;
+  };
+  const jpg = async () => Buffer.from('a frame'),
+    pause = ms => new Promise(r => setTimeout(r, ms)),
+    // how it ended: 'ended', the error it threw, or 'hung' when it is still waiting after 2 s
+    ending = run =>
+      Promise.race([
+        run.then(
+          () => 'ended',
+          e => e,
+        ),
+        pause(2000).then(() => 'hung'),
+      ]);
+
+  // stopped in the middle, while it waits for ffmpeg to take a frame
+  let ff = child(),
+    ctl = new AbortController(),
+    run = ending(feed(ff, { frames: 100, frame: jpg, signal: ctl.signal, wait: 50 }));
+  await pause(30);
+  assert.equal(ff.stdin.wrote, 1, 'it waits for ffmpeg before the next frame');
+  ctl.abort();
+  let e = await run;
+  assert.deepEqual([e.status, e.message], [499, 'stopped']);
+  assert.equal(ff.stdin.ended, true, 'its input is closed');
+  assert.deepEqual(ff.killed, ['SIGKILL'], 'and, as it did not end by itself, it was ended');
+
+  // stopped with the last frame: a stop all the same, not a video to wait for
+  ff = child();
+  ctl = new AbortController();
+  run = ending(feed(ff, { frames: 1, frame: jpg, signal: ctl.signal, wait: 50 }));
+  await pause(30);
+  ctl.abort();
+  e = await run;
+  assert.deepEqual([e.status, e.message], [499, 'stopped']);
+  assert.deepEqual(ff.killed, ['SIGKILL']);
+
+  // the take removed meanwhile: the stop is the error `progress` gives; an ffmpeg that ends by itself is left to
+  ff = good(1);
+  const removed = Object.assign(new Error('the take was removed'), { status: 499 });
+  e = await ending(feed(ff, { frames: 100, frame: jpg, progress: i => (i === 15 ? removed : null), wait: 50 }));
+  assert.equal(e, removed);
+  assert.equal(ff.stdin.wrote, 16);
+  await pause(80);
+  assert.deepEqual(ff.killed, [], 'no kill after it ended');
+
+  // every frame, and ffmpeg ends well; one that fails says its last words
+  ff = good();
+  const seen = [];
+  assert.equal(await ending(feed(ff, { frames: 31, frame: jpg, progress: i => void seen.push(i) })), 'ended');
+  assert.deepEqual([ff.stdin.wrote, seen], [31, [0, 15, 30]]);
+  e = await ending(feed(good(1, 'first line\nUnknown encoder\nbad build\n'), { frames: 2, frame: jpg }));
+  assert.deepEqual([e.status, e.message], [500, 'ffmpeg failed: Unknown encoder / bad build']);
+  // it failed before the frames ended: the frames stop there
+  ff = good();
+  let drawn = 0;
+  e = await ending(
+    feed(ff, {
+      frames: 100,
+      frame: async () => {
+        if (++drawn === 3) ff.emit('error', new Error('spawn ENOENT'));
+        await pause(1);
+        return Buffer.from('a frame');
+      },
+    }),
+  );
+  assert.match(e.message, /ffmpeg did not run \(spawn ENOENT\)/);
+  assert.deepEqual([drawn, ff.stdin.wrote], [3, 2], 'the frame drawn while it failed is not sent');
 });
 
 test('a take another process is making is left to it, until that process is gone', async () => {
