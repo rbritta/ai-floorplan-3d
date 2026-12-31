@@ -5,6 +5,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { asciiName, pixelSize } from './image.js';
 import { webImage } from './pixels.js';
+import { writeAtomic } from './house.js';
 
 /**
  * A picture (JPEG, PNG, WebP, BMP, TGA, GIF) as a house keeps it: { image, bytes, width, height, see } with its path in the
@@ -25,9 +26,7 @@ export function keepTexture(folder, bytes, name) {
   if (!t) return null;
   const file = path.join(folder, t.image);
   if (!fs.existsSync(file)) {
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(`${file}.${process.pid}.tmp`, t.bytes);
-    fs.renameSync(`${file}.${process.pid}.tmp`, file);
+    writeAtomic(file, t.bytes);
   }
   return t;
 }

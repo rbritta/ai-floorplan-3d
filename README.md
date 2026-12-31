@@ -115,6 +115,7 @@ With `--json`, an error comes out as JSON too.
 | `FLOORPLAN3D_CONFIG` | | another `config.local.json` |
 | `FLOORPLAN3D_HOUSE` | `default` | the house to use when `--house` is not given (with one house in the config, that one) |
 | `FLOORPLAN3D_LOCK_WAIT` | | seconds a write waits for another process before it stops with "busy" (exit code 5); 20 when not set |
+| `FLOORPLAN3D_FETCH_WAIT` | | seconds `model-add` waits for an address that sends nothing before it gives up; 30 when not set |
 
 ## What an agent does with it
 

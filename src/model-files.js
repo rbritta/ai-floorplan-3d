@@ -58,12 +58,39 @@ export async function readMesh(bytes, look, kind = kindOf(bytes)) {
 }
 
 /**
+ * A .glb is meant to hold everything, but may name a picture by address instead (a file beside it, another site).
+ * Such pictures are brought in like those of a .gltf, so the model the pages load asks nothing of anyone; data kept
+ * in another file is refused.
+ */
+async function whole(glb, name, load) {
+  const json = glb.json,
+    apart = x => x && typeof x.uri === 'string' && !/^data:/i.test(x.uri);
+  if ((json.buffers || []).some(apart))
+    throw fail(`${name}: a .glb that keeps its data in another file; give the .gltf it came from, or export one .glb`);
+  const out = (json.images || []).filter(apart);
+  if (!out.length) return glb;
+  let bin = glb.bin || Buffer.alloc(0);
+  json.bufferViews = json.bufferViews || [];
+  for (const im of out) {
+    const data = await load(im.uri);
+    bin = Buffer.concat([bin, Buffer.alloc((4 - (bin.length % 4)) % 4)]);
+    json.bufferViews.push({ buffer: 0, byteOffset: bin.length, byteLength: data.length });
+    im.bufferView = json.bufferViews.length - 1;
+    im.mimeType = im.mimeType || (/\.png(\?|$)/i.test(im.uri) ? 'image/png' : 'image/jpeg');
+    delete im.uri;
+    bin = Buffer.concat([bin, data]);
+  }
+  json.buffers = [{ ...(json.buffers || [])[0], byteLength: bin.length }];
+  return { json, bin };
+}
+
+/**
  * A model as { json, bin, missing }. `load(name)` brings a file a .gltf needs or fails; `look(name)` a picture of the
  * others, or null.
  */
 export async function readModel(bytes, { name, load, look }) {
   const kind = kindOf(bytes);
-  if (kind === 'glb') return readGlb(bytes);
+  if (kind === 'glb') return whole(readGlb(bytes), name, load);
   if (kind === 'zip') {
     const z = unpack(bytes, name),
       inside = kindOf(z.bytes);

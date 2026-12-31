@@ -9,6 +9,12 @@
 - `export --static` into a folder that holds an earlier copy replaces that copy's own files (listed in its `static.json`) and touches nothing else there, where it refused. A folder that is not such a copy is still refused, and the message says to export to a new one.
 - An overlay whose base scenario is gone shows as unreadable in `scenarios`, and no longer stops `export --static`, `material-remove` and `model-remove` for the whole house. Those two refuse while a scenario cannot be read (it may use the finish or the model) and take `--force`.
 - `material-remove` also looks at the finishes a scenario names in its own settings (defaults, fences, roofs, surroundings), and `validate` warns of a fence, roof or piece of ground whose material is not in `materials`.
+- `model-add <address>` gives up on a site that sends nothing for 30 seconds (`FLOORPLAN3D_FETCH_WAIT`), and stops at 60 MB as the bytes come, where an answer that did not say its size was read whole first.
+- `model-add` measures a model whose positions are whole numbers standing for -1 to 1 (quantized) in metres, where it said 65,534 m. A `.glb` that names a picture by address gets it packed in, from its own folder or site only, and one that keeps its data in another file is refused with what to give instead. A `.glb` with no list of meshes is said to have no mesh.
+- The pages of a static copy carry the server's `Content-Security-Policy` themselves: they load and run only files of their own site.
+- Writing a model, a finish's picture or a video's record tries again while Windows holds the old file, like every other write, and leaves no `.tmp` behind.
+- A folder that refuses the write (no permission, a read-only disk) is said so after 2 seconds, with the system's error, where it was "busy: another process holds the lock" after the whole 20 seconds.
+- A JSON file saved with a byte order mark (an editor on Windows) reads like any other.
 - `--version` prints the version of the package (`--version --json` as data).
 - 3D page: with no room picked, the panel speaks of photos only in a house that has some (the example house has none, and the demo promised them).
 - The answer of `move`, `resize` and `edge` names the right rooms in "a now cuts b" when an id has a `>` in it (a file edited by hand).

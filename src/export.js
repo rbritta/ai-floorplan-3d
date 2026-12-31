@@ -288,6 +288,13 @@ export function toDxf(house, items) {
   return out.join('\n') + '\n';
 }
 
+/**
+ * What a page may load and run: files of its own site and nothing else. The server sends it as a header; the pages of
+ * a static copy carry it themselves.
+ */
+export const PAGE_CSP =
+  "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'";
+
 /** Files of src/ the pages load too: the server gives them out next to the pages, a static copy takes them along. */
 export const SHARED_FILES = [
   'core.js',
@@ -387,9 +394,11 @@ export function staticCopy(H, dir, { photos = true, allPhotos = false, notes = f
         ? text
             .replace(/(<span class="pill" id="st"[^>]*>)(<\/span>)/, `$1${esc(NEEDS_HTTP)}$2`)
             // the pages read static.json straight away, without asking a server that is not there
+            // and they carry what the server says in a header: a page loads and runs only files of its own site,
+            // so nothing in a house (a model, a name) can make a visitor's browser call anyone else
             .replace(
               '<meta charset="utf-8" />',
-              '<meta charset="utf-8" />\n    <meta name="floorplan3d" content="static" />',
+              `<meta charset="utf-8" />\n    <meta name="floorplan3d" content="static" />\n    <meta http-equiv="Content-Security-Policy" content="${PAGE_CSP}" />`,
             )
         : text,
     );

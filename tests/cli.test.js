@@ -317,6 +317,13 @@ test('export: SVG, DXF (not mirrored, with units, accents escaped) and a static 
   // the copied pages say they are a copy, so they do not ask for a server first
   for (const f of ['plan.html', '3d.html'])
     assert.ok(fs.readFileSync(path.join(site, f), 'utf8').includes('<meta name="floorplan3d" content="static" />'), f);
+  // and what the server says in a header: only files of their own site are loaded and run
+  for (const f of ['plan.html', '3d.html'])
+    assert.match(
+      fs.readFileSync(path.join(site, f), 'utf8'),
+      /<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self';[^"]*" \/>/,
+      f,
+    );
   assert.deepEqual(d.slice(0, 12), [
     '0',
     'SECTION',
@@ -396,6 +403,51 @@ test('export --static: a file of the house never lands on a file of the copy, an
   fs.writeFileSync(path.join(other, 'keep.txt'), 'mine');
   await assert.rejects(runIn(d, 'export', '--static', other), /is not empty: export to a new folder/);
   assert.deepEqual(fs.readdirSync(other), ['keep.txt']);
+});
+
+test('a JSON file saved with a byte order mark reads like any other', async () => {
+  const d = copyOf('bom'),
+    f = path.join(d, 'scenarios', 'current.json');
+  fs.writeFileSync(f, '\uFEFF' + fs.readFileSync(f, 'utf8'));
+  fs.writeFileSync(path.join(d, 'house.json'), '\uFEFF' + fs.readFileSync(path.join(d, 'house.json'), 'utf8'));
+  assert.match((await runIn(d, 'summary', '--plan')).out, /^Example house/);
+  assert.equal((await jsonIn(d, 'set', 'kitchen', 'notes=read')).ok, true);
+});
+
+test('a folder that refuses the lock is said so at once, not as "busy" after the whole wait', async () => {
+  const d = copyOf('no-write'),
+    lock = path.join(d, 'scenarios', 'current.json.lock'),
+    real = fs.writeFileSync,
+    before = process.env.FLOORPLAN3D_LOCK_WAIT;
+  // the folder refuses every lock file, as one without permission to write does
+  fs.writeFileSync = (f, ...a) => {
+    if (String(f) === lock) throw Object.assign(new Error('EPERM: operation not permitted, open'), { code: 'EPERM' });
+    return real(f, ...a);
+  };
+  process.env.FLOORPLAN3D_LOCK_WAIT = '30';
+  const t0 = Date.now();
+  try {
+    await assert.rejects(runIn(d, 'set', 'kitchen', 'notes=x'), e => {
+      assert.match(e.message, /cannot write in .*scenarios: EPERM/);
+      assert.doesNotMatch(e.message, /busy/);
+      return true;
+    });
+  } finally {
+    fs.writeFileSync = real;
+    if (before === undefined) delete process.env.FLOORPLAN3D_LOCK_WAIT;
+    else process.env.FLOORPLAN3D_LOCK_WAIT = before;
+  }
+  assert.ok(Date.now() - t0 < 10000, 'well before the 30 s of the wait');
+  // a lock someone holds is still "busy", after the wait
+  real(lock, JSON.stringify({ pid: process.pid, host: os.hostname(), token: 'theirs', at: new Date().toISOString() }));
+  process.env.FLOORPLAN3D_LOCK_WAIT = '0.3';
+  try {
+    await assert.rejects(runIn(d, 'set', 'kitchen', 'notes=x'), /is busy: another process holds/);
+  } finally {
+    if (before === undefined) delete process.env.FLOORPLAN3D_LOCK_WAIT;
+    else process.env.FLOORPLAN3D_LOCK_WAIT = before;
+    fs.rmSync(lock, { force: true });
+  }
 });
 
 test('an overlay whose base is gone is listed as unreadable, and the rest of the house goes on', async () => {

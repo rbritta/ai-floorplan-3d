@@ -139,24 +139,31 @@ function retry(fn) {
 /** A JSON file; one that does not parse is an error that names the file. */
 export const readJson = file =>
   retry(() => {
-    const text = fs.readFileSync(file, 'utf8');
+    // a byte order mark (an editor on Windows writes one) is not part of the JSON
+    const text = fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, '');
     try {
       return JSON.parse(text);
     } catch (e) {
       throw fail(`${file} is not valid JSON: ${e.message}`, 500);
     }
   });
-export function writeJson(file, data) {
+/**
+ * A file written whole or not at all, text or bytes: under another name, then renamed. Windows refuses the rename for
+ * a moment while someone reads the old file (the server sending it, an antivirus): tried again, and the other name
+ * never stays behind.
+ */
+export function writeAtomic(file, data) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 8)}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(data, null, 1) + '\n');
   try {
+    fs.writeFileSync(tmp, data);
     retry(() => fs.renameSync(tmp, file));
   } catch (e) {
     fs.rmSync(tmp, { force: true });
     throw e;
   }
 }
+export const writeJson = (file, data) => writeAtomic(file, JSON.stringify(data, null, 1) + '\n');
 
 const LOCK_WAIT = 20000,
   lockWait = () =>
@@ -216,10 +223,12 @@ function clearStale(lock, held) {
   }
 }
 /**
- * One try at taking `<file>.lock`; returns the token written in it when taken. The lock says which process holds it,
- * so a slow writer that is alive keeps it however long it takes.
+ * One try at taking `<file>.lock`; returns the token written in it when taken. The lock says which process holds it:
+ * one that is gone loses it at once, and one that still runs keeps it for two minutes (see stale: a write takes
+ * milliseconds, and a pid may be a new process by then). `why.refused` is the error of a try the folder refused
+ * while nobody held the lock.
  */
-function takeLock(lock) {
+function takeLock(lock, why = {}) {
   const token = randomBytes(8).toString('hex');
   for (let i = 0; i < 3; i++) {
     try {
@@ -230,6 +239,7 @@ function takeLock(lock) {
       return token;
     } catch (e) {
       if (e.code !== 'EEXIST' && !BUSY.has(e.code)) throw e;
+      why.refused = e.code !== 'EEXIST' && !fs.existsSync(lock) ? e : null;
       try {
         const held = readLock(lock);
         if (!stale(lock, held) || !clearStale(lock, held)) return null;
@@ -249,6 +259,22 @@ function dropLock(lock, token) {
 }
 // not a conflict (nothing changed under you): busy, try again later
 const locked = (file, lock) => fail(`${file} is busy: another process holds ${lock}; try again in a moment`, 423);
+/**
+ * Says when to stop waiting for a lock: after the whole wait (busy), or, when nobody holds it and the folder has
+ * refused the lock file for 2 seconds on end (no permission, a read-only disk), at once with that error: waiting
+ * would not help, and "busy, try again" would send a person or an agent round in circles.
+ */
+function lockWaiter(file, lock) {
+  const started = Date.now();
+  let refusedSince = 0;
+  return why => {
+    if (!why.refused) refusedSince = 0;
+    else if (!refusedSince) refusedSince = Date.now();
+    else if (Date.now() - refusedSince > 2000)
+      throw fail(`cannot write in ${path.dirname(file)}: ${why.refused.code} (${why.refused.message})`, 500);
+    if (Date.now() - started > lockWait()) throw locked(file, lock);
+  };
+}
 
 /**
  * Runs fn holding `<file>.lock`, so two processes (two CLI calls, the CLI and the server) never write the same file
@@ -257,11 +283,12 @@ const locked = (file, lock) => fail(`${file} is busy: another process holds ${lo
  */
 export function withLock(file, fn) {
   const lock = file + '.lock',
-    started = Date.now();
+    wait = lockWaiter(file, lock),
+    why = {};
   fs.mkdirSync(path.dirname(file), { recursive: true });
   let token;
-  while (!(token = takeLock(lock))) {
-    if (Date.now() - started > lockWait()) throw locked(file, lock);
+  while (!(token = takeLock(lock, why))) {
+    wait(why);
     pause(5 + Math.random() * 20);
   }
   try {
@@ -273,14 +300,15 @@ export function withLock(file, fn) {
 /** The same, waiting with timers. `signal` (an AbortSignal) gives up before the lock is taken: nothing is written. */
 export async function withLockAsync(file, fn, { signal = null } = {}) {
   const lock = file + '.lock',
-    started = Date.now();
+    wait = lockWaiter(file, lock),
+    why = {};
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const gaveUp = () => signal && signal.aborted && fail('the request went away before it could be saved', 499);
   let token;
   for (;;) {
     if (gaveUp()) throw gaveUp();
-    if ((token = takeLock(lock))) break;
-    if (Date.now() - started > lockWait()) throw locked(file, lock);
+    if ((token = takeLock(lock, why))) break;
+    wait(why);
     await new Promise(ok => setTimeout(ok, 10 + Math.random() * 30));
   }
   try {

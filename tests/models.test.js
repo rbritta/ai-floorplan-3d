@@ -189,6 +189,89 @@ test('a .gltf from an address brings only files of its own site', async () => {
   }
 });
 
+test('an address that stops answering is not waited for, and one that never ends is cut at the limit', async () => {
+  const open = new Set();
+  const s = http.createServer((req, res) => {
+    open.add(res);
+    if (req.url === '/silent.glb') return; // never answers
+    if (req.url === '/starts.glb') return void res.write('glTF'); // begins, then says nothing more
+    // no size said, and more bytes than a model may have
+    res.writeHead(200, { 'content-type': 'model/gltf-binary' });
+    const piece = Buffer.alloc(4 * 1024 * 1024);
+    let sent = 0;
+    const more = () => {
+      while (sent < 80 && !res.destroyed) {
+        sent++;
+        if (!res.write(piece)) return void res.once('drain', more);
+      }
+      res.end();
+    };
+    more();
+    req.on('close', () => res.destroy());
+  });
+  await new Promise(ok => s.listen(0, '127.0.0.1', ok));
+  const at = p => `http://127.0.0.1:${s.address().port}${p}`,
+    before = process.env.FLOORPLAN3D_FETCH_WAIT;
+  process.env.FLOORPLAN3D_FETCH_WAIT = '0.4';
+  try {
+    const t0 = Date.now();
+    await assert.rejects(loadModel(at('/silent.glb')), /nothing came for 0\.4 s/);
+    await assert.rejects(loadModel(at('/starts.glb')), /nothing came for 0\.4 s/);
+    assert.ok(Date.now() - t0 < 5000, 'neither was waited for');
+    process.env.FLOORPLAN3D_FETCH_WAIT = '20';
+    const heap = process.memoryUsage().arrayBuffers;
+    await assert.rejects(loadModel(at('/endless.glb')), /more than 60 MB/);
+    assert.ok(process.memoryUsage().arrayBuffers - heap < 200 * 1024 * 1024, 'it was not read to its end first');
+  } finally {
+    if (before === undefined) delete process.env.FLOORPLAN3D_FETCH_WAIT;
+    else process.env.FLOORPLAN3D_FETCH_WAIT = before;
+    for (const r of open) r.destroy();
+    await new Promise(ok => s.close(ok));
+  }
+});
+
+test('a model in whole numbers is measured in metres; a .glb with no mesh, or with a picture elsewhere', async () => {
+  // positions as normalized shorts: 32767 stands for 1, so this box is 2 × 2 × 1 m
+  const q = box([-32767, -32767, 0], [32767, 32767, 32767]);
+  Object.assign(q.json.accessors[0], { componentType: 5122, normalized: true });
+  const [lo, hi] = bounds(q.json);
+  near(
+    hi.map((v, i) => v - lo[i]),
+    [2, 2, 1],
+    'the size of a quantized box',
+  );
+  // as plain numbers they are what they say
+  near(bounds(box([0, 0, 0], [3, 2, 1]).json)[1], [3, 2, 1], 'a box in metres');
+  const d = path.join(tmp, 'odd');
+  fs.mkdirSync(d);
+  // a node that names a mesh, and no list of meshes
+  const none = box([0, 0, 0], [1, 1, 1]);
+  delete none.json.meshes;
+  assert.throws(() => bounds(none.json), /no mesh with a POSITION box/);
+  // a picture named by a file beside the .glb is brought into it; one on a site is refused
+  const pic = Buffer.from('a picture, as far as the packing goes');
+  fs.writeFileSync(path.join(d, 'wood.png'), pic);
+  const withPicture = uri => {
+    const m = box([0, 0, 0], [1, 1, 1], { images: [{ uri }], textures: [{ source: 0 }] });
+    fs.writeFileSync(path.join(d, 'm.glb'), writeGlb(m.json, m.bin));
+    return loadModel(path.join(d, 'm.glb'));
+  };
+  const got = await withPicture('wood.png'),
+    im = got.json.images[0],
+    view = got.json.bufferViews[im.bufferView];
+  assert.deepEqual([im.uri, im.mimeType], [undefined, 'image/png']);
+  assert.deepEqual(got.bin.subarray(view.byteOffset, view.byteOffset + view.byteLength), pic);
+  assert.equal(got.json.buffers[0].byteLength, got.bin.length);
+  await assert.rejects(
+    withPicture('https://tracker.example/x.png'),
+    /is an address: a model on disk brings only files/,
+  );
+  const apart = box([0, 0, 0], [1, 1, 1]);
+  apart.json.buffers[0].uri = 'data.bin';
+  fs.writeFileSync(path.join(d, 'apart.glb'), writeGlb(apart.json, apart.bin));
+  await assert.rejects(loadModel(path.join(d, 'apart.glb')), /keeps its data in another file/);
+});
+
 test('model-remove takes away the model file of that key and nothing else', async () => {
   const d = fs.mkdtempSync(path.join(tmp, 'house-rm-')),
     m = box([0, 0, 0], [1, 1, 1]),

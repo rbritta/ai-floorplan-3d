@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { fail, readConfig, pickHouse } from './house.js';
+import { fail, readConfig, pickHouse, writeAtomic } from './house.js';
 import { withPage, ready } from './render.js';
 
 export const KEEP_DAYS = 7;
@@ -74,12 +74,7 @@ const read = f => {
     return null;
   }
 };
-const write = (dir, m) => {
-  const f = metaFile(dir, m.id),
-    tmp = f + '.tmp';
-  fs.writeFileSync(tmp, JSON.stringify(m));
-  fs.renameSync(tmp, f);
-};
+const write = (dir, m) => writeAtomic(metaFile(dir, m.id), JSON.stringify(m));
 const pad = n => String(n).padStart(2, '0');
 const STATES = new Set(['queued', 'rendering', 'done', 'failed']);
 /**

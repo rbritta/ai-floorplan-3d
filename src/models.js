@@ -4,7 +4,7 @@
 // object's `facing`. Node only (disk and network); the pages read the .glb files.
 import fs from 'node:fs';
 import path from 'node:path';
-import { fail, writeJson, withLock, insideFolder } from './house.js';
+import { fail, writeJson, writeAtomic, withLock, insideFolder } from './house.js';
 import { r3, LAYER_KEY } from './core.js';
 import { writeGlb } from './glb.js';
 import { readModel } from './model-files.js';
@@ -36,12 +36,6 @@ function changeModels(folder, fn) {
     writeJson(catalogFile(folder), cat);
     return out;
   });
-}
-/** A file written whole or not at all (tmp + rename). */
-function writeBytes(file, data) {
-  const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
-  fs.writeFileSync(tmp, data);
-  fs.renameSync(tmp, file);
 }
 
 // ---------- bounds ----------
@@ -82,6 +76,8 @@ const apply = (m, [x, y, z]) => [
   m[1] * x + m[5] * y + m[9] * z + m[13],
   m[2] * x + m[6] * y + m[10] * z + m[14],
 ];
+// the largest value of each whole-number component type of glTF: byte, unsigned byte, short, unsigned short
+const WHOLE = { 5120: 127, 5121: 255, 5122: 32767, 5123: 65535 };
 /** The box around the default scene, through the node transforms, after `root`: [[minx,miny,minz],[maxx,maxy,maxz]]. */
 export function bounds(json, root = I()) {
   const lo = [Infinity, Infinity, Infinity],
@@ -94,11 +90,16 @@ export function bounds(json, root = I()) {
     seen.add(i);
     const w = mul(m, trs(n));
     if (n.mesh != null)
-      for (const p of (json.meshes[n.mesh] || {}).primitives || []) {
-        const a = json.accessors[(p.attributes || {}).POSITION];
+      for (const p of ((json.meshes || [])[n.mesh] || {}).primitives || []) {
+        const a = (json.accessors || [])[(p.attributes || {}).POSITION];
         if (!a || !a.min || !a.max) continue;
+        // whole numbers that stand for -1 to 1 (a model made smaller by quantization): its box is in those numbers
+        const top = a.normalized ? WHOLE[a.componentType] : 0,
+          real = v => (top ? Math.max(v / top, -1) : v),
+          lo3 = a.min.map(real),
+          hi3 = a.max.map(real);
         for (let k = 0; k < 8; k++) {
-          const v = apply(w, [k & 1 ? a.max[0] : a.min[0], k & 2 ? a.max[1] : a.min[1], k & 4 ? a.max[2] : a.min[2]]);
+          const v = apply(w, [k & 1 ? hi3[0] : lo3[0], k & 2 ? hi3[1] : lo3[1], k & 4 ? hi3[2] : lo3[2]]);
           for (let d = 0; d < 3; d++) {
             lo[d] = Math.min(lo[d], v[d]);
             hi[d] = Math.max(hi[d], v[d]);
@@ -160,16 +161,41 @@ export function normalise(json, { front = '+z', up = '+y', scale = null, length 
  * redirects). `redirect: 'manual'` refuses an answer that sends elsewhere.
  */
 async function fetchRemote(src, redirect = 'follow') {
-  // a plain name for the tool and nothing about who runs it (Poly Haven asks for a User-Agent)
-  const r = await fetch(src, { redirect, headers: { 'user-agent': 'ai-floorplan-3d' } });
-  if (redirect === 'manual' && r.status >= 300 && r.status < 400)
-    throw fail(`${src}: it sends to another address, which a file of a .gltf may not do`);
-  if (!r.ok) throw fail(`${src}: HTTP ${r.status}`);
-  const n = Number(r.headers.get('content-length') || 0);
-  if (n > MAX_BYTES) throw fail(`${src}: ${Math.round(n / 1048576)} MB, more than ${MAX_BYTES / 1048576} MB`);
-  const bytes = Buffer.from(await r.arrayBuffer());
-  if (bytes.length > MAX_BYTES) throw fail(`${src}: more than ${MAX_BYTES / 1048576} MB`);
-  return { bytes, url: r.url || src };
+  // a site that stops answering is not waited for: 30 seconds with nothing coming (FLOORPLAN3D_FETCH_WAIT) end it
+  const wait =
+      (Number(process.env.FLOORPLAN3D_FETCH_WAIT) > 0 ? Number(process.env.FLOORPLAN3D_FETCH_WAIT) : 30) * 1000,
+    ctl = new AbortController();
+  let timer;
+  const heard = () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => ctl.abort(), wait);
+  };
+  heard();
+  try {
+    // a plain name for the tool and nothing about who runs it (Poly Haven asks for a User-Agent)
+    const r = await fetch(src, { redirect, headers: { 'user-agent': 'ai-floorplan-3d' }, signal: ctl.signal });
+    if (redirect === 'manual' && r.status >= 300 && r.status < 400)
+      throw fail(`${src}: it sends to another address, which a file of a .gltf may not do`);
+    if (!r.ok) throw fail(`${src}: HTTP ${r.status}`);
+    const n = Number(r.headers.get('content-length') || 0);
+    if (n > MAX_BYTES) throw fail(`${src}: ${Math.round(n / 1048576)} MB, more than ${MAX_BYTES / 1048576} MB`);
+    // counted as it comes: an answer that does not say its size cannot fill the memory before it is refused
+    const parts = [];
+    let size = 0;
+    for await (const part of r.body || []) {
+      heard();
+      size += part.length;
+      if (size > MAX_BYTES) throw fail(`${src}: more than ${MAX_BYTES / 1048576} MB`);
+      parts.push(part);
+    }
+    return { bytes: Buffer.concat(parts), url: r.url || src };
+  } catch (e) {
+    if (ctl.signal.aborted) throw fail(`${src}: nothing came for ${wait / 1000} s`, 504);
+    throw e;
+  } finally {
+    clearTimeout(timer);
+    ctl.abort();
+  }
 }
 /** The bytes of a file of this machine, at most MAX_BYTES. */
 function readBytes(src) {
@@ -200,6 +226,8 @@ export async function loadModel(src) {
         throw fail(`${src}: "${uri}" is on another site (${u.host}): a model brings only files of its own site`);
       return (await fetchRemote(u.href, 'manual')).bytes;
     }
+    if (/^[a-z][a-z0-9+.-]*:\/\//i.test(uri))
+      throw fail(`${src}: "${uri}" is an address: a model on disk brings only files of its own folder`);
     const f = path.resolve(home, decodeURIComponent(uri));
     if (!f.startsWith(home + path.sep)) throw fail(`${src}: "${uri}" is not in the folder of the model`);
     return readBytes(f);
@@ -253,7 +281,7 @@ export async function addModel(folder, src, key, opts = {}) {
   const out = writeGlb(n.json, bin),
     file = `models/${key}.glb`;
   fs.mkdirSync(path.join(folder, 'models'), { recursive: true });
-  writeBytes(path.join(folder, file), out);
+  writeAtomic(path.join(folder, file), out);
   const entry = {
     name: opts.name || key,
     ...(opts.kind ? { kind: opts.kind } : {}),
