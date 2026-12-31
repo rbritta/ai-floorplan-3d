@@ -247,6 +247,8 @@ test('an error sent to the page holds no folder of this machine, also one with a
     [path.sep, ''],
   ])
     assert.equal(withoutPaths(`at ${house}${after}`, [house]), `at ${left}`, after);
+  // a folder given with a slash at its end is the same folder
+  assert.equal(withoutPaths(`at ${house}`, [house + path.sep]), 'at ');
   // what is not a path stays as it was
   assert.equal(withoutPaths('room nowhere does not exist (1/2)'), 'room nowhere does not exist (1/2)');
 });

@@ -358,6 +358,15 @@ test('a file in videos/ that is not a record shows as failed, and a take that ca
     odd.map(v => [v.state, v.error]),
     Array(5).fill(['failed', 'this file is not the record of a video']),
   );
+  // a record saved with a byte order mark (opened in an editor on Windows) is still that record
+  put('v20260101-000020-zzzz', '\uFEFF' + JSON.stringify({ created: day, state: 'done', duration: 2 }));
+  assert.deepEqual(
+    listVideos(dir)
+      .filter(v => v.id === 'v20260101-000020-zzzz')
+      .map(v => [v.state, v.duration, v.error]),
+    [['done', 2, undefined]],
+  );
+  removeVideo(dir, 'v20260101-000020-zzzz');
   for (const v of odd) assert.ok(!Number.isNaN(Date.parse(v.expires)), v.id);
   for (const v of odd) assert.equal(removeVideo(dir, v.id), true);
 

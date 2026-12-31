@@ -190,6 +190,16 @@ test('summary --room: the door onto a yard, the windows and walls of a room with
     ['e', 10.4, 7],
   ])
     assert.match((await runIn(h, 'add', 'door', id, `x=${x}`, `y=${y}`)).out, /opens into a /, id);
+
+  // where turning the door would not make it open into its room, it is left as it was: a shaft 30 cm deep between
+  // the yard and a room, whose door would open past it, into the room behind
+  const s = path.join(tmp, 'shallow');
+  await main(['new-house', 'shallow', s, '--width', '12', '--depth', '12', '--keep-default'], () => {});
+  await runIn(s, 'add', 'outdoor', 'yard', 'x0=0', 'x1=10', 'y0=0', 'y1=4');
+  await runIn(s, 'add', 'service', 'shaft', 'x0=4', 'x1=6', 'y0=4', 'y1=4.3');
+  await runIn(s, 'add', 'living', 'b', 'x0=4', 'x1=6', 'y0=4.3', 'y1=8');
+  assert.match((await runIn(s, 'add', 'door', 'd', 'x=5', 'y=4')).out, /between outside and shaft, opens into yard /);
+  assert.equal((await jsonIn(s, 'show', 'd')).side, undefined);
 });
 
 test('the room of an object is the one its middle is over: a room before an area, an outline by its shape', async () => {
